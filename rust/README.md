@@ -101,8 +101,14 @@ decoded like Starlette (`%XX`, `+` is a space, the last value of a repeated key 
   same for the same inputs). `/api/kit/report-files` and `/api/kit/report-file` are T045 (below, "Report files"). Writes are 405.
 - `GET /api/kit/workflow` -> `{"flows": [{id, name, steps: [{id, name, parts, agents, signals: {stages, skills, agents, tools, commands}}], gates: [{after, before, text}]}], "projects": {}}`
   (T108, FR-117, Rust only, no Python route: two built-in flows, `easy-kit` (the kit's Stage 0-5 pipeline) and `plain` (no kit: Understand, Plan, Change, Check,
-  Ship), a constant table in `core/src/workflow.rs` whose stage map `live::stage_of` (FR-083) reads too; `signals` say what puts an agent on a step (decided by the live service, T113: the `agents` of each `/api/live` snapshot session); no store,
-  file or network read; takes no parameter).
+  Ship), a constant table in `core/src/workflow.rs` whose stage map `live::stage_of` (FR-083) reads too; `signals` say what puts an agent on a step (decided by the live service for the two built-in flows only, never for an own flow, T113: the `agents` of each `/api/live` snapshot session); no store
+  or network read; takes no parameter). T109 (FR-119) adds the owner's own flows: the route also reads `flows.json` in the data folder (`EASY_PERSONAL_HOME`, else
+  `~/.easy-personal`; `{"flows": [...], "projects": {"<repo folder name>": "<flow id>"}}`, the same flow shape, at most 20 flows, 12 steps, 40 signals a step, 256 KiB)
+  and answers its flows after the two built-ins and its repo map as `projects`; a missing file means none, and a file that is not JSON, is a symlink, is too big or fails
+  the checks gives the built-ins plus `"own_error": "<one line>"` (still 200, never a piece of the file). The writes `PUT /api/kit/flows/{id}` (body = one flow, its `id` equal
+  to the path's; creates or replaces), `DELETE /api/kit/flows/{id}` (the flow and its `projects` entries; 404 when absent) and `PUT /api/kit/flow-projects` (body = the whole
+  map) answer the new GET body, `400 {"error": "<one line>"}` for a bad body, `409` when the existing file is invalid (left untouched); each writes a new mode 0600 file
+  in the data folder (made 0700 when missing) and renames it over `flows.json`, one write at a time. Nothing is read from a repo (NFR-003).
 - `GET /api/reports` -> `{"reports": [...]}` (T040: the newest 50 saved investigate reports, newest first; each `{id, saved_utc, workspace, account,
   fired_count, summary_first_line}`), `GET /api/reports/{id}` -> one report (`{id, saved_utc, server_version, workspace, account, summary, fixes,
   as_of_utc, now_as_of_utc, rules: [{rule_id, title, before, now}]}`: `before` is the saved snapshot, `now` is each rule measured on this request for the

@@ -1322,5 +1322,743 @@ async fn kit_workflow_is_the_built_in_flows_guarded_read_only_and_reads_no_store
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), 405, "{method}");
     }
-    assert_eq!(calls.load(Ordering::SeqCst), 0, "no store is opened");
+    // T109: the route asks for the data folder (the store path) to find `flows.json`, never to open the store: here the
+    // path is an error, and the answer above is still 200
+    assert!(calls.load(Ordering::SeqCst) <= 1, "no store is opened");
+}
+
+// ---- own flows (T109, FR-119): flows.json, GET with own flows, the three write routes ---------------------------------------
+
+/// A data folder that does not exist yet, under a unique temp path; removed on drop. The router is given its
+/// `store.sqlite` path, so the real home and `EASY_PERSONAL_HOME` are never read.
+struct Home {
+    dir: PathBuf,
+}
+
+impl Home {
+    fn new() -> Self {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "easy-personal-rs-t109-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        Home {
+            dir: root.join("data"),
+        }
+    }
+
+    fn app(&self) -> Router {
+        let path = self.dir.join("store.sqlite");
+        router(
+            TOKEN.into(),
+            PORT,
+            Api::new(move || Ok(path.clone()), || FROZEN_NOW),
+        )
+    }
+
+    fn file(&self) -> PathBuf {
+        self.dir.join("flows.json")
+    }
+
+    /// Plants `flows.json` as the owner would (the folder is made when missing).
+    fn plant(&self, text: &str) {
+        std::fs::create_dir_all(&self.dir).unwrap();
+        std::fs::write(self.file(), text).unwrap();
+    }
+
+    fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.dir)
+            .map(|d| {
+                d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        if let Some(root) = self.dir.parent() {
+            let _ = std::fs::remove_dir_all(root);
+        }
+    }
+}
+
+/// One request with a good Host; `token` false drops the token header.
+async fn send(
+    app: &Router,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    token: bool,
+) -> (StatusCode, Value) {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", format!("127.0.0.1:{PORT}"));
+    if token {
+        request = request.header("x-dashboard-token", TOKEN);
+    }
+    let body = match body {
+        Some(text) => {
+            request = request.header("content-type", "application/json");
+            Body::from(text.to_string())
+        }
+        None => Body::empty(),
+    };
+    let response = app
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// A valid own flow with two steps, two gates, and signals of every kind.
+fn own_flow(id: &str) -> Value {
+    json!({
+        "id": id, "name": "My flow · v1",
+        "steps": [
+            {"id": "think", "name": "Think it over", "parts": ["Idea", "Sketch"], "agents": ["helper"],
+             "signals": {"stages": [], "skills": ["my-skill"], "agents": ["helper"], "tools": ["Read"], "commands": []}},
+            {"id": "build", "name": "Build", "parts": [], "agents": [],
+             "signals": {"stages": [], "skills": [], "agents": [], "tools": ["Edit"], "commands": ["cargo"]}},
+        ],
+        "gates": [{"after": "think", "before": "build", "text": "Think before building"},
+                  {"after": "build", "before": null, "text": "Tests pass"}],
+    })
+}
+
+fn flow_ids(body: &Value) -> Vec<String> {
+    body["flows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// T109 AC 1: no file -> the built-ins and `{}`; a valid file -> built-ins then its flows, and `projects` is its map.
+#[tokio::test]
+async fn flows_get_answers_the_own_flows_after_the_built_ins_and_the_repo_map() {
+    let home = Home::new();
+    let app = home.app();
+    let (status, body) = get(&app, "/api/kit/workflow", true).await;
+    assert_eq!(status, 200);
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain"]);
+    assert_eq!(body["projects"], json!({}));
+    assert!(body.get("own_error").is_none(), "{body}");
+
+    let file = json!({"flows": [own_flow("mine"), own_flow("other")],
+                      "projects": {"repo-a": "mine", "repo-b": "plain"}});
+    home.plant(&file.to_string());
+    let (status, body) = get(&app, "/api/kit/workflow", true).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain", "mine", "other"]);
+    assert_eq!(
+        body["projects"],
+        json!({"repo-a": "mine", "repo-b": "plain"})
+    );
+    assert!(body.get("own_error").is_none(), "{body}");
+    assert_eq!(body["flows"][2], own_flow("mine"));
+}
+
+/// T109 AC 1: a file that is not JSON, too big, invalid, or a symlink -> built-ins, `{}`, a one-line `own_error`, 200;
+/// the answer never carries a piece of the file.
+#[tokio::test]
+async fn flows_get_with_a_bad_file_answers_200_with_one_own_error_line() {
+    let secret = "SECRET-FILE-TEXT";
+    let too_big = format!(
+        r#"{{"flows": [], "projects": {{}}, "pad": "{}"}}"#,
+        "x".repeat(300 * 1024)
+    );
+    let bad_files = [
+        format!("not json {secret}"),
+        too_big,
+        format!(r#"{{"flows": [{{"id": "{secret} bad"}}]}}"#),
+        format!(r#"{{"{secret}": 1}}"#),
+        r#"{"flows": 3}"#.to_string(),
+        r#"[]"#.to_string(),
+    ];
+    for text in bad_files {
+        let home = Home::new();
+        home.plant(&text);
+        let (status, body) = get(&home.app(), "/api/kit/workflow", true).await;
+        assert_eq!(status, 200);
+        assert_eq!(flow_ids(&body), ["easy-kit", "plain"]);
+        assert_eq!(body["projects"], json!({}));
+        let line = body["own_error"].as_str().unwrap();
+        assert!(!line.is_empty() && !line.contains('\n'), "{line:?}");
+        assert!(!body.to_string().contains(secret), "{body}");
+    }
+    // a symlinked flows.json is refused, even when it points at a valid file
+    let home = Home::new();
+    home.plant(&json!({"flows": [own_flow("mine")]}).to_string());
+    std::fs::rename(home.file(), home.dir.join("real.json")).unwrap();
+    std::os::unix::fs::symlink(home.dir.join("real.json"), home.file()).unwrap();
+    let (status, body) = get(&home.app(), "/api/kit/workflow", true).await;
+    assert_eq!(status, 200);
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain"]);
+    assert!(body["own_error"].is_string(), "{body}");
+}
+
+/// T109 AC 2: every limit and rule of FR-119, checked through the file: each broken file is refused with a one-line
+/// `own_error`; the limits themselves pass.
+#[tokio::test]
+async fn flows_the_validation_rules_of_fr_119_are_enforced() {
+    fn with(edit: impl Fn(&mut Value)) -> Value {
+        let mut file = json!({"flows": [own_flow("mine")], "projects": {"repo-a": "mine"}});
+        edit(&mut file);
+        file
+    }
+    let step = |n: usize| {
+        json!({"id": format!("s{n}"), "name": "S", "parts": [], "agents": [],
+               "signals": {"stages": [], "skills": [], "agents": [], "tools": [], "commands": []}})
+    };
+    let many = |n: usize, v: &str| Value::Array((0..n).map(|_| json!(v)).collect());
+    let cases: Vec<(&str, Value)> = vec![
+        (
+            "flow id with a slash",
+            with(|f| f["flows"][0]["id"] = json!("a/b")),
+        ),
+        ("flow id empty", with(|f| f["flows"][0]["id"] = json!(""))),
+        (
+            "flow id too long",
+            with(|f| f["flows"][0]["id"] = json!("a".repeat(65))),
+        ),
+        (
+            "built-in id easy-kit",
+            with(|f| f["flows"][0]["id"] = json!("easy-kit")),
+        ),
+        (
+            "built-in id plain",
+            with(|f| f["flows"][0]["id"] = json!("plain")),
+        ),
+        (
+            "name with a quote",
+            with(|f| f["flows"][0]["name"] = json!("a\"b")),
+        ),
+        (
+            "name too long",
+            with(|f| f["flows"][0]["name"] = json!("n".repeat(65))),
+        ),
+        (
+            "part with a slash",
+            with(|f| f["flows"][0]["steps"][0]["parts"] = json!(["a/b"])),
+        ),
+        (
+            "agent with a space",
+            with(|f| f["flows"][0]["steps"][0]["agents"] = json!(["a b"])),
+        ),
+        (
+            "signal with a space",
+            with(|f| f["flows"][0]["steps"][0]["signals"]["tools"] = json!(["a b"])),
+        ),
+        (
+            "signal not a string",
+            with(|f| f["flows"][0]["steps"][0]["signals"]["tools"] = json!([3])),
+        ),
+        (
+            "twenty-one flows",
+            with(|f| {
+                f["flows"] = Value::Array((0..21).map(|n| own_flow(&format!("f{n}"))).collect());
+                f["projects"] = json!({});
+            }),
+        ),
+        (
+            "thirteen steps",
+            with(|f| {
+                f["flows"][0]["steps"] = Value::Array((0..13).map(step).collect());
+                f["flows"][0]["gates"] = json!([]);
+            }),
+        ),
+        (
+            "forty-one signals",
+            with(|f| f["flows"][0]["steps"][0]["signals"]["tools"] = many(41, "t")),
+        ),
+        (
+            "nine agents",
+            with(|f| f["flows"][0]["steps"][0]["agents"] = many(9, "a")),
+        ),
+        (
+            "thirteen gates",
+            with(|f| {
+                f["flows"][0]["gates"] = Value::Array(
+                    (0..13)
+                        .map(|_| json!({"after": "think", "before": "build", "text": "t"}))
+                        .collect(),
+                );
+            }),
+        ),
+        (
+            "gate after names no step",
+            with(|f| f["flows"][0]["gates"][0]["after"] = json!("nope")),
+        ),
+        (
+            "gate before names no step",
+            with(|f| f["flows"][0]["gates"][0]["before"] = json!("nope")),
+        ),
+        (
+            "gate before a number",
+            with(|f| f["flows"][0]["gates"][0]["before"] = json!(3)),
+        ),
+        (
+            "gate text a number",
+            with(|f| f["flows"][0]["gates"][0]["text"] = json!(3)),
+        ),
+        (
+            "two flows one id",
+            with(|f| f["flows"] = json!([own_flow("mine"), own_flow("mine")])),
+        ),
+        (
+            "two steps one id",
+            with(|f| f["flows"][0]["steps"][1]["id"] = json!("think")),
+        ),
+        (
+            "projects value names no flow",
+            with(|f| f["projects"] = json!({"repo-a": "ghost"})),
+        ),
+        (
+            "projects value not a string",
+            with(|f| f["projects"] = json!({"repo-a": 3})),
+        ),
+        (
+            "projects not an object",
+            with(|f| f["projects"] = json!(["mine"])),
+        ),
+        (
+            "projects key with a slash",
+            with(|f| f["projects"] = json!({"a/b": "mine"})),
+        ),
+        ("unknown key in the file", with(|f| f["extra"] = json!(1))),
+        (
+            "unknown key in a flow",
+            with(|f| f["flows"][0]["extra"] = json!(1)),
+        ),
+        (
+            "unknown key in a step",
+            with(|f| f["flows"][0]["steps"][0]["extra"] = json!(1)),
+        ),
+        (
+            "unknown key in signals",
+            with(|f| f["flows"][0]["steps"][0]["signals"]["extra"] = json!([])),
+        ),
+        (
+            "unknown key in a gate",
+            with(|f| f["flows"][0]["gates"][0]["extra"] = json!(1)),
+        ),
+    ];
+    for (label, file) in cases {
+        let home = Home::new();
+        home.plant(&file.to_string());
+        let (status, body) = get(&home.app(), "/api/kit/workflow", true).await;
+        assert_eq!(status, 200, "{label}");
+        let line = body["own_error"].as_str();
+        assert!(
+            line.is_some_and(|l| !l.is_empty() && !l.contains('\n')),
+            "{label}: {body}"
+        );
+        assert_eq!(flow_ids(&body), ["easy-kit", "plain"], "{label}");
+    }
+    // the limits themselves pass: 20 flows, 12 steps, 40 signals, 8 agents, 12 gates
+    let mut flow = own_flow("edge");
+    flow["steps"] = Value::Array((0..12).map(step).collect());
+    flow["steps"][0]["signals"]["tools"] = many(40, "t");
+    flow["steps"][1]["agents"] = many(8, "a");
+    flow["gates"] = Value::Array(
+        (0..12)
+            .map(|_| json!({"after": "s0", "before": null, "text": "ok"}))
+            .collect(),
+    );
+    let mut flows: Vec<Value> = (0..19).map(|n| own_flow(&format!("f{n}"))).collect();
+    flows.push(flow);
+    let home = Home::new();
+    home.plant(&json!({"flows": flows}).to_string());
+    let (_, body) = get(&home.app(), "/api/kit/workflow", true).await;
+    assert!(body.get("own_error").is_none(), "{body}");
+    assert_eq!(flow_ids(&body).len(), 22);
+}
+
+/// T109 AC 3 and 4: PUT creates then replaces; the file is 0600 in a 0700 folder, no temp file is left, the answer is the
+/// new GET body.
+#[tokio::test]
+async fn flows_put_creates_and_replaces_one_flow_into_an_owner_only_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new();
+    let app = home.app();
+    assert!(!home.dir.exists());
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/kit/flows/mine",
+        Some(&own_flow("mine").to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain", "mine"]);
+    assert_eq!(body["flows"][2], own_flow("mine"));
+    assert_eq!(body["projects"], json!({}));
+    let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&home.file()), 0o600);
+    assert_eq!(mode(&home.dir), 0o700, "the folder is made 0700");
+    assert_eq!(home.names(), ["flows.json"], "no temp file is left");
+    let (_, again) = get(&app, "/api/kit/workflow", true).await;
+    assert_eq!(again, body, "the answer is the new GET body");
+
+    // replace: same id, new name; the other flow stays in place
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/kit/flows/other",
+        Some(&own_flow("other").to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let mut changed = own_flow("mine");
+    changed["name"] = json!("Renamed");
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/kit/flows/mine",
+        Some(&changed.to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain", "mine", "other"]);
+    assert_eq!(body["flows"][2]["name"], "Renamed");
+    assert_eq!(mode(&home.file()), 0o600);
+    assert_eq!(home.names(), ["flows.json"]);
+}
+
+/// T109 AC 3 and 4: a bad body is a 400 with one line, echoes nothing it was given, and leaves the old file as it was.
+#[tokio::test]
+async fn flows_put_with_a_bad_body_is_400_and_the_old_file_stays() {
+    let home = Home::new();
+    let app = home.app();
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/kit/flows/mine",
+        Some(&own_flow("mine").to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let before = std::fs::read(home.file()).unwrap();
+    let secret = "SECRET-BODY-TEXT";
+    let mut bad_step = own_flow("mine");
+    bad_step["steps"][0]["signals"]["tools"] = json!([format!("{secret} x")]);
+    let mut extra = own_flow("mine");
+    extra[secret] = json!(1);
+    let mut gate = own_flow("mine");
+    gate["gates"][0]["after"] = json!(secret);
+    let cases: Vec<(&str, &str, String)> = vec![
+        ("not json", "/api/kit/flows/mine", format!("{{{secret}")),
+        ("not an object", "/api/kit/flows/mine", "[1]".into()),
+        ("bad signal", "/api/kit/flows/mine", bad_step.to_string()),
+        ("unknown key", "/api/kit/flows/mine", extra.to_string()),
+        ("bad gate", "/api/kit/flows/mine", gate.to_string()),
+        (
+            "id differs from the path",
+            "/api/kit/flows/other",
+            own_flow("mine").to_string(),
+        ),
+        (
+            "id missing",
+            "/api/kit/flows/mine",
+            r#"{"name": "x", "steps": []}"#.into(),
+        ),
+        (
+            "path id reserved",
+            "/api/kit/flows/plain",
+            own_flow("plain").to_string(),
+        ),
+        (
+            "path id invalid",
+            "/api/kit/flows/a%20b",
+            own_flow("a b").to_string(),
+        ),
+    ];
+    for (label, path, body) in cases {
+        let (status, answer) = send(&app, "PUT", path, Some(&body), true).await;
+        assert_eq!(status, 400, "{label}: {answer}");
+        let line = answer["error"].as_str().unwrap();
+        assert!(
+            !line.is_empty() && !line.contains('\n'),
+            "{label}: {line:?}"
+        );
+        assert!(!answer.to_string().contains(secret), "{label}: {answer}");
+        assert_eq!(answer.as_object().unwrap().len(), 1, "{label}");
+        assert_eq!(std::fs::read(home.file()).unwrap(), before, "{label}");
+        assert_eq!(home.names(), ["flows.json"], "{label}");
+    }
+    // flows that would push the file past 256 KiB are refused, and the file never passes it
+    let mut huge = own_flow("huge");
+    huge["steps"] = Value::Array(
+        (0..12)
+            .map(|n| {
+                let tools: Vec<String> = (0..40).map(|i| format!("{}{i}", "t".repeat(40))).collect();
+                json!({"id": format!("s{n}"), "name": "S", "parts": [], "agents": [],
+                       "signals": {"stages": [], "skills": [], "agents": [], "tools": tools, "commands": []}})
+            })
+            .collect(),
+    );
+    huge["gates"] = json!([]);
+    let mut last = StatusCode::OK;
+    for count in 0..20 {
+        let id = format!("huge{count}");
+        huge["id"] = json!(id);
+        let (status, answer) = send(
+            &app,
+            "PUT",
+            &format!("/api/kit/flows/{id}"),
+            Some(&huge.to_string()),
+            true,
+        )
+        .await;
+        last = status;
+        if status != StatusCode::OK {
+            assert!(
+                answer["error"].as_str().unwrap().contains("KiB"),
+                "{answer}"
+            );
+            break;
+        }
+    }
+    assert_eq!(last, 400, "a file past 256 KiB is refused");
+    assert!(std::fs::metadata(home.file()).unwrap().len() <= 256 * 1024);
+}
+
+/// T109 AC 3: DELETE removes the flow and its `projects` entries; absent -> 404; a built-in is absent.
+#[tokio::test]
+async fn flows_delete_removes_the_flow_and_its_repo_entries() {
+    let home = Home::new();
+    home.plant(
+        &json!({"flows": [own_flow("mine"), own_flow("other")],
+                "projects": {"repo-a": "mine", "repo-b": "other", "repo-c": "plain"}})
+        .to_string(),
+    );
+    let app = home.app();
+    let (status, body) = send(&app, "DELETE", "/api/kit/flows/mine", None, true).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain", "other"]);
+    assert_eq!(
+        body["projects"],
+        json!({"repo-b": "other", "repo-c": "plain"})
+    );
+    let (_, again) = get(&app, "/api/kit/workflow", true).await;
+    assert_eq!(again, body);
+    for path in [
+        "/api/kit/flows/mine",
+        "/api/kit/flows/plain",
+        "/api/kit/flows/easy-kit",
+        "/api/kit/flows/a%20b",
+    ] {
+        let (status, body) = send(&app, "DELETE", path, None, true).await;
+        assert_eq!(status, 404, "{path}");
+        assert!(body["error"].is_string());
+    }
+    // no file at all: absent too, and nothing is created
+    let empty = Home::new();
+    let (status, _) = send(&empty.app(), "DELETE", "/api/kit/flows/mine", None, true).await;
+    assert_eq!(status, 404);
+    assert!(!empty.dir.exists());
+}
+
+/// T109 AC 3: PUT flow-projects replaces the map; a flow that does not exist is a 400; built-ins can be named.
+#[tokio::test]
+async fn flows_projects_put_replaces_the_repo_map() {
+    let home = Home::new();
+    let app = home.app();
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/kit/flow-projects",
+        Some(r#"{"repo-a": "plain"}"#),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["projects"], json!({"repo-a": "plain"}));
+    let (status, _) = send(
+        &app,
+        "PUT",
+        "/api/kit/flows/mine",
+        Some(&own_flow("mine").to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, body) = send(
+        &app,
+        "PUT",
+        "/api/kit/flow-projects",
+        Some(r#"{"repo-b": "mine", "repo-c": "easy-kit"}"#),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body["projects"],
+        json!({"repo-b": "mine", "repo-c": "easy-kit"}),
+        "replaced, not merged"
+    );
+    assert_eq!(
+        flow_ids(&body),
+        ["easy-kit", "plain", "mine"],
+        "the flows stay"
+    );
+    let before = std::fs::read(home.file()).unwrap();
+    for (label, text) in [
+        ("unknown flow", r#"{"repo-a": "SECRET-GHOST"}"#),
+        ("not a string", r#"{"repo-a": 3}"#),
+        ("not an object", r#"["mine"]"#),
+        ("bad repo name", r#"{"a/b": "mine"}"#),
+        ("not json", "{SECRET-GHOST"),
+    ] {
+        let (status, answer) = send(&app, "PUT", "/api/kit/flow-projects", Some(text), true).await;
+        assert_eq!(status, 400, "{label}: {answer}");
+        assert!(answer["error"].is_string(), "{label}");
+        assert!(
+            !answer.to_string().contains("SECRET-GHOST"),
+            "{label}: {answer}"
+        );
+        assert_eq!(std::fs::read(home.file()).unwrap(), before, "{label}");
+    }
+    let (status, body) = send(&app, "PUT", "/api/kit/flow-projects", Some("{}"), true).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["projects"], json!({}));
+}
+
+/// T109 AC 3: no token -> 403 on every write route, and nothing is written; other methods are a 405.
+#[tokio::test]
+async fn flows_writes_without_the_token_are_403_and_write_nothing() {
+    let home = Home::new();
+    let app = home.app();
+    let good = own_flow("mine").to_string();
+    for (method, path, body) in [
+        ("PUT", "/api/kit/flows/mine", Some(good.as_str())),
+        ("DELETE", "/api/kit/flows/mine", None),
+        ("PUT", "/api/kit/flow-projects", Some("{}")),
+    ] {
+        let (status, body) = send(&app, method, path, body, false).await;
+        assert_eq!(status, 403, "{method} {path}");
+        assert_eq!(body, json!({"error": "forbidden"}));
+    }
+    assert!(!home.dir.exists(), "a refused request writes nothing");
+    for (method, path) in [
+        ("GET", "/api/kit/flows/mine"),
+        ("POST", "/api/kit/flows/mine"),
+        ("GET", "/api/kit/flow-projects"),
+        ("POST", "/api/kit/flow-projects"),
+    ] {
+        let (status, _) = send(&app, method, path, Some("{}"), true).await;
+        assert_eq!(status, 405, "{method} {path}");
+    }
+}
+
+/// T109 AC 3: a write against an invalid existing file (bad JSON, invalid, symlink) is 409 and the file is not touched.
+#[tokio::test]
+async fn flows_writes_against_an_invalid_file_are_409_and_leave_it_untouched() {
+    let good = own_flow("mine").to_string();
+    for text in [
+        "not json",
+        r#"{"flows": [{"id": "plain"}]}"#,
+        r#"{"flows": 1}"#,
+    ] {
+        let home = Home::new();
+        home.plant(text);
+        let app = home.app();
+        for (method, path, body) in [
+            ("PUT", "/api/kit/flows/mine", Some(good.as_str())),
+            ("DELETE", "/api/kit/flows/mine", None),
+            ("PUT", "/api/kit/flow-projects", Some("{}")),
+        ] {
+            let (status, body) = send(&app, method, path, body, true).await;
+            assert_eq!(status, 409, "{text} {method} {path}: {body}");
+            let line = body["error"].as_str().unwrap();
+            assert!(!line.is_empty() && !line.contains('\n'));
+            assert_eq!(std::fs::read_to_string(home.file()).unwrap(), text);
+            assert_eq!(home.names(), ["flows.json"]);
+        }
+    }
+    let home = Home::new();
+    home.plant(&good);
+    std::fs::rename(home.file(), home.dir.join("real.json")).unwrap();
+    std::os::unix::fs::symlink(home.dir.join("real.json"), home.file()).unwrap();
+    let (status, _) = send(
+        &home.app(),
+        "PUT",
+        "/api/kit/flows/other",
+        Some(&own_flow("other").to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 409);
+    assert!(
+        std::fs::symlink_metadata(home.file())
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.dir.join("real.json")).unwrap(),
+        good
+    );
+}
+
+/// T109 AC 4: two writes in a row both land; so do twelve at once (the lock around read-modify-write).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn flows_two_writes_in_a_row_and_at_once_both_land() {
+    let home = Home::new();
+    let app = home.app();
+    for id in ["one", "two"] {
+        let (status, _) = send(
+            &app,
+            "PUT",
+            &format!("/api/kit/flows/{id}"),
+            Some(&own_flow(id).to_string()),
+            true,
+        )
+        .await;
+        assert_eq!(status, 200);
+    }
+    let (_, body) = get(&app, "/api/kit/workflow", true).await;
+    assert_eq!(flow_ids(&body), ["easy-kit", "plain", "one", "two"]);
+
+    let racing = Home::new();
+    let app = racing.app();
+    let mut tasks = Vec::new();
+    for n in 0..12 {
+        let app = app.clone();
+        tasks.push(tokio::spawn(async move {
+            let id = format!("f{n}");
+            send(
+                &app,
+                "PUT",
+                &format!("/api/kit/flows/{id}"),
+                Some(&own_flow(&id).to_string()),
+                true,
+            )
+            .await
+            .0
+        }));
+    }
+    for task in tasks {
+        assert_eq!(task.await.unwrap(), 200);
+    }
+    let (_, body) = get(&app, "/api/kit/workflow", true).await;
+    assert_eq!(flow_ids(&body).len(), 2 + 12, "no update was lost");
+    assert_eq!(racing.names(), ["flows.json"]);
 }

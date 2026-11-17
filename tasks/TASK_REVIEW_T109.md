@@ -68,10 +68,41 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 > **before any implementation commit exists**; if it does not (docs, templates, skill-instruction
 > text), BEFORE is the **verbatim prior content** of what changed — a quoted excerpt, not a command.
 
-**BEFORE**: [pasted timestamped command output showing the thing absent/failing, captured before the
-first implementation commit] OR [verbatim excerpt of the prior content, for non-executable changes]
+**BEFORE** (step A, captured 2026-11-17T15:32:12Z, before any implementation commit; `cd rust && cargo test -p easy-personal-rs --bin easy-personal-rs flows`; the 10 new route tests fail because the write routes answer 404 and GET reads no `flows.json`):
 
-**AFTER**: [same command, post-change] OR [verbatim excerpt of the new content]
+```
+test api::tests::flows_delete_removes_the_flow_and_its_repo_entries ... FAILED
+test api::tests::flows_writes_against_an_invalid_file_are_409_and_leave_it_untouched ... FAILED
+test api::tests::flows_writes_without_the_token_are_403_and_write_nothing ... FAILED
+test api::tests::kit_workflow_is_the_built_in_flows_guarded_read_only_and_reads_no_store ... ok
+test api::tests::flows_get_with_a_bad_file_answers_200_with_one_own_error_line ... FAILED
+test api::tests::flows_projects_put_replaces_the_repo_map ... FAILED
+test api::tests::flows_put_with_a_bad_body_is_400_and_the_old_file_stays ... FAILED
+test api::tests::flows_put_creates_and_replaces_one_flow_into_an_owner_only_file ... FAILED
+test api::tests::flows_two_writes_in_a_row_and_at_once_both_land ... FAILED
+test api::tests::flows_get_answers_the_own_flows_after_the_built_ins_and_the_repo_map ... FAILED
+test api::tests::flows_the_validation_rules_of_fr_119_are_enforced ... FAILED
+failures:
+failures:
+test result: FAILED. 1 passed; 10 failed; 0 ignored; 0 measured; 258 filtered out; finished in 0.06s
+```
+
+**AFTER** (step A only, same command, 2026-11-17T15:57:21Z; the tab (step B) is shown by the frontend's own check):
+
+```
+test api::tests::flows_get_answers_the_own_flows_after_the_built_ins_and_the_repo_map ... ok
+test api::tests::flows_get_with_a_bad_file_answers_200_with_one_own_error_line ... ok
+test api::tests::flows_writes_without_the_token_are_403_and_write_nothing ... ok
+test api::tests::kit_workflow_is_the_built_in_flows_guarded_read_only_and_reads_no_store ... ok
+test api::tests::flows_put_creates_and_replaces_one_flow_into_an_owner_only_file ... ok
+test api::tests::flows_delete_removes_the_flow_and_its_repo_entries ... ok
+test api::tests::flows_projects_put_replaces_the_repo_map ... ok
+test api::tests::flows_writes_against_an_invalid_file_are_409_and_leave_it_untouched ... ok
+test api::tests::flows_two_writes_in_a_row_and_at_once_both_land ... ok
+test api::tests::flows_the_validation_rules_of_fr_119_are_enforced ... ok
+test api::tests::flows_put_with_a_bad_body_is_400_and_the_old_file_stays ... ok
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 258 filtered out; finished in 0.40s
+```
 
 **DELTA**: [one sentence — what a user can now do that they could not before]
 
