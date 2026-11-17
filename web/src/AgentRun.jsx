@@ -148,7 +148,11 @@ export default function AgentRun({ scope, onOpenSettings, onReportSaved }) {
       </p>
     )
   } else {
-    const elapsed = since.current ? clock(now - since.current.at) : '0:00'
+    // The server's start time (this server's run) is exact on every load; without it the page counts from when it saw the run.
+    const began = Date.parse(data.started ?? '')
+    const exact = !Number.isNaN(began) || Boolean(since.current?.exact)
+    const from = !Number.isNaN(began) ? began : since.current?.at
+    const elapsed = from == null ? '0:00' : clock(now - from)
     body = (
       <>
         <p>{`Runs with ${label}. It counts against that account's plan limits.`}</p>
@@ -156,7 +160,7 @@ export default function AgentRun({ scope, onOpenSettings, onReportSaved }) {
         <p role="status" aria-live="polite" className="agent-run-status">
           {notice || (data.running ? RUNNING : outcomeLine(data.last))}
         </p>
-        {data.running && <p className="muted">{`Running for ${since.current?.exact ? '' : 'at least '}${elapsed}`}</p>}
+        {data.running && <p className="muted">{`Running for ${exact ? '' : 'at least '}${elapsed}`}</p>}
         <div className="actions">
           <button type="button" className="primary" disabled={data.running || busy} onClick={run}>
             Run investigate

@@ -339,6 +339,44 @@ describe('polling and the Saved reports reload (AC5)', () => {
     expect(screen.getByText('Running for 1:05')).toBeInTheDocument()
   })
 
+  it('T100: a start time from the server counts exactly, on a page that did not start the run', async () => {
+    vi.setSystemTime(new Date('2026-11-17T03:02:00Z'))
+    stub(agentRunOn({ running: true, started: '2026-11-17T03:00:00Z' }))
+    open()
+    await settle()
+    expect(screen.getByText('Running for 2:00')).toBeInTheDocument()
+    expect(screen.queryByText(/at least/)).toBeNull()
+    await tick(5000) // a poll brings the same start time: the time goes on from it
+    expect(screen.getByText('Running for 2:05')).toBeInTheDocument()
+  })
+
+  it('T100: running with started null keeps the old lines (at least from a poll, exact from this click)', async () => {
+    vi.setSystemTime(new Date('2026-11-17T03:00:00Z'))
+    const { state } = stub(agentRunOn({ running: true }))
+    open()
+    await settle()
+    await tick(65000)
+    expect(screen.getByText('Running for at least 1:05')).toBeInTheDocument()
+    state.get = agentRunOn()
+    await tick(5000)
+    state.post = agentRunOn({ running: true })
+    fireEvent.click(screen.getByRole('button', { name: RUN }))
+    await settle()
+    expect(screen.getByText('Running for 0:00')).toBeInTheDocument()
+    expect(screen.queryByText(/at least/)).toBeNull()
+  })
+
+  it('T100: a start time later than the page clock shows 0:00, never a negative time', async () => {
+    vi.setSystemTime(new Date('2026-11-17T03:00:00Z'))
+    stub(agentRunOn({ running: true, started: '2026-11-17T03:00:30Z' }))
+    open()
+    await settle()
+    expect(screen.getByText('Running for 0:00')).toBeInTheDocument()
+    await tick(10000)
+    expect(screen.getByText('Running for 0:00')).toBeInTheDocument()
+    expect(screen.queryByText(/-/)).toBeNull()
+  })
+
   it('a poll that fails keeps the last answer and tries again at the next tick', async () => {
     const { f, state } = stub(agentRunOn({ running: true }))
     open()
