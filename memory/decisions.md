@@ -433,3 +433,8 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 **Why**: four review rounds; the placement held after the first fix, the derived time kept failing on new cases.
 **Files**: `rust/crates/core/src/live.rs`, `web/src/LiveView.jsx`, `web/src/WorkflowView.jsx`, `PRD.md`
 
+## 2026-11-27 — T109: the flow editor ships now; agent placement on the owner's own flows is later (T139)
+**Decision**: own flows can be created, edited and assigned to repos; the live service still places agents on the built-in flows only, and the page says so on an own flow.
+**Why**: owner 2026-11-27 "Editor now, placement later": placement sits in `live.rs`, which took four review rounds in T113.
+**Files**: `web/src/FlowEditor.jsx`, `web/src/WorkflowView.jsx`, `rust/crates/app/src/flows.rs`, `rust/crates/core/src/workflow.rs`
+
