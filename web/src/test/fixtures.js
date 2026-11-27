@@ -511,6 +511,17 @@ export const workflow = {
   ],
   projects: {},
 }
+// T109 (FR-119): one own flow, in the full shape the route serves it.
+const ownStep = (id, name, signals = {}) => ({ id, name, parts: [], agents: [], signals: { stages: [], skills: [], agents: [], tools: [], commands: [], ...signals } })
+export const ownFlow = {
+  id: 'my-flow',
+  name: 'My flow',
+  steps: [
+    { ...ownStep('1', 'Think', { tools: ['Read', 'Grep'] }), parts: ['Read', 'Ask'], agents: ['Explore'] },
+    ownStep('2', 'Do', { commands: ['cargo'] }),
+  ],
+  gates: [{ after: '1', before: '2', text: 'Agree first, then do' }],
+}
 
 // T092: GET /api/agent-run, as `rust/crates/app/src/agent_routes.rs` answers it; `last` is the outcome record of the run before.
 export const agentRunOff = { enabled: false, account: null, claude_found: true, running: false, started: null, last: null }
@@ -545,6 +556,12 @@ export function fakeFetch(overrides = {}) {
     } else if (path === '/api/plan') body = overrides.plan ?? plan
     else if (path === '/api/kit') body = overrides.kit ?? kit
     else if (path === '/api/kit/workflow') body = overrides.workflow ?? workflow
+    else if (path.startsWith('/api/kit/flows/') || path === '/api/kit/flow-projects') {
+      // `overrides.flowWrite(method, path, body)`: the new GET body, or `{status, body}` for a refusal. Absent: 404.
+      const answer = overrides.flowWrite?.(init.method, path, init.body ? JSON.parse(init.body) : undefined)
+      if (answer?.status) return { ok: false, status: answer.status, json: async () => answer.body }
+      body = answer
+    }
     else if (path === '/api/board') body = overrides.board // no board given: 404, as before
     else if (path === '/api/kit/workspaces') body = overrides.workspaceKit ?? workspaceKit
     else if (path === '/api/kit/report-files') {

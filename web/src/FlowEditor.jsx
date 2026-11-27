@@ -1,0 +1,312 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import { getJson, sendJson } from './api.js'
+import { useLoad } from './useLoad.js'
+
+// The owner's own flows (T109, FR-119, FR-120): the form of New flow, Edit and Copy to my flows. The server is the validator: a refused write shows its one line and the form stays.
+const SIGNALS = [
+  ['stages', 'Stages'],
+  ['skills', 'Skills'],
+  ['agents', 'Sub-agent types'],
+  ['tools', 'Tools'],
+  ['commands', 'Commands'],
+]
+const NAME_MAX = 64
+
+const list = (v) => (Array.isArray(v) ? v : [])
+const joined = (v) => list(v).join(', ')
+const items = (text) => text.split(',').map((t) => t.trim()).filter(Boolean)
+const folderName = (path) => path.split('/').filter(Boolean).pop() ?? path
+
+/** An id no flow holds, made from the name: lower case, `-` between words, then `-2`, `-3`, ... */
+function newId(name, flows) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, NAME_MAX - 4) || 'flow'
+  const taken = new Set(flows.map((f) => f.id))
+  let id = slug
+  for (let n = 2; taken.has(id); n++) id = `${slug}-${n}`
+  return id
+}
+
+/** "<name> copy", "<name> copy 2", ...: a name no flow holds, in the characters the server allows (a built-in name may hold others). */
+function copyName(name, flows) {
+  const clean = name.replace(/[^A-Za-z0-9:._ ·-]+/g, ' ').replace(/\s+/g, ' ').replace(/^[^A-Za-z0-9]+/, '').trim() || 'Flow'
+  const taken = new Set(flows.map((f) => f.name))
+  for (let n = 1; ; n++) {
+    const suffix = n === 1 ? ' copy' : ` copy ${n}`
+    const candidate = clean.slice(0, NAME_MAX - suffix.length).trimEnd() + suffix
+    if (!taken.has(candidate)) return candidate
+  }
+}
+
+const stepDraft = (step) => ({
+  id: step.id,
+  name: step.name ?? '',
+  parts: joined(step.parts),
+  agents: joined(step.agents),
+  signals: Object.fromEntries(SIGNALS.map(([kind]) => [kind, joined(step.signals?.[kind])])),
+})
+
+function firstDraft(mode, flow, flows) {
+  if (!flow) return { name: '', steps: [stepDraft({ id: '1' })], gates: [] }
+  return {
+    name: mode === 'copy' ? copyName(flow.name, flows) : flow.name,
+    steps: list(flow.steps).map(stepDraft),
+    gates: list(flow.gates).map((g, key) => ({ key, after: g.after, before: g.before ?? '', text: g.text })),
+  }
+}
+
+/** The body of `PUT /api/kit/flows/{id}`: only the keys the server takes. */
+const toFlow = (id, draft) => ({
+  id,
+  name: draft.name.trim(),
+  steps: draft.steps.map((s) => ({
+    id: s.id,
+    name: s.name.trim(),
+    parts: items(s.parts),
+    agents: items(s.agents),
+    signals: Object.fromEntries(SIGNALS.map(([kind]) => [kind, items(s.signals[kind])])),
+  })),
+  gates: draft.gates.map((g) => ({ after: g.after, before: g.before || null, text: g.text.trim() })),
+})
+
+/** The repo map with this flow's check boxes applied, or null when they change nothing. Only the repos the form listed are touched. */
+function repoMap(projects, id, listed, checked) {
+  const next = new Map(Object.entries(projects ?? {})) // a Map: a repo folder may be named `constructor`
+  let changed = false
+  for (const repo of listed) {
+    if (checked.has(repo) && next.get(repo) !== id) {
+      next.set(repo, id)
+      changed = true
+    } else if (!checked.has(repo) && next.get(repo) === id) {
+      next.delete(repo)
+      changed = true
+    }
+  }
+  return changed ? Object.fromEntries(next) : null
+}
+
+const loadRepos = () =>
+  getJson('/api/workspaces').then((data) => {
+    if (!Array.isArray(data.workspaces)) throw new Error('the answer holds no workspace list')
+    return data.workspaces.flatMap((w) => list(w.repos).map(folderName))
+  })
+
+function Field({ id, label, wide, children }) {
+  return (
+    <div className={wide ? 'field wide' : 'field'}>
+      <label htmlFor={id}>{label}</label>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * `mode`: 'new', 'edit' (the id is kept) or 'copy' (filled from `flow`, new id and name). `flows` and `projects` are the route's, the latter as it is now.
+ * `onWritten(body)` after each write that landed, `onSaved(body, id)` when all did, `onCancel()`.
+ */
+export default function FlowEditor({ mode, flow, flows, projects, onWritten, onSaved, onCancel }) {
+  const uid = useId()
+  const form = useRef(null)
+  const savedId = useRef(mode === 'edit' ? flow.id : null) // once the flow is written, every later save goes to the same id
+  const [draft, setDraft] = useState(() => firstDraft(mode, flow, flows))
+  const [assigned] = useState(() => (mode === 'edit' ? Object.keys(projects ?? {}).filter((repo) => projects[repo] === flow.id) : []))
+  const [checked, setChecked] = useState(() => new Set(assigned))
+  const [focusOn, setFocusOn] = useState('flow-name')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState(null)
+  const gateKey = useRef(draft.gates.length)
+  const stored = useLoad(loadRepos, [])
+  const repos = [...new Set([...assigned, ...(stored.data ?? [])])].sort((a, b) => a.localeCompare(b))
+
+  useEffect(() => {
+    if (focusOn === null) return
+    form.current.querySelector(`[data-focus="${focusOn}"]`)?.focus()
+    setFocusOn(null)
+  }, [focusOn])
+
+  const setStep = (id, change) => setDraft((d) => ({ ...d, steps: d.steps.map((s) => (s.id === id ? { ...s, ...change(s) } : s)) }))
+  const setGate = (key, change) => setDraft((d) => ({ ...d, gates: d.gates.map((g) => (g.key === key ? { ...g, ...change } : g)) }))
+
+  function addStep() {
+    let n = 1
+    while (draft.steps.some((s) => s.id === String(n))) n++
+    setDraft({ ...draft, steps: [...draft.steps, stepDraft({ id: String(n) })] })
+    setFocusOn(`step:${n}`)
+  }
+  function moveStep(at, by) {
+    const steps = [...draft.steps]
+    const [step] = steps.splice(at, 1)
+    steps.splice(at + by, 0, step)
+    setDraft({ ...draft, steps })
+    // the focus stays with the moved step: on the same button, or on the other one when this end is reached
+    const end = at + by === 0 || at + by === steps.length - 1
+    setFocusOn(`${(by < 0) !== end ? 'left' : 'right'}:${step.id}`)
+  }
+  function removeStep(id) {
+    // a gate keeps its text; an end that named the removed step is blank until the owner picks another
+    const blank = (end) => (end === id ? '' : end)
+    setDraft({ ...draft, steps: draft.steps.filter((s) => s.id !== id), gates: draft.gates.map((g) => ({ ...g, after: blank(g.after), before: blank(g.before) })) })
+    setFocusOn('add-step')
+  }
+  function addGate() {
+    const key = gateKey.current++
+    setDraft({ ...draft, gates: [...draft.gates, { key, after: draft.steps[0]?.id ?? '', before: draft.steps[1]?.id ?? '', text: '' }] })
+    setFocusOn(`gate:${key}`)
+  }
+  function removeGate(key) {
+    setDraft({ ...draft, gates: draft.gates.filter((g) => g.key !== key) })
+    setFocusOn('add-gate')
+  }
+  const toggle = (repo) => {
+    const next = new Set(checked)
+    if (!next.delete(repo)) next.add(repo)
+    setChecked(next)
+  }
+
+  async function save(event) {
+    event.preventDefault()
+    if (saving) return
+    setSaving(true)
+    setError(null)
+    const id = savedId.current ?? newId(draft.name.trim(), flows)
+    let flowSaved = false
+    try {
+      let body = await sendJson('PUT', `/api/kit/flows/${encodeURIComponent(id)}`, toFlow(id, draft))
+      flowSaved = true
+      savedId.current = id
+      onWritten(body)
+      const map = repoMap(body.projects, id, repos, checked)
+      if (map) body = await sendJson('PUT', '/api/kit/flow-projects', map)
+      onSaved(body, id)
+    } catch (e) {
+      setError(flowSaved ? `The flow is saved, but its repositories are not: ${e.message}` : e.message)
+      setSaving(false)
+    }
+  }
+
+  const stepOptions = draft.steps.map((s, i) => (
+    <option key={s.id} value={s.id}>{`${i + 1}. ${s.name.trim() || 'Unnamed step'}`}</option>
+  ))
+  const otherFlow = (repo) => {
+    const id = projects && Object.hasOwn(projects, repo) ? projects[repo] : null
+    return id && id !== savedId.current ? flows.find((f) => f.id === id)?.name : null
+  }
+  const title = mode === 'new' ? 'New flow' : mode === 'edit' ? 'Edit flow' : `Copy of ${flow.name}`
+
+  return (
+    <form ref={form} className="flow-editor" aria-labelledby={`${uid}-title`} onSubmit={save} noValidate>
+      <h2 id={`${uid}-title`}>{title}</h2>
+      <Field id={`${uid}-name`} label="Flow name">
+        <input id={`${uid}-name`} data-focus="flow-name" value={draft.name} autoComplete="off" aria-describedby={`${uid}-name-hint`} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+        <span id={`${uid}-name-hint`} className="hint">Names and parts: letters, digits, spaces and : . _ - ·, up to 64 characters.</span>
+      </Field>
+      <p className="hint">Separate list entries with commas. Signals say what belongs to a step: letters, digits and : . _ - only.</p>
+      {draft.steps.map((step, i) => {
+        const at = `${uid}-step-${step.id}`
+        const input = (key, label, value, change, extra = {}) => (
+          <Field key={key} id={`${at}-${key}`} label={label}>
+            <input id={`${at}-${key}`} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setStep(step.id, (s) => change(s, e.target.value))} {...extra} />
+          </Field>
+        )
+        return (
+          <fieldset key={step.id} className="flow-part">
+            <legend>{`Step ${i + 1}`}</legend>
+            <div className="form-grid">
+              {input('name', 'Step name', step.name, (_, name) => ({ name }), { 'data-focus': `step:${step.id}` })}
+              {input('parts', 'Parts', step.parts, (_, parts) => ({ parts }))}
+              {input('agents', 'Agents', step.agents, (_, agents) => ({ agents }))}
+            </div>
+            <fieldset className="group">
+              <legend>Signals</legend>
+              <div className="form-grid">
+                {SIGNALS.map(([kind, label]) => input(`signal-${kind}`, label, step.signals[kind], (s, v) => ({ signals: { ...s.signals, [kind]: v } })))}
+              </div>
+            </fieldset>
+            <div className="actions">
+              <button type="button" data-focus={`left:${step.id}`} aria-label={`Move left: step ${i + 1}`} disabled={i === 0} onClick={() => moveStep(i, -1)}>
+                Move left
+              </button>
+              <button type="button" data-focus={`right:${step.id}`} aria-label={`Move right: step ${i + 1}`} disabled={i === draft.steps.length - 1} onClick={() => moveStep(i, 1)}>
+                Move right
+              </button>
+              <button type="button" className="danger" aria-label={`Remove step ${i + 1}`} onClick={() => removeStep(step.id)}>
+                Remove step
+              </button>
+            </div>
+          </fieldset>
+        )
+      })}
+      <div className="actions">
+        <button type="button" data-focus="add-step" onClick={addStep}>
+          Add step
+        </button>
+      </div>
+      {draft.gates.map((gate, i) => {
+        const at = `${uid}-gate-${gate.key}`
+        return (
+          <fieldset key={gate.key} className="flow-part">
+            <legend>{`Gate ${i + 1}`}</legend>
+            <div className="form-grid">
+              <Field id={`${at}-after`} label="After step">
+                <select id={`${at}-after`} data-focus={`gate:${gate.key}`} value={gate.after} onChange={(e) => setGate(gate.key, { after: e.target.value })}>
+                  <option value="">Choose a step</option>
+                  {stepOptions}
+                </select>
+              </Field>
+              <Field id={`${at}-before`} label="Before step">
+                <select id={`${at}-before`} value={gate.before} onChange={(e) => setGate(gate.key, { before: e.target.value })}>
+                  <option value="">No step (end of the flow)</option>
+                  {stepOptions}
+                </select>
+              </Field>
+              <Field id={`${at}-text`} label="Text" wide>
+                <input id={`${at}-text`} value={gate.text} autoComplete="off" onChange={(e) => setGate(gate.key, { text: e.target.value })} />
+              </Field>
+            </div>
+            <div className="actions">
+              <button type="button" className="danger" aria-label={`Remove gate ${i + 1}`} onClick={() => removeGate(gate.key)}>
+                Remove gate
+              </button>
+            </div>
+          </fieldset>
+        )
+      })}
+      <div className="actions">
+        <button type="button" data-focus="add-gate" onClick={addGate}>
+          Add gate
+        </button>
+      </div>
+      <fieldset className="flow-part">
+        <legend>Repositories</legend>
+        <p className="hint">A live session in a checked repository is drawn on this flow.</p>
+        {stored.status === 'loading' && <p className="muted">Loading the repositories.</p>}
+        {stored.status === 'error' && (
+          <p role="alert" className="error">{`Could not load the repositories: ${stored.message}`}</p>
+        )}
+        {stored.status === 'ready' && repos.length === 0 && <p className="muted">Add a repository to a workspace on the Workspaces page to assign it here.</p>}
+        <div className="picks">
+          {repos.map((repo) => (
+            <label key={repo}>
+              <input type="checkbox" checked={checked.has(repo)} onChange={() => toggle(repo)} />
+              {otherFlow(repo) ? `${repo} (now on ${otherFlow(repo)})` : repo}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="flow-save">
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button type="submit" className="solid" disabled={saving}>
+            {saving ? 'Saving…' : 'Save flow'}
+          </button>
+          <button type="button" disabled={saving} onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </form>
+  )
+}

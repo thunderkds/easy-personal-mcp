@@ -453,8 +453,8 @@ li[data-state='done'] .first-run-state { color: var(--color-link); }
 @media (max-width: 39.999rem) { .first-run-command code { overflow-x: visible; white-space: pre-wrap; overflow-wrap: anywhere; } } /* T121 F15: the command wraps, no scrollbar over its text */
 .first-run-prompt { color: var(--color-accent); }
 .first-run-recheck { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--fs-cell); color: var(--color-secondary); }
-main.first-run button.solid { border-color: transparent; background: var(--color-accent); color: var(--color-input); box-shadow: var(--glow-box); font-weight: 500; }
-main.first-run button.solid:hover { background: var(--color-link-hover); }
+main.first-run button.solid, main.workflow button.solid:not(:disabled) { border-color: transparent; background: var(--color-accent); color: var(--color-input); box-shadow: var(--glow-box); font-weight: 500; }
+main.first-run button.solid:hover, main.workflow button.solid:not(:disabled):hover { background: var(--color-link-hover); }
 main.first-run button.tall { min-height: 36px; padding: 0 var(--space-4); }
 .first-run-notice { font-size: var(--fs-cell); }
 ul.agent-cards > li { padding: var(--space-4); border-top: 1px solid var(--color-border); }
@@ -589,6 +589,17 @@ main.workflow { min-width: 0; max-width: none; }
 .workflow-panel { position: absolute; z-index: 2; top: 0; left: 0; width: max-content; max-width: min(22rem, 100%); padding: var(--space-3); border: 1px solid var(--color-control); border-radius: var(--radius); background: var(--color-raised); color: var(--color-text); font-size: var(--fs-note); overflow-wrap: anywhere; }
 .workflow-panel p, .workflow-panel ul { margin: 0; }
 .workflow-panel ul { display: flex; flex-direction: column; gap: var(--space-1); font-family: var(--font-mono); }
+/* Flow editor (T109, FR-120): form layout only. Long flow and repo names wrap; Save stays in view at the foot of the form, and a focused control never hides under it */
+main.workflow h2, .flow-editor label { overflow-wrap: anywhere; }
+main.workflow .periods button { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.flow-editor { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; max-width: 60rem; }
+.flow-editor .flow-part { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; margin: 0; padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-sm); }
+.flow-editor legend { padding: 0 var(--space-1); color: var(--color-muted); font-family: var(--font-mono); font-size: var(--fs-label); }
+.flow-editor .picks label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.flow-editor input[type='checkbox'] { accent-color: var(--color-accent); } /* one accent at every width */
+.flow-editor .flow-save { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--color-divider); background: var(--color-bg); }
+.flow-editor :is(input, select, button) { scroll-margin-bottom: 8rem; }
+.flow-editor .flow-save button { scroll-margin-bottom: 0; }
 
 /* Memory view (HUN-164): rings graph and side panel, one rule per line */
 main.memory { max-width: none; }

@@ -108,7 +108,7 @@ decoded like Starlette (`%XX`, `+` is a space, the last value of a repeated key 
   the checks gives the built-ins plus `"own_error": "<one line>"` (still 200, never a piece of the file). The writes `PUT /api/kit/flows/{id}` (body = one flow, its `id` equal
   to the path's; creates or replaces), `DELETE /api/kit/flows/{id}` (the flow and its `projects` entries; 404 when absent) and `PUT /api/kit/flow-projects` (body = the whole
   map) answer the new GET body, `400 {"error": "<one line>"}` for a bad body, `409` when the existing file is invalid (left untouched); each writes a new mode 0600 file
-  in the data folder (made 0700 when missing) and renames it over `flows.json`, one write at a time. Nothing is read from a repo (NFR-003).
+  in the data folder (made 0700 when missing) and renames it over `flows.json`, one write at a time. Nothing is read from a repo (NFR-003). The dashboard's `// kit` > Workflow tab is the editor of these routes (`web/src/FlowEditor.jsx`: New flow, Edit, Delete, Copy to my flows; repositories picked from the stored workspace repos).
 - `GET /api/reports` -> `{"reports": [...]}` (T040: the newest 50 saved investigate reports, newest first; each `{id, saved_utc, workspace, account,
   fired_count, summary_first_line}`), `GET /api/reports/{id}` -> one report (`{id, saved_utc, server_version, workspace, account, summary, fixes,
   as_of_utc, now_as_of_utc, rules: [{rule_id, title, before, now}]}`: `before` is the saved snapshot, `now` is each rule measured on this request for the
