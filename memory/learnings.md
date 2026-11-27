@@ -719,3 +719,8 @@ Merged 2026-11-05 (FR-079). Owner question answered: saved reports are a permane
 ### 2026-11-26 — T136/T137: read a repo's filter config where git will run; layout changes need a screenshot before review
 **Learning**: (1) Switching off a repo's filters by name only works when the config is read in the same folder every later git call runs in: a `core.worktree` chain let a clean filter run (P0, introduced by a review fix, never on main). `toplevel()` must be stable (`toplevel(top) == top`). (2) Adding one button to the terminal panel broke the phone layout twice (card overflow, then arrow keys off screen), each costing a review: measure 320-1280 against the base build before the reviewer. (3) The 90-tool-call guard counts a task across review rounds and trips during ordinary fix loops.
 **Files**: `rust/crates/core/src/repo_diff.rs`, `web/src/appsession.css`, `.claude/hooks/`
+
+### 2026-11-27 — the gate blocks a rebase while a task is In Progress; Rust-board rows never close by themselves
+**Learning**: (1) `pre_bash_block_unsafe_merge.py` blocks `git rebase` while the root board holds an In Progress or Ready for Review task, so an old task branch cannot be rebased once its row is taken; the owner chose to cherry-pick onto a new `<ID>-r2` branch named in the row's `Started …: branch` segment (old branch kept). (2) The auto close-out reads only the root `PROJECT_KANBAN.md`, so rows on `rust/PROJECT_KANBAN.md` stay open after a merge; on 2026-11-27 sixteen stale rows had to be sorted by hand. Keep live tasks on the root board.
+**Files**: `.claude/hooks/pre_bash_block_unsafe_merge.py`, `.claude/hooks/lib/auto_closeout.py`, `PROJECT_KANBAN.md`, `rust/PROJECT_KANBAN.md`
+
