@@ -46,6 +46,9 @@ const WAIT_STOPPED: Duration = Duration::from_secs(3);
 struct Record {
     /// This server's run is going (set before its thread starts, cleared by the thread at its end).
     busy: bool,
+    /// The start time of this server's run, UTC (set with `busy`, cleared with it); `None` while no run of this
+    /// server is going.
+    started: Option<String>,
     handle: Option<JoinHandle<()>>,
     last: Option<Value>,
 }
@@ -127,6 +130,7 @@ impl Agent {
             "account": account,
             "claude_found": runner.claude().is_some(),
             "running": state.busy || runner.running(),
+            "started": state.started.clone(),
             "last": state.last.clone().unwrap_or(Value::Null),
         })
     }
@@ -140,14 +144,15 @@ impl Agent {
         }
         self.stop.store(false, Ordering::Relaxed);
         let shared = Arc::clone(&self.state);
+        let started = utc_now();
+        let begun = started.clone();
         let handle = std::thread::Builder::new()
             .name("agent-run".into())
             .spawn(move || {
-                let started = utc_now();
                 let result = runner.run(workspace.as_deref(), None);
                 let mut state = lock(&shared);
                 match result {
-                    Ok(outcome) => state.last = Some(last(&outcome)),
+                    Ok(outcome) => state.last = Some(last(&outcome, &started)),
                     // another process took the lock in the instant between the check and the start: nothing ran
                     Err(Refused::Going) => {}
                     Err(_) => {
@@ -158,9 +163,11 @@ impl Agent {
                     }
                 }
                 state.busy = false;
+                state.started = None;
             })
             .map_err(|_| false)?;
         state.busy = true;
+        state.started = Some(begun);
         state.handle = Some(handle);
         Ok(())
     }
@@ -185,10 +192,11 @@ impl Agent {
     }
 }
 
-fn last(outcome: &Outcome) -> Value {
+/// `started` is the time `start` gave the page while the run was going, so `last` shows the same one.
+fn last(outcome: &Outcome, started: &str) -> Value {
     json!({
         "job": JOB,
-        "started": outcome.start_utc,
+        "started": started,
         "ended": outcome.end_utc,
         "outcome": outcome.ended.word(),
         "report_id": outcome.report,
@@ -232,7 +240,7 @@ pub(crate) async fn object(req: Request, empty_ok: bool) -> Result<Map<String, V
     }
 }
 
-/// `GET /api/agent-run` -> `{enabled, account, claude_found, running, last}`.
+/// `GET /api/agent-run` -> `{enabled, account, claude_found, running, started, last}`.
 pub(crate) async fn get(State(api): State<Api>) -> Response {
     let dir = match data_dir(&api) {
         Ok(dir) => dir,
@@ -520,7 +528,14 @@ mod tests {
         }
     }
 
-    const SHAPE: [&str; 5] = ["account", "claude_found", "enabled", "last", "running"];
+    const SHAPE: [&str; 6] = [
+        "account",
+        "claude_found",
+        "enabled",
+        "last",
+        "running",
+        "started",
+    ];
 
     fn keys(state: &Value) -> Vec<&str> {
         let mut keys: Vec<&str> = state
@@ -619,7 +634,7 @@ mod tests {
             assert_eq!(keys(&state), SHAPE);
             assert_eq!(
                 state,
-                json!({"enabled": false, "account": null, "claude_found": true, "running": false, "last": null})
+                json!({"enabled": false, "account": null, "claude_found": true, "running": false, "started": null, "last": null})
             );
             assert!(
                 !w.fake.dir().join("agent-run.on").exists(),
@@ -955,6 +970,49 @@ mod tests {
             assert_eq!(w.state().await["claude_found"], false, "not executable");
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
             assert_eq!(w.state().await["claude_found"], true);
+        });
+    }
+
+    // ---- T100: the start time of the going run ----
+
+    #[test]
+    fn started_is_the_going_runs_start_time_the_same_one_last_shows_and_null_otherwise() {
+        let _serial = serial();
+        block(async {
+            let w = world("started", WAIT);
+            // no run: the key is there, null
+            let idle = w.state().await;
+            assert_eq!(idle["started"], Value::Null);
+            assert!(idle.as_object().unwrap().contains_key("started"));
+            w.put(r#"{"account":"2","confirmed":true}"#).await;
+            assert_eq!(w.state().await["started"], Value::Null, "off the run: null");
+
+            let before = utc_now();
+            let (status, answer) = w.post(r#"{"job":"investigate"}"#).await;
+            let after = utc_now();
+            assert_eq!(status, 202, "{answer}");
+            // the 202 answer and a GET at once (before the thread's first line) already carry it
+            let started = answer["started"].as_str().expect("202 carries started");
+            assert!(
+                before.as_str() <= started && started <= after.as_str(),
+                "{before} <= {started} <= {after}"
+            );
+            let started = started.to_string();
+            let going = w.state().await;
+            assert_eq!(
+                (going["running"].clone(), going["started"].clone()),
+                (json!(true), json!(started))
+            );
+            // a refused start leaves it unchanged
+            assert_eq!(w.post(r#"{"job":"investigate"}"#).await.0, 409);
+            w.fake.wait_for("pid");
+            std::thread::sleep(Duration::from_millis(1100));
+            assert_eq!(w.state().await["started"], json!(started), "stays put");
+
+            w.go();
+            let done = w.settle().await;
+            assert_eq!(done["started"], Value::Null, "cleared when the run ends");
+            assert_eq!(done["last"]["started"], json!(started));
         });
     }
 
