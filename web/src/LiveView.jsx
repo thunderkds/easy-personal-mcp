@@ -68,10 +68,12 @@ function fromSnapshot(s, old) {
     name: text(s.name), // the owner's own name for the session (T117, FR-127); the page only shows it
     branch: text(s.branch),
     entrypoint: text(s.entrypoint), // Claude Code's entrypoint, when the snapshot carries it: `sdk…` is a headless run
+    agents: s.agents ?? [], // where the live service put each agent on each flow (T113): the server's, drawn by the Workflow tab
     feed: old?.feed ?? [],
+    seen: old?.seen ?? new Map(), // the newest event time of each agent (`whoMade`), from every live event: the Workflow tab's freshness (T113)
   }
   // A session the snapshot did not change keeps its object, so its memoized row does not draw again.
-  const same = old && SAME_KEYS.every((k) => old[k] === next[k]) && JSON.stringify(old.attention) === JSON.stringify(next.attention) && JSON.stringify(old.pending) === JSON.stringify(next.pending) && JSON.stringify(old.reply) === JSON.stringify(next.reply) && JSON.stringify(old.proc) === JSON.stringify(next.proc) && JSON.stringify(old.queued) === JSON.stringify(next.queued)
+  const same = old && SAME_KEYS.every((k) => old[k] === next[k]) && JSON.stringify(old.attention) === JSON.stringify(next.attention) && JSON.stringify(old.pending) === JSON.stringify(next.pending) && JSON.stringify(old.reply) === JSON.stringify(next.reply) && JSON.stringify(old.proc) === JSON.stringify(next.proc) && JSON.stringify(old.queued) === JSON.stringify(next.queued) && JSON.stringify(old.agents) === JSON.stringify(next.agents)
   return same ? old : next
 }
 
@@ -150,6 +152,7 @@ function applyLive(state, e) {
     cost: s.cost + (e.cost_usd ?? 0),
     unpriced: s.unpriced || (!priced(e.cost_usd) && hasTokens(e.tokens_in, e.tokens_out)),
     feed: [...feedItem(e), ...s.feed].slice(0, FEED_MAX),
+    seen: Date.parse(s.seen.get(whoMade(e))) > Date.parse(e.ts) ? s.seen : new Map(s.seen).set(whoMade(e), e.ts),
   }
   return { ...state, lastId: e.id, sessions: { ...state.sessions, [e.session_id]: next } }
 }

@@ -4,6 +4,7 @@
 //! six steps; the agents are the base team at that step); **plain** is a session with no kit, placed by tool names,
 //! sub-agent types and the first word of a Bash command.
 
+use crate::live::{MAIN_SESSION, SUB_AGENT};
 use serde_json::{Value, json};
 
 /// FR-083 (owner choice 2026-11-06): the fixed stage map, `(stage id, its skills)`. A skill not listed leaves a session's
@@ -35,7 +36,7 @@ const STAGE_SKILLS: [(&str, &[&str]); 7] = [
     ("5", &["verify", "ship", "delivery-report"]),
 ];
 
-/// What puts a session on a step. `skills` are not stored here: they are the `STAGE_SKILLS` of the step's `stages`.
+/// What puts a session or one of its agents on a step. `skills` are not stored here: they are the `STAGE_SKILLS` of the step's `stages`.
 struct Signals {
     stages: &'static [&'static str],
     agents: &'static [&'static str],
@@ -253,6 +254,183 @@ fn skills_of(stages: &[&str]) -> Vec<&'static str> {
         .collect()
 }
 
+/// The built-in flows, in the order `json()` lists them. A session's `agents` rows carry a step for each of them (T113).
+const FLOWS: [&Flow; 2] = [&EASY_KIT, &PLAIN];
+
+/// The ids of [`FLOWS`], in the same order.
+pub fn flow_ids() -> [&'static str; 2] {
+    FLOWS.map(|f| f.id)
+}
+
+/// FR-118: the flow a session with this stage is drawn on: easy-kit once its stage is known, else plain.
+pub fn home_flow(stage: Option<&str>) -> &'static str {
+    if stage.is_some() {
+        EASY_KIT.id
+    } else {
+        PLAIN.id
+    }
+}
+
+/// What the live stream says about one agent of a session (T113); the input of [`place`].
+pub struct Seen<'a> {
+    /// The agent's name: a sub-agent type, `sub-agent`, or `main session`.
+    pub agent: &'a str,
+    /// The stage of the agent's own newest mapped Skill call.
+    pub stage: Option<&'static str>,
+    /// Its newest call that matches a step of a non-kit flow: the tool name and the label (Bash first word, Skill name).
+    pub call: Option<(&'a str, Option<&'a str>)>,
+}
+
+/// The page's `role()`: a role without its suffix and case, so `Backend-Implementer`, `backend-developer` and `backend`
+/// are one role.
+fn role(name: &str) -> String {
+    const NOISE: [&str; 5] = ["agent", "developer", "implementer", "expert", "automation"];
+    let lower = name.to_lowercase();
+    let words: Vec<&str> = lower
+        .split(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit()))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let kept: Vec<&str> = words
+        .iter()
+        .copied()
+        .filter(|w| !NOISE.contains(w))
+        .collect();
+    if kept.is_empty() { words } else { kept }.join("-")
+}
+
+/// Only a real sub-agent type can be a signal: not the two names the stream gives when it has none.
+fn is_type(agent: &str) -> bool {
+    agent != MAIN_SESSION && agent != SUB_AGENT
+}
+
+fn agent_signals(step: &Step, agent: &str) -> bool {
+    is_type(agent) && step.signals.agents.iter().any(|a| role(a) == role(agent))
+}
+
+/// Does one call (or, with no tool, the agent alone) put an agent on this step? A tool name, a Bash first word, a
+/// sub-agent type or a Skill label (FR-117); the page's `matches`.
+fn matches(step: &Step, agent: &str, call: Option<(&str, Option<&str>)>) -> bool {
+    let sig = &step.signals;
+    agent_signals(step, agent)
+        || call.is_some_and(|(tool, label)| {
+            sig.tools.contains(&tool)
+                || (tool == "Bash" && label.is_some_and(|l| sig.commands.contains(&l)))
+                || (tool == "Skill" && label.is_some_and(|l| skills_of(sig.stages).contains(&l)))
+        })
+}
+
+/// Is this call worth keeping as an agent's newest: does it match a step of any flow but easy-kit?
+pub fn call_matters(agent: &str, tool: &str, label: Option<&str>) -> bool {
+    FLOWS.iter().filter(|f| f.id != EASY_KIT.id).any(|f| {
+        f.steps
+            .iter()
+            .any(|s| matches(s, agent, Some((tool, label))))
+    })
+}
+
+/// The first step each non-kit flow gives one call of this agent: two calls with the same result are at the same node
+/// (the live tail keeps the time of the first call of such a run).
+pub fn call_steps(agent: &str, tool: &str, label: Option<&str>) -> Vec<Option<&'static str>> {
+    FLOWS
+        .iter()
+        .filter(|f| f.id != EASY_KIT.id)
+        .map(|f| {
+            f.steps
+                .iter()
+                .find(|s| matches(s, agent, Some((tool, label))))
+                .map(|s| s.id)
+        })
+        .collect()
+}
+
+/// The first step of a non-kit flow that this agent's newest call (or else its type) points at.
+fn step_of(flow: &Flow, seen: &Seen) -> Option<&'static str> {
+    flow.steps
+        .iter()
+        .find(|s| matches(s, seen.agent, seen.call))
+        .map(|s| s.id)
+}
+
+/// The step of a stage on easy-kit: the step that holds it, else the stage id itself (the page draws it as an extra node).
+pub(crate) fn kit_step(stage: &'static str) -> &'static str {
+    EASY_KIT
+        .steps
+        .iter()
+        .find(|s| s.signals.stages.contains(&stage))
+        .map_or(stage, |s| s.id)
+}
+
+/// What put an agent on its step ([`place_why`]): the time of that cause is the earliest the agent can be said to have
+/// reached the step.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Why {
+    /// easy-kit: the stage of its own Skill call.
+    OwnStage,
+    /// Its sub-agent type: only one step lists it (easy-kit), or the type alone matched a step (any other flow).
+    Type,
+    /// easy-kit: the session's stage.
+    SessionStage,
+    /// Another flow: the agent's own newest matching call.
+    OwnCall,
+    /// Another flow: the session's newest matching call.
+    SessionCall,
+}
+
+/// T113 (FR-118): the step of one agent of a session on one built-in flow; `None` when it is not known yet.
+/// - **easy-kit**: the agent's own stage; else its sub-agent type when exactly one step lists it; else the session's
+///   stage. A type on several steps (`qa-expert` on 4 and 5) cannot tell them apart, so it sits on the step of the
+///   session's stage, never on "the first listed".
+/// - **any other built-in flow**: the step the agent's newest matching call points at, else the step of the session's
+///   newest matching call (`newest`, the agent of the whole session whose call is newest), else `None`.
+///
+/// Reads `EASY_KIT`, `PLAIN` and `STAGE_SKILLS` only: the table the route serves.
+pub fn place(
+    flow_id: &str,
+    me: &Seen,
+    session_stage: Option<&'static str>,
+    newest: Option<&Seen>,
+) -> Option<&'static str> {
+    place_why(flow_id, me, session_stage, newest).map(|(step, _)| step)
+}
+
+/// [`place`], and what decided it.
+pub fn place_why(
+    flow_id: &str,
+    me: &Seen,
+    session_stage: Option<&'static str>,
+    newest: Option<&Seen>,
+) -> Option<(&'static str, Why)> {
+    if flow_id != EASY_KIT.id {
+        let flow = FLOWS.iter().find(|f| f.id == flow_id)?;
+        if let Some(step) = step_of(flow, me) {
+            return Some((
+                step,
+                if me.call.is_some() {
+                    Why::OwnCall
+                } else {
+                    Why::Type
+                },
+            ));
+        }
+        return newest
+            .and_then(|n| step_of(flow, n))
+            .map(|step| (step, Why::SessionCall));
+    }
+    if let Some(stage) = me.stage {
+        return Some((kit_step(stage), Why::OwnStage));
+    }
+    let by_type: Vec<&Step> = EASY_KIT
+        .steps
+        .iter()
+        .filter(|s| agent_signals(s, me.agent))
+        .collect();
+    // a type on several steps cannot tell them apart: the session's stage decides, as for a type no step lists
+    if let [step] = by_type.as_slice() {
+        return Some((step.id, Why::Type));
+    }
+    session_stage.map(|stage| (kit_step(stage), Why::SessionStage))
+}
+
 fn flow_json(flow: &Flow) -> Value {
     json!({
         "id": flow.id,
@@ -275,7 +453,7 @@ fn flow_json(flow: &Flow) -> Value {
 
 /// The body of `GET /api/kit/workflow`. `projects` (repo -> flow) is filled by the owner's flows (T109).
 pub fn json() -> Value {
-    json!({"flows": [flow_json(&EASY_KIT), flow_json(&PLAIN)], "projects": {}})
+    json!({"flows": FLOWS.map(flow_json), "projects": {}})
 }
 
 #[cfg(test)]
@@ -309,6 +487,215 @@ mod tests {
         ),
         ("5", &["verify", "ship", "delivery-report"]),
     ];
+
+    const NONE_YET: Seen<'static> = Seen {
+        agent: "main session",
+        stage: None,
+        call: None,
+    };
+
+    fn agent(name: &str) -> Seen<'_> {
+        Seen {
+            agent: name,
+            ..NONE_YET
+        }
+    }
+
+    fn calling<'a>(name: &'a str, tool: &'a str, label: Option<&'a str>) -> Seen<'a> {
+        Seen {
+            agent: name,
+            call: Some((tool, label)),
+            ..NONE_YET
+        }
+    }
+
+    /// T113 AC 3: easy-kit, in order: the agent's own stage; its type when exactly one step lists it; the session's stage
+    /// (also for a type on several steps, which cannot tell the steps apart); none.
+    #[test]
+    fn place_on_easy_kit_goes_by_own_stage_then_type_then_session_stage() {
+        let kit = |me: &Seen, session: Option<&'static str>| place("easy-kit", me, session, None);
+        let own = Seen {
+            stage: Some("1.5"),
+            ..agent("backend-developer")
+        };
+        assert_eq!(
+            kit(&own, Some("4")),
+            Some("1"),
+            "own stage beats type and session"
+        );
+        assert_eq!(kit(&agent("backend-developer"), Some("4")), Some("3"));
+        assert_eq!(
+            kit(&agent("backend-implementer"), None),
+            Some("3"),
+            "the page's role()"
+        );
+        // a type on several steps (steps 1 and 3; 4 and 5) goes to the session's stage step, never "the first listed"
+        assert_eq!(kit(&agent("common-infrastructure"), Some("3")), Some("3"));
+        assert_eq!(kit(&agent("common-infrastructure"), Some("1.5")), Some("1"));
+        assert_eq!(
+            kit(&agent("common-infrastructure"), Some("4")),
+            Some("4"),
+            "the session is on a step that does not list the type: still the session's"
+        );
+        assert_eq!(
+            kit(&agent("common-infrastructure"), None),
+            None,
+            "no session stage"
+        );
+        assert_eq!(kit(&agent("qa-expert"), None), None);
+        assert_eq!(kit(&agent("qa-expert"), Some("3")), Some("3"));
+        assert_eq!(kit(&agent("qa-expert"), Some("5")), Some("5"));
+        assert_eq!(kit(&agent("qa-expert"), Some("4")), Some("4"));
+        assert_eq!(kit(&agent("qa-expert"), Some("2")), Some("2"));
+        assert_eq!(
+            kit(&agent("Explore"), Some("2")),
+            Some("2"),
+            "unknown type: the session's stage"
+        );
+        assert_eq!(kit(&agent("general-purpose"), Some("0.5")), Some("0"));
+        assert_eq!(kit(&agent("sub-agent"), Some("1.5")), Some("1"));
+        assert_eq!(kit(&NONE_YET, Some("5")), Some("5"));
+        assert_eq!(kit(&agent("Explore"), None), None, "no stage, no signal");
+        assert_eq!(kit(&NONE_YET, None), None);
+    }
+
+    /// T113: what decided a placement (its time is the earliest the agent can be said to be at the step), and what is
+    /// "the same node" for two calls.
+    #[test]
+    fn place_why_names_the_cause_and_call_steps_the_node() {
+        let me = Seen {
+            stage: Some("3"),
+            ..agent("main session")
+        };
+        assert_eq!(
+            place_why("easy-kit", &me, Some("4"), None),
+            Some(("3", Why::OwnStage))
+        );
+        assert_eq!(
+            place_why("easy-kit", &agent("backend-developer"), Some("4"), None),
+            Some(("3", Why::Type))
+        );
+        assert_eq!(
+            place_why("easy-kit", &agent("qa-expert"), Some("5"), None),
+            Some(("5", Why::SessionStage))
+        );
+        let edit = calling("main session", "Edit", None);
+        assert_eq!(
+            place_why("plain", &edit, None, None),
+            Some(("change", Why::OwnCall))
+        );
+        assert_eq!(
+            place_why("plain", &agent("Plan"), None, None),
+            Some(("plan", Why::Type))
+        );
+        assert_eq!(
+            place_why("plain", &agent("x"), None, Some(&edit)),
+            Some(("change", Why::SessionCall))
+        );
+        let node = |tool, label| call_steps("main session", tool, label);
+        assert_eq!(node("Edit", None), node("Write", None));
+        assert_ne!(node("Edit", None), node("Read", None));
+        assert_ne!(node("Bash", Some("cargo")), node("Bash", Some("git")));
+    }
+
+    /// T113 AC 3 / the page's extra node: a stage no step holds is its own id.
+    #[test]
+    fn a_stage_no_step_holds_is_its_own_id() {
+        assert_eq!(kit_step("3"), "3");
+        assert_eq!(kit_step("1.5"), "1");
+        assert_eq!(kit_step("9"), "9");
+    }
+
+    /// T113 AC 4: plain, the page's rule: the agent's newest matching call (a tool, a Bash first word, a type), else the
+    /// session's newest match, else none.
+    #[test]
+    fn place_on_plain_goes_by_the_newest_matching_call_then_the_session() {
+        let plain = |me: &Seen, newest: Option<&Seen>| place("plain", me, Some("4"), newest);
+        assert_eq!(
+            plain(&calling("main session", "Read", None), None),
+            Some("understand")
+        );
+        assert_eq!(
+            plain(&calling("main session", "TodoWrite", None), None),
+            Some("plan")
+        );
+        assert_eq!(
+            plain(&calling("main session", "MultiEdit", None), None),
+            Some("change")
+        );
+        assert_eq!(
+            plain(&calling("main session", "Bash", Some("cargo")), None),
+            Some("check")
+        );
+        assert_eq!(
+            plain(&calling("main session", "Bash", Some("git")), None),
+            Some("ship")
+        );
+        assert_eq!(
+            plain(&calling("main session", "Bash", Some("ls")), None),
+            None,
+            "no step lists `ls`"
+        );
+        assert_eq!(
+            plain(&calling("main session", "Skill", Some("tdd")), None),
+            None,
+            "skills are not plain signals"
+        );
+        // a type alone is a signal; a call matches by tool first, in step order (the page's `find`)
+        assert_eq!(plain(&agent("Plan"), None), Some("plan"));
+        assert_eq!(
+            plain(&calling("Plan", "Read", None), None),
+            Some("understand")
+        );
+        assert_eq!(
+            plain(&calling("Plan", "Skill", Some("x")), None),
+            Some("plan")
+        );
+        // no call of its own: the session's newest match
+        let edit = calling("backend-developer", "Edit", None);
+        assert_eq!(plain(&agent("reviewer"), Some(&edit)), Some("change"));
+        assert_eq!(plain(&agent("reviewer"), None), None);
+        assert_eq!(place("no-such-flow", &edit, None, None), None);
+    }
+
+    /// Only a call that points at a step is kept as an agent's newest (and a type is no signal while it is unknown).
+    #[test]
+    fn only_a_call_that_matches_a_non_kit_step_is_kept() {
+        assert!(call_matters("main session", "Edit", None));
+        assert!(call_matters("main session", "Bash", Some("git")));
+        assert!(
+            call_matters("Plan", "Skill", Some("x")),
+            "the agent type alone"
+        );
+        assert!(!call_matters("main session", "Bash", Some("ls")));
+        assert!(!call_matters("main session", "Bash", None));
+        assert!(!call_matters("sub-agent", "Skill", Some("code-review")));
+        assert!(!call_matters("main session", "mcp__x__y", None));
+    }
+
+    /// T113: the flows `agents` carries a step for are the route's, in its order; easy-kit once a stage is known.
+    #[test]
+    fn the_flow_ids_are_the_routes_and_a_known_stage_picks_easy_kit() {
+        let body = json();
+        let ids: Vec<&str> = body["flows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(flow_ids().as_slice(), ids.as_slice());
+        assert_eq!(home_flow(Some("3")), "easy-kit");
+        assert_eq!(home_flow(None), "plain");
+    }
+
+    #[test]
+    fn a_role_has_no_suffix_and_no_case() {
+        assert_eq!(role("Backend-Implementer"), "backend");
+        assert_eq!(role("backend-developer"), "backend");
+        assert_eq!(role("QA-Automation"), "qa");
+        assert_eq!(role("developer"), "developer", "all noise: keep the words");
+        assert_eq!(role("common-infrastructure"), "common-infrastructure");
+    }
 
     fn flow(body: &Value, id: &str) -> Value {
         body["flows"]
@@ -537,8 +924,8 @@ mod tests {
     }
 
     /// T108 AC 3: every signal value passes the FR-081 label pattern, and no value sits in two steps of one flow
-    /// (easy-kit's `agents` are the one exception by design: a sub-agent type works at more than one stage, and the view
-    /// shows it on each step that lists it).
+    /// (easy-kit's `agents` are the one exception by design: a sub-agent type works at more than one stage. A type on one
+    /// step is placed there; a type on several easy-kit steps is placed on the session's stage step, T113).
     #[test]
     fn signal_values_match_the_label_pattern_and_belong_to_one_step() {
         let ok = |v: &str| {

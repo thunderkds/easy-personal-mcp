@@ -1,0 +1,755 @@
+//! T113 (FR-118): the live tail decides the step of each (session, agent) and sends it as `agents` in the snapshot.
+//! Rust-only: the Python tail has no such key (`live_parity.rs` strips it before it compares with the goldens).
+//!
+//! Every folder is a temp one under `CARGO_TARGET_TMPDIR`, removed even when an assertion fails; no real home is read.
+
+use easy_personal_core::live::{LiveTail, Root};
+use easy_personal_core::prices::PriceTable;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use std::fs::{self, File};
+use std::io::Write;
+use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const SECOND: i64 = 1_000_000;
+/// 2026-01-20T00:00:10Z.
+const NOW: i64 = 1_768_867_200 * SECOND + 10 * SECOND;
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(tag: &str) -> Temp {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+            "t113-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("projects/p")).unwrap();
+        Temp(dir)
+    }
+    fn roots(&self) -> Vec<Root> {
+        vec![Root {
+            account: None,
+            projects: self.0.join("projects"),
+        }]
+    }
+    /// Appends `text` to `projects/p/<file>` (folders made as needed).
+    fn append(&self, file: &str, text: &str) {
+        let path = self.0.join("projects/p").join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        File::options()
+            .create(true)
+            .append(true)
+            .open(path)
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A tail whose first scan is done over the empty tree: everything written after it is live.
+fn primed(tmp: &Temp) -> LiveTail {
+    let mut live = LiveTail::new(PriceTable::shipped().unwrap());
+    live.poll_once(&tmp.roots(), NOW, None);
+    live
+}
+
+/// One assistant record holding one tool call; second `s` of 2026-01-20T00:00:<sec>Z.
+fn call(sidechain: bool, sec: u32, id: &str, name: &str, input: Value) -> String {
+    let r = json!({"type": "assistant", "sessionId": "s", "cwd": "/work/demo", "isSidechain": sidechain,
+                   "timestamp": format!("2026-01-20T00:00:{sec:02}Z"),
+                   "message": {"id": format!("m-{id}"), "model": "x",
+                               "content": [{"type": "tool_use", "id": id, "name": name, "input": input}]}});
+    format!("{r}\n")
+}
+
+fn skill(sidechain: bool, sec: u32, id: &str, name: &str) -> String {
+    call(sidechain, sec, id, "Skill", json!({"skill": name}))
+}
+
+/// One assistant record with text only (no call) at this time.
+fn text_at(sidechain: bool, ts: &str, id: &str) -> String {
+    let r = json!({"type": "assistant", "sessionId": "s", "cwd": "/work/demo", "isSidechain": sidechain,
+                   "timestamp": ts,
+                   "message": {"id": format!("m-{id}"), "model": "x", "content": [{"type": "text", "text": "ok"}]}});
+    format!("{r}\n")
+}
+
+fn text(sidechain: bool, sec: u32, id: &str) -> String {
+    text_at(sidechain, &format!("2026-01-20T00:00:{sec:02}Z"), id)
+}
+
+/// The sub-agent stream `s/subagents/agent-<n>.jsonl` and its meta file with this type.
+fn sub(tmp: &Temp, n: &str, agent_type: &str) -> String {
+    tmp.append(
+        &format!("s/subagents/agent-{n}.meta.json"),
+        &json!({"agentType": agent_type}).to_string(),
+    );
+    format!("s/subagents/agent-{n}.jsonl")
+}
+
+/// The rows of the snapshot without their `last_ts` (time passing moves no version).
+fn rows(live: &LiveTail) -> Value {
+    let mut rows = live.snapshot(NOW)["sessions"][0]["agents"].clone();
+    for row in rows.as_array_mut().unwrap() {
+        row.as_object_mut().unwrap().remove("last_ts");
+    }
+    rows
+}
+
+const MAIN: &str = "s.jsonl";
+const SUB: &str = "s/subagents/agent-a1.jsonl";
+
+/// The type of the sub-agent stream `SUB` (the meta file beside it, FR-082).
+fn meta(tmp: &Temp, agent_type: &str) {
+    tmp.append(
+        "s/subagents/agent-a1.meta.json",
+        &json!({"agentType": agent_type}).to_string(),
+    );
+}
+
+/// `agents` of the one session of the snapshot, as `{agent: row}`.
+fn agents(live: &LiveTail) -> Value {
+    let snap = live.snapshot(NOW);
+    let rows = snap["sessions"][0]["agents"].clone();
+    let mut by = serde_json::Map::new();
+    for row in rows
+        .as_array()
+        .unwrap_or_else(|| panic!("no agents in {snap}"))
+    {
+        by.insert(row["agent"].as_str().unwrap().to_owned(), row.clone());
+    }
+    Value::Object(by)
+}
+
+/// T113 AC 8: the main thread ran `code-review`, then a `backend-developer` sub-agent edited files: the main session is
+/// on Stage 4 and the backend-developer on Stage 3 (before T113 both sat on the session's Stage 4).
+#[test]
+fn the_main_session_is_on_stage_4_and_its_backend_developer_on_stage_3() {
+    let tmp = Temp::new("ac8");
+    let mut live = primed(&tmp);
+    meta(&tmp, "backend-developer");
+    tmp.append(MAIN, &skill(false, 5, "c1", "code-review"));
+    tmp.append(
+        SUB,
+        &call(
+            true,
+            7,
+            "e1",
+            "Edit",
+            json!({"file_path": "/work/demo/a.rs"}),
+        ),
+    );
+    live.poll_once(&tmp.roots(), NOW, None);
+    let got = agents(&live);
+    assert_eq!(got["main session"]["steps"]["easy-kit"], "4", "{got}");
+    assert_eq!(got["backend-developer"]["steps"]["easy-kit"], "3", "{got}");
+    assert_eq!(live.snapshot(NOW)["sessions"][0]["stage"], "4");
+}
+
+/// The step of one agent on one flow, or `Null` when it has no row.
+fn step(got: &Value, agent: &str, flow: &str) -> Value {
+    got[agent]["steps"][flow].clone()
+}
+
+fn poll(live: &mut LiveTail, tmp: &Temp) {
+    live.poll_once(&tmp.roots(), NOW, None);
+}
+
+/// AC 1: one row per agent, the keys, a step for every flow of `workflow::json()`, the times of its records.
+#[test]
+fn each_agent_has_a_row_with_the_times_and_a_step_on_every_flow() {
+    let tmp = Temp::new("shape");
+    let mut live = primed(&tmp);
+    meta(&tmp, "backend-developer");
+    tmp.append(MAIN, &skill(false, 5, "c1", "code-review"));
+    tmp.append(
+        SUB,
+        &(call(true, 7, "e1", "Edit", json!({})) + &call(true, 9, "e2", "Edit", json!({}))),
+    );
+    poll(&mut live, &tmp);
+    let rows = live.snapshot(NOW)["sessions"][0]["agents"].clone();
+    assert_eq!(
+        rows,
+        json!([
+            {"agent": "main session", "first_ts": "2026-01-20T00:00:05.000000Z", "last_ts": "2026-01-20T00:00:05.000000Z",
+             "steps": {"easy-kit": "4", "plain": "change"}}, // no call of its own: the session's newest match, the Edit
+            {"agent": "backend-developer", "first_ts": "2026-01-20T00:00:07.000000Z", "last_ts": "2026-01-20T00:00:09.000000Z",
+             "steps": {"easy-kit": "3", "plain": "change"}},
+        ]),
+        "{rows}"
+    );
+    let flows = easy_personal_core::workflow::json();
+    let ids: Vec<&str> = flows["flows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    for row in rows.as_array().unwrap() {
+        let keys: Vec<&str> = row["steps"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, ids, "a step for every flow, {row}");
+    }
+}
+
+/// AC 2: a Skill call inside a sub-agent sets that agent's stage, not the other agents'; the session `stage` and
+/// `stage_skill` are still the newest mapped Skill call of any stream.
+#[test]
+fn a_skill_call_inside_a_sub_agent_moves_only_that_agent() {
+    let tmp = Temp::new("own-stage");
+    let mut live = primed(&tmp);
+    meta(&tmp, "Explore");
+    tmp.append(MAIN, &skill(false, 5, "c1", "brainstorming"));
+    tmp.append(SUB, &skill(true, 7, "c2", "tdd"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "easy-kit"), "0");
+    assert_eq!(step(&got, "Explore", "easy-kit"), "3", "its own stage");
+    let session = &live.snapshot(NOW)["sessions"][0];
+    assert_eq!(
+        (&session["stage"], &session["stage_skill"]),
+        (&json!("3"), &json!("tdd"))
+    );
+}
+
+/// AC 3, the edge cases: a type on one step; a type on two steps (`qa-expert`) goes to the step of the session's stage
+/// (never "the first listed"), none without a stage; a type no step lists (`Explore`, `general-purpose`) goes to the session's stage; no stage and no
+/// signal gives no step.
+#[test]
+fn easy_kit_places_by_stage_then_type_then_session_stage() {
+    let tmp = Temp::new("kit");
+    let mut live = primed(&tmp);
+    meta(&tmp, "qa-expert");
+    tmp.append(SUB, &call(true, 6, "r1", "Read", json!({})));
+    tmp.append(
+        "s/subagents/agent-b2.jsonl",
+        &call(true, 6, "r2", "Read", json!({})),
+    );
+    tmp.append(
+        "s/subagents/agent-b2.meta.json",
+        &json!({"agentType": "general-purpose"}).to_string(),
+    );
+    tmp.append(MAIN, &call(false, 6, "r3", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(
+        step(&got, "qa-expert", "easy-kit"),
+        Value::Null,
+        "two steps, no session stage"
+    );
+    // the session is in Stage 3: qa-expert is not put on Review
+    tmp.append(MAIN, &skill(false, 7, "c0", "tdd"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "qa-expert", "easy-kit"), "3");
+    assert_eq!(
+        step(&got, "general-purpose", "easy-kit"),
+        Value::Null,
+        "no stage, no signal"
+    );
+    assert_eq!(step(&got, "main session", "easy-kit"), Value::Null);
+    // the session reaches Stage 5: qa-expert follows it, the unknown type and the main thread sit on it
+    tmp.append(MAIN, &skill(false, 8, "c1", "verify"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "qa-expert", "easy-kit"), "5");
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "5");
+    assert_eq!(step(&got, "main session", "easy-kit"), "5");
+    // back on Stage 4 it is the other step of qa-expert's two
+    tmp.append(MAIN, &skill(false, 9, "c2", "code-review"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "qa-expert", "easy-kit"), "4");
+}
+
+/// AC 4: on plain an agent sits on the step its newest matching call points at (tool, Bash first word, Skill never
+/// matches), else its type, else the session's step on that flow.
+#[test]
+fn plain_places_by_the_newest_matching_call_then_the_session() {
+    let tmp = Temp::new("plain");
+    let mut live = primed(&tmp);
+    meta(&tmp, "backend-developer");
+    tmp.append(
+        MAIN,
+        &(call(false, 5, "a", "Read", json!({}))
+            + &call(
+                false,
+                6,
+                "b",
+                "Bash",
+                json!({"command": "cd /x && cargo test"}),
+            )
+            + &call(false, 7, "c", "Bash", json!({"command": "ls -la"}))),
+    );
+    tmp.append(SUB, &call(true, 8, "d", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(
+        step(&got, "main session", "plain"),
+        "check",
+        "`ls` matches nothing: the newest match is cargo"
+    );
+    assert_eq!(step(&got, "backend-developer", "plain"), "change");
+    assert_eq!(live.snapshot(NOW)["sessions"][0]["stage"], Value::Null);
+    // git is Ship; a sub-agent with no matching call sits on the session's newest match (its step on that flow)
+    tmp.append(
+        MAIN,
+        &call(false, 9, "e", "Bash", json!({"command": "git status"})),
+    );
+    tmp.append(
+        "s/subagents/agent-c3.jsonl",
+        &call(true, 9, "f", "Skill", json!({"skill": "x"})),
+    );
+    tmp.append(
+        "s/subagents/agent-c3.meta.json",
+        &json!({"agentType": "reviewer"}).to_string(),
+    );
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "plain"), "ship");
+    assert_eq!(
+        step(&got, "reviewer", "plain"),
+        "ship",
+        "the session's step on the flow"
+    );
+}
+
+/// Edge: a sub-agent before its `agentType` is "sub-agent"; when the type arrives it is one row under its type.
+#[test]
+fn a_sub_agent_whose_type_arrives_later_leaves_no_duplicate_row() {
+    let tmp = Temp::new("meta-late");
+    let mut live = primed(&tmp);
+    tmp.append(SUB, &call(true, 6, "r1", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let names = |live: &LiveTail| -> Vec<String> {
+        live.snapshot(NOW)["sessions"][0]["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["agent"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(names(&live), ["sub-agent"]);
+    let before = live.state_version();
+    meta(&tmp, "backend-developer");
+    tmp.append(SUB, &call(true, 7, "r2", "Read", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(names(&live), ["backend-developer"]);
+    assert_eq!(live.state_version(), before + 1, "the rename is one move");
+    assert_eq!(
+        step(&agents(&live), "backend-developer", "plain"),
+        "understand"
+    );
+}
+
+/// Edge: out-of-order times. An older Skill call does not take a stream's stage back (`ts >= stage_ts`, per stream), and
+/// an older matching call does not replace a newer one.
+#[test]
+fn an_older_record_does_not_move_a_stream_back() {
+    let tmp = Temp::new("order");
+    let mut live = primed(&tmp);
+    tmp.append(MAIN, &skill(false, 8, "c1", "code-review"));
+    tmp.append(MAIN, &skill(false, 6, "c2", "tdd"));
+    tmp.append(MAIN, &call(false, 9, "e1", "Edit", json!({})));
+    tmp.append(MAIN, &call(false, 7, "e2", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "easy-kit"), "4");
+    assert_eq!(step(&got, "main session", "plain"), "change");
+}
+
+/// AC 5: a new agent, a step change and a new time at a step move `state_version` once; a call that changes nothing
+/// moves nothing; a call that moves the session stage and the step together is still one move.
+#[test]
+fn a_change_of_placement_moves_the_version_once() {
+    let tmp = Temp::new("version");
+    let mut live = primed(&tmp);
+    let v = |live: &LiveTail| live.state_version();
+    // a row never changes without a version move: two same-type sub-agents, the older call's stream writes text last
+    let (a1, b2) = (sub(&tmp, "a1", "Plan"), sub(&tmp, "b2", "Plan"));
+    tmp.append(&a1, &call(true, 5, "p1", "Read", json!({})));
+    tmp.append(&b2, &call(true, 6, "p2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let (version, before) = (v(&live), rows(&live));
+    assert_eq!(before[0]["steps"]["plain"], "plan", "{before}");
+    tmp.append(&a1, &text(true, 9, "p3"));
+    poll(&mut live, &tmp);
+    if v(&live) == version {
+        assert_eq!(rows(&live), before, "a row changed with no version move");
+    }
+    assert_eq!(
+        live.snapshot(NOW)["sessions"][0]["agents"][0]["last_ts"],
+        "2026-01-20T00:00:09.000000Z",
+        "`last_ts` is the newest record of any stream of the agent"
+    );
+    // the sessions below start from a clean tail
+    let tmp = Temp::new("version2");
+    let mut live = primed(&tmp);
+    tmp.append(MAIN, &call(false, 5, "a", "Read", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(v(&live), 1, "a new agent");
+    tmp.append(MAIN, &call(false, 6, "b", "Grep", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(v(&live), 1, "same step, only `last_ts` moved");
+    tmp.append(MAIN, &call(false, 7, "c", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(v(&live), 2, "understand -> change");
+    meta(&tmp, "backend-developer");
+    tmp.append(SUB, &call(true, 8, "d", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(v(&live), 3, "a second agent");
+    // the session stage moves (and with it the home flow, and the steps of both agents on easy-kit)
+    tmp.append(MAIN, &skill(false, 9, "e", "code-review"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        v(&live),
+        4,
+        "one move for the stage and the placement together"
+    );
+    assert_eq!(live.snapshot(NOW)["state_version"], 4);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "easy-kit"), "4");
+    assert_eq!(step(&got, "backend-developer", "easy-kit"), "3");
+}
+
+/// A store whose cursors are at the end of each file (the files of `tmp`), and a tail that replays them into state.
+fn restarted(tmp: &Temp, files: &[&str]) -> LiveTail {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+         INSERT INTO meta VALUES ('machine_id', 'machine-1');
+         CREATE TABLE source_files (machine_id TEXT, source TEXT, path TEXT, inode INTEGER, byte_offset INTEGER,
+                                    PRIMARY KEY (machine_id, source, path));
+         CREATE TABLE agent_accounts (id INTEGER PRIMARY KEY, provider TEXT, status TEXT, folder TEXT,
+                                      config_dir_env TEXT, label TEXT);",
+    )
+    .unwrap();
+    for file in files {
+        let path = tmp.0.join("projects/p").join(file);
+        let info = fs::metadata(&path).unwrap();
+        conn.execute(
+            "INSERT INTO source_files VALUES ('machine-1', 'claude_code', ?, ?, ?)",
+            rusqlite::params![path.to_str().unwrap(), info.ino() as i64, info.len() as i64],
+        )
+        .unwrap();
+    }
+    let mut tail = LiveTail::new(PriceTable::shipped().unwrap());
+    tail.poll_once(&tmp.roots(), NOW, Some(&conn));
+    assert_eq!(tail.last_id(), 0, "replayed into state only");
+    tail
+}
+
+/// AC 5: a warm replay (a restart) and a tail that followed the same lines live, over several polls with the streams
+/// interleaved, give the same `agents` (`first_ts` does not depend on which record came first), and no row has a
+/// `first_ts` above its `last_ts`.
+#[test]
+fn a_warm_replay_gives_the_same_agents_as_following_live() {
+    let tmp = Temp::new("warm");
+    let mut live = primed(&tmp);
+    let explore = sub(&tmp, "a1", "Explore");
+    let dev = sub(&tmp, "b2", "backend-developer");
+    // poll 1: the main thread reads; an Explore sub-agent reads later (no stage yet)
+    tmp.append(MAIN, &call(false, 5, "a", "Read", json!({})));
+    tmp.append(&explore, &call(true, 10, "c", "Read", json!({})));
+    poll(&mut live, &tmp);
+    // poll 2: the session reaches Stage 4 at 20; the developer starts at 22
+    tmp.append(MAIN, &skill(false, 20, "b", "code-review"));
+    tmp.append(&dev, &call(true, 22, "d", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    // poll 3: Explore and main write again
+    tmp.append(&explore, &call(true, 30, "e", "Grep", json!({})));
+    tmp.append(
+        MAIN,
+        &call(false, 31, "f", "Bash", json!({"command": "git status"})),
+    );
+    poll(&mut live, &tmp);
+    let followed = live.snapshot(NOW)["sessions"][0]["agents"].clone();
+    assert_eq!(followed.as_array().unwrap().len(), 3, "{followed}");
+    for row in followed.as_array().unwrap() {
+        assert!(row["first_ts"].as_str() <= row["last_ts"].as_str(), "{row}");
+    }
+    let warm = restarted(&tmp, &[MAIN, &explore, &dev]);
+    assert_eq!(warm.snapshot(NOW)["sessions"][0]["agents"], followed);
+
+    // the H1 shape, stopped after poll 2's main Skill: Explore's last record (10) is older than the stage (20)
+    let tmp = Temp::new("warm-h1");
+    let mut live = primed(&tmp);
+    let explore = sub(&tmp, "a1", "Explore");
+    tmp.append(MAIN, &call(false, 5, "a", "Read", json!({})));
+    tmp.append(&explore, &call(true, 10, "c", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 20, "b", "code-review"));
+    poll(&mut live, &tmp);
+    let followed = live.snapshot(NOW)["sessions"][0]["agents"].clone();
+    let row = followed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["agent"] == "Explore")
+        .unwrap();
+    assert_eq!(row["first_ts"], "2026-01-20T00:00:10.000000Z", "{followed}");
+    assert_eq!(row["last_ts"], "2026-01-20T00:00:10.000000Z");
+    let warm = restarted(&tmp, &[MAIN, &explore]);
+    assert_eq!(warm.snapshot(NOW)["sessions"][0]["agents"], followed);
+}
+
+/// FORGET_AFTER_S (an hour without a record, no open call) removes the session with its agents: a record of the same
+/// session later starts from nothing (no stale sub-agent row).
+#[test]
+fn an_idle_session_is_forgotten_with_its_agents() {
+    let tmp = Temp::new("evict");
+    let mut live = primed(&tmp);
+    let dev = sub(&tmp, "a1", "backend-developer");
+    tmp.append(MAIN, &text(false, 5, "t1"));
+    tmp.append(&dev, &text(true, 6, "t2"));
+    poll(&mut live, &tmp);
+    assert_eq!(rows(&live).as_array().unwrap().len(), 2);
+    let later = NOW + 3700 * SECOND;
+    live.poll_once(&tmp.roots(), later, None);
+    assert_eq!(live.snapshot(later)["sessions"], json!([]), "forgotten");
+    tmp.append(MAIN, &text_at(false, "2026-01-20T01:01:45Z", "t3"));
+    live.poll_once(&tmp.roots(), later, None);
+    let snap = live.snapshot(later);
+    let names: Vec<&str> = snap["sessions"][0]["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["agent"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["main session"], "{snap}");
+}
+
+/// FR-082 (`META_WAIT_S`): a sub-agent whose meta file never gives a type is "sub-agent" after the 30 s wait, and stays
+/// one row.
+#[test]
+fn a_sub_agent_whose_type_never_comes_stays_one_sub_agent_row() {
+    let tmp = Temp::new("meta-never");
+    let mut live = primed(&tmp);
+    tmp.append(SUB, &call(true, 6, "r1", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let later = NOW + 31 * SECOND;
+    tmp.append(SUB, &call(true, 7, "r2", "Read", json!({})));
+    live.poll_once(&tmp.roots(), later, None);
+    let rows = live.snapshot(later)["sessions"][0]["agents"].clone();
+    let names: Vec<&str> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["agent"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["sub-agent"], "{rows}");
+    assert_eq!(rows[0]["steps"]["plain"], "understand");
+}
+
+/// Parallel agents of one type share a row (reviewer F1): on easy-kit the row sits on the newest *own* stage of any of them; a later
+/// call of another stream that sets no stage does not move it to the session's step.
+#[test]
+fn a_parallel_agent_with_no_skill_call_does_not_take_the_row_off_its_own_stage() {
+    let tmp = Temp::new("par-kit");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&a, &skill(true, 5, "a", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 7, "m", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(&b, &call(true, 9, "b", "mcp__x__y", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+}
+
+/// The same on a flow with no stages (reviewer F1): the row sits on the newest *matching* call of any stream of the name.
+#[test]
+fn a_parallel_agent_with_no_matching_call_does_not_take_the_row_off_its_step() {
+    let tmp = Temp::new("par-plain");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&a, &call(true, 5, "a", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        MAIN,
+        &call(false, 6, "m", "Bash", json!({"command": "git status"})),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(&b, &call(true, 8, "b", "mcp__x__y", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "plain"), "change", "{got}");
+}
+
+/// The time at a node does not restart while the agent stays on it (reviewer F2): the same skill again, another skill of the same
+/// step, or a second stream of the same name reaching that step.
+#[test]
+fn the_first_time_at_a_step_stays_while_the_step_does() {
+    let tmp = Temp::new("since");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(MAIN, &skill(false, 5, "m1", "code-review"));
+    tmp.append(&a, &skill(true, 5, "a1", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 8, "m2", "security-review"));
+    tmp.append(&a, &skill(true, 8, "a2", "tdd"));
+    tmp.append(&b, &skill(true, 9, "b1", "tdd"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "easy-kit"), "4", "{got}");
+    assert_eq!(
+        got["main session"]["first_ts"], "2026-01-20T00:00:05.000000Z",
+        "{got}"
+    );
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+    assert_eq!(
+        got["general-purpose"]["first_ts"], "2026-01-20T00:00:05.000000Z",
+        "{got}"
+    );
+}
+
+/// A finished stream of a name gives a later one neither its step nor its time (second review S3): `a` is over (no open call) when
+/// `b` begins.
+#[test]
+fn a_finished_stream_gives_a_new_one_neither_step_nor_time() {
+    let tmp = Temp::new("finished");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(
+        &a,
+        &(skill(true, 5, "a", "code-review") + &text(true, 6, "a-end")),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 10, "m", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(&b, &call(true, 20, "b", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+    assert_eq!(
+        got["general-purpose"]["first_ts"], "2026-01-20T00:00:20.000000Z",
+        "{got}"
+    );
+}
+
+/// A row that moves to a node starts its time there anew, also when one of its streams was at that node before (second review
+/// S1), on easy-kit and on a flow with no stages; a warm replay says the same.
+#[test]
+fn a_row_that_comes_back_to_a_node_starts_its_time_again() {
+    let tmp = Temp::new("back");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&a, &skill(true, 4, "a1", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(&b, &skill(true, 20, "b1", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(&a, &skill(true, 40, "a2", "security-review"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "4", "{got}");
+    assert_eq!(
+        got["general-purpose"]["first_ts"], "2026-01-20T00:00:40.000000Z",
+        "{got}"
+    );
+
+    let tmp = Temp::new("back-plain");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "helper");
+    let b = sub(&tmp, "b2", "helper");
+    tmp.append(&a, &call(true, 4, "a1", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        &b,
+        &call(true, 20, "b1", "Bash", json!({"command": "git status"})),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(&a, &call(true, 40, "a2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "helper", "plain"), "change", "{got}");
+    assert_eq!(
+        got["helper"]["first_ts"], "2026-01-20T00:00:40.000000Z",
+        "{got}"
+    );
+    let again = restarted(&tmp, &[a.as_str(), b.as_str()]);
+    assert_eq!(rows(&again), rows(&live));
+}
+
+/// The time at a node starts once, at the first call there after another stream's node, and later calls leave it (third review
+/// T1); it does not go back when that other stream stops counting (T2). A warm replay says the same.
+#[test]
+fn the_time_at_a_node_stays_through_later_calls_and_a_new_stream() {
+    let tmp = Temp::new("stays");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "helper");
+    let b = sub(&tmp, "b2", "helper");
+    let c = sub(&tmp, "c3", "helper");
+    tmp.append(&a, &call(true, 1, "a1", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        &b,
+        &(call(true, 20, "b1", "Read", json!({})) + &text(true, 21, "b-end")),
+    );
+    poll(&mut live, &tmp);
+    for (sec, id) in [(30, "a2"), (40, "a3")] {
+        tmp.append(&a, &call(true, sec, id, "Edit", json!({})));
+        poll(&mut live, &tmp);
+        let got = agents(&live);
+        assert_eq!(step(&got, "helper", "plain"), "change", "{got}");
+        assert_eq!(
+            got["helper"]["first_ts"], "2026-01-20T00:00:30.000000Z",
+            "{got}"
+        );
+    }
+    tmp.append(&c, &call(true, 45, "c1", "Edit", json!({})));
+    tmp.append(&a, &call(true, 50, "a4", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(
+        got["helper"]["first_ts"], "2026-01-20T00:00:30.000000Z",
+        "{got}"
+    );
+    let again = restarted(&tmp, &[a.as_str(), b.as_str(), c.as_str()]);
+    assert_eq!(rows(&again), rows(&live));
+}
+
+/// A stream with no open call and no record within 5 minutes of its name's newest one no longer places the row (third review
+/// T3): the finished-looking `a` is on Stage 4, the row follows the session's Stage 3.
+#[test]
+fn a_stream_quiet_for_five_minutes_no_longer_places_the_row() {
+    let tmp = Temp::new("quiet");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&b, &call(true, 5, "b1", "Read", json!({})));
+    tmp.append(
+        &a,
+        &(skill(true, 6, "a1", "code-review") + &text(true, 7, "a-end")),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 8, "m", "tdd"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "general-purpose", "easy-kit"),
+        "4",
+        "still current"
+    );
+    tmp.append(&b, &text_at(true, "2026-01-20T00:06:00Z", "b-late"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+}

@@ -29,6 +29,18 @@ fn golden(name: &str) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// T113 (Rust-only): the snapshot as Python gives it. Each session's `agents` is dropped, and `state_version` has the
+/// moves that only an agent's placement made taken off (the tail counts them): what is left must equal the golden's.
+fn python_part(snapshot: &Value, placement_moves: i64) -> Value {
+    let mut snapshot = snapshot.clone();
+    for session in snapshot["sessions"].as_array_mut().into_iter().flatten() {
+        session.as_object_mut().unwrap().remove("agents");
+    }
+    let version = snapshot["state_version"].as_i64().unwrap() - placement_moves;
+    snapshot["state_version"] = json!(version);
+    snapshot
+}
+
 /// A temp folder removed on drop (also after a failed assertion).
 struct Temp(PathBuf);
 
@@ -192,7 +204,11 @@ fn run_scripts(file: &str, check: bool) -> (usize, Vec<String>) {
                         }
                     }
                 }
-                assert_eq!(snapshot, step["snapshot"], "{name} step {i}: snapshot");
+                assert_eq!(
+                    python_part(&snapshot, live.placement_moves()),
+                    step["snapshot"],
+                    "{name} step {i}: snapshot"
+                );
                 if let Some(probes) = step.get("probes") {
                     for p in probes.as_array().unwrap() {
                         let k = p[0].as_i64().unwrap();

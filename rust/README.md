@@ -101,7 +101,7 @@ decoded like Starlette (`%XX`, `+` is a space, the last value of a repeated key 
   same for the same inputs). `/api/kit/report-files` and `/api/kit/report-file` are T045 (below, "Report files"). Writes are 405.
 - `GET /api/kit/workflow` -> `{"flows": [{id, name, steps: [{id, name, parts, agents, signals: {stages, skills, agents, tools, commands}}], gates: [{after, before, text}]}], "projects": {}}`
   (T108, FR-117, Rust only, no Python route: two built-in flows, `easy-kit` (the kit's Stage 0-5 pipeline) and `plain` (no kit: Understand, Plan, Change, Check,
-  Ship), a constant table in `core/src/workflow.rs` whose stage map `live::stage_of` (FR-083) reads too; `signals` say what puts a session on a step; no store,
+  Ship), a constant table in `core/src/workflow.rs` whose stage map `live::stage_of` (FR-083) reads too; `signals` say what puts an agent on a step (decided by the live service, T113: the `agents` of each `/api/live` snapshot session); no store,
   file or network read; takes no parameter).
 - `GET /api/reports` -> `{"reports": [...]}` (T040: the newest 50 saved investigate reports, newest first; each `{id, saved_utc, workspace, account,
   fired_count, summary_first_line}`), `GET /api/reports/{id}` -> one report (`{id, saved_utc, server_version, workspace, account, summary, fixes,
@@ -1426,9 +1426,9 @@ data: {<_EVENT_KEYS>}
 ```
 
 First a `snapshot` (unless `Last-Event-ID` names an id the buffer still holds: then the events after it, then a snapshot); then
-one `live` message per new event; when the attention state changes, the events up to the new snapshot's `last_id`, then that
+one `live` message per new event; when the attention state changes, or an agent's step changes (or a new agent appears), the events up to the new snapshot's `last_id`, then that
 snapshot; a `: ping` comment after 15 s without one. Session keys: `session_id`, `account`, `project`, `last_ts`, `tool_calls`,
-`tokens_in`, `tokens_out`, `cost_usd`, `attention`, `stage`, `stage_skill`. Event keys: `id`, `session_id`, `account`, `project`,
+`tokens_in`, `tokens_out`, `cost_usd`, `attention`, `stage`, `stage_skill`, `agents` (Rust only, T113, FR-118: `[{agent, first_ts, last_ts, steps: {<flow id>: step id|null}}]`, the step of each agent of the session on each built-in flow). Event keys: `id`, `session_id`, `account`, `project`,
 `ts`, `kind`, `tool`, `is_error`, `is_sidechain`, `label`, `agent`, `tokens_in`, `tokens_out`, `cost_usd`. No cache counts, no text.
 `Last-Event-ID` resumes only as plain digits (spaces around are dropped); a number above the tail's last id, an id older than the
 buffer, a value that is not a number, or no header starts with a snapshot. A stream ends when the client goes away (at the next
@@ -1440,8 +1440,8 @@ is never echoed in a body, header or log line; there is no access log and the ro
 
 **Kit items and the window (T057).** Python has no live kit-trace feed: its kernel traces (`memory/event-trace/*.jsonl`) are
 read only by the scheduled ingest (`sources/kit_trace.py`) into the store, and shown from there on the Kit page, never on the Live
-tab. The only kit item in the live stream is the kit stage (FR-083: `stage`, `stage_skill` on each snapshot session, from `Skill`
-calls in transcripts), and this stream already sends it (T049 engine, T056 route). So nothing else is fed here. `app` starts the
+tab. The only kit items in the live stream are the kit stage (FR-083: `stage`, `stage_skill` on each snapshot session, from `Skill`
+calls in transcripts) and, Rust only, the step of each agent (FR-118, T113: `agents`), and this stream already sends them (T049 engine, T056 route). So nothing else is fed here. `app` starts the
 same `LiveFeed` as `serve` and gives it to the same server (`window.rs`); the page opens `/api/live?token=<token>`. The
 `app --self-test` live check (section "Window") proves that path.
 
