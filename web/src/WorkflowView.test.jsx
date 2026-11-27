@@ -129,7 +129,7 @@ describe('placeSession: which flow, and the step the server chose for each agent
     expect(r.rows.map((x) => x.step)).toEqual([null, null])
   })
 
-  it('raises last_ts from the newest feed row, never lowers it, and leaves the step alone', () => {
+  it('raises last_ts from the newest live event, never lowers it, and leaves the step alone', () => {
     const rows = (seen) => placeSession(s({ stage: '4', agents: [row('backend-developer', '3', 'change', { first_ts: '2026-11-17T10:00:00Z', last_ts: '2026-11-17T10:05:00Z' })] }), flows, {}, seen).rows[0]
     const newer = rows(new Map([['s1\nbackend-developer', '2026-11-17T10:09:00Z']]))
     expect([newer.last, newer.first, newer.step.id]).toEqual(['2026-11-17T10:09:00Z', '2026-11-17T10:00:00Z', '3'])
@@ -160,7 +160,7 @@ describe('workingAgents (AC5, AC6): which agent works on which step, and for how
     expect(one(5.1)).toEqual([])
   })
 
-  it('lets a newer feed row make an agent work again, and keeps another agent\'s old row out', () => {
+  it('lets a newer live event make an agent work again, and keeps another agent\'s old one out', () => {
     const agents = [row('main session', '3', null, { last_ts: at(30) }), row('qa-expert', '4', null, { last_ts: at(9) })]
     expect(rows([sess({ agents })], new Map([['s1\nmain session', at(1)]]))).toEqual([['alpha', 'main session', 'easy-kit', '3']])
   })

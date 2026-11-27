@@ -36,7 +36,7 @@ use crate::ingest::json::{self, Value};
 use crate::ingest::label::label;
 use crate::ingest::secret::is_secret;
 use crate::jobs::command_name;
-use crate::metrics::format_stored;
+use crate::metrics::{format_stored, parse_iso};
 use crate::prices::PriceTable;
 use crate::store;
 use crate::writer::Event;
@@ -1493,10 +1493,12 @@ impl LiveTail {
                     None,
                 ));
             }
-            // The rows are a function of the streams' state; that state changes only with a new stream, a new type, a tool
-            // call, or (a `first_ts` cut down to a `last_ts`) the time of a record.
+            // The rows are a function of the streams' state; that state changes with a new stream, a new type, a tool call,
+            // (a `first_ts` cut down to a `last_ts`) the time of a record, and, with two or more streams, any record: it
+            // may make a stream current or not ([`current`]).
             if new_stream
                 || retyped
+                || session.streams.len() > 1
                 || item.events.iter().any(|e| e.kind == Kind::ToolUse)
                 || session.placed.iter().any(|r| r.clamped)
             {
@@ -1664,12 +1666,12 @@ fn keep_call(stream: &mut Stream, event: &ItemEvent, ts: &str) {
 
 /// T113: one row for each agent name of the session, a function of the streams' state alone (so a warm replay and the
 /// live tail agree, whatever order the records came in). Streams of one name (two parallel `backend-developer`s) are one
-/// row, placed by the newest own stage and the newest matching call of any of them, so a call that sets neither moves
-/// nothing; `last_ts` is the newest record of any of them.
+/// row. Only its *current* streams ([`current`]) decide it: the newest own stage and the newest matching call among them
+/// place it, so a call that sets neither moves nothing and a finished stream gives a later one nothing. `last_ts` is the
+/// newest record of any stream of the name.
 /// `first_ts` is the time the agent can first be said to be at its step of the flow the page draws the session on
-/// ([`crate::workflow::home_flow`]): its first record, or when what put it there happened, whichever is later, and never
-/// above `last_ts`. What put it there dates from the earliest stream now at the same step. Rows are ordered by their
-/// first record, then name.
+/// ([`crate::workflow::home_flow`]): the first record of its current streams, or when what put it there happened
+/// ([`at_node_since`]), whichever is later, and never above `last_ts`. Rows are ordered by their first record, then name.
 fn agent_rows(session: &Session) -> Vec<AgentRow> {
     use crate::workflow::{Seen, Why, call_steps, flow_ids, home_flow, kit_step, place_why};
     let streams: Vec<(&str, &Stream)> = session
@@ -1696,13 +1698,13 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
                 )
             })
     };
-    // when the earliest stream of `of` that is now on the easy-kit step of `stage` reached it
+    // since when the streams of `of` have been on the easy-kit step of `stage`
     let stage_since = |of: &[usize], stage: &'static str| {
-        of.iter()
-            .map(|&i| streams[i].1)
-            .filter(|s| s.stage.map(kit_step) == Some(kit_step(stage)))
-            .map(|s| s.stage_since.as_str())
-            .min()
+        at_node_since(of.iter().filter_map(|&i| {
+            let s = streams[i].1;
+            let here = kit_step(s.stage?) == kit_step(stage);
+            Some((here, s.stage_since.as_str(), s.stage_ts.as_str()))
+        }))
     };
     // the same for the node(s) the call of stream `at` points at
     let call_since = |of: &[usize], at: usize| {
@@ -1712,11 +1714,10 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
                 .as_ref()
                 .map(|c| call_steps(s.name(), &c.tool, c.label.as_deref()))
         };
-        of.iter()
-            .copied()
-            .filter(|&i| steps(i) == steps(at))
-            .filter_map(|i| streams[i].1.call.as_ref().map(|c| c.since.as_str()))
-            .min()
+        at_node_since(of.iter().filter_map(|&i| {
+            let c = streams[i].1.call.as_ref()?;
+            Some((steps(i) == steps(at), c.since.as_str(), c.ts.as_str()))
+        }))
     };
     let seen_of = |name, stage: Option<usize>, call: Option<usize>| Seen {
         agent: name,
@@ -1725,11 +1726,7 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
             .and_then(|i| streams[i].1.call.as_ref())
             .map(|c| (c.tool.as_str(), c.label.as_deref())),
     };
-    let all: Vec<usize> = (0..streams.len()).collect();
-    // the session's newest matching call
-    let newest_at = called(&all);
-    let newest = newest_at.map(|i| seen_of(streams[i].1.name(), None, Some(i)));
-    // one group for each name: its streams, its oldest first record, its newest last record
+    // one group for each name: its streams and its newest last record; and the order key, its oldest first record
     let mut groups: Vec<(&str, Vec<usize>, &str, &str)> = Vec::new();
     for (i, (_, s)) in streams.iter().enumerate() {
         let name = s.name();
@@ -1743,27 +1740,41 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
         }
     }
     groups.sort_by(|a, b| (a.2, a.0).cmp(&(b.2, b.0)));
+    let now_on: Vec<Vec<usize>> = groups.iter().map(|g| current(&streams, &g.1)).collect();
+    let all: Vec<usize> = (0..streams.len()).collect();
+    // the session's newest matching call, of any stream; it and the stream that set the session's stage date those
+    // fallbacks together with the current streams
+    let newest_at = called(&all);
+    let newest = newest_at.map(|i| seen_of(streams[i].1.name(), None, Some(i)));
+    let with = |extra: Option<usize>| {
+        let mut set: Vec<usize> = now_on.iter().flatten().copied().collect();
+        set.extend(extra.filter(|i| !set.contains(i)));
+        set
+    };
+    let (stage_set, call_set) = (with(staged(&all)), with(newest_at));
     let home = home_flow(session.stage);
     groups
         .into_iter()
-        .map(|(name, of, first, last)| {
-            let (stage_at, call_at) = (staged(&of), called(&of));
+        .zip(&now_on)
+        .map(|((name, _, _, last), of)| {
+            let (stage_at, call_at) = (staged(of), called(of));
             let me = seen_of(name, stage_at, call_at);
             let mut steps = Vec::new();
-            let mut raw = first;
+            let first = of.iter().map(|&i| streams[i].1.first_ts.as_str()).min();
+            let mut raw = first.unwrap_or(last);
             for flow in flow_ids() {
                 let placed = place_why(flow, &me, session.stage, newest.as_ref());
                 steps.push((flow, placed.map(|p| p.0)));
                 if flow == home {
                     let cause = placed.and_then(|(_, why)| match why {
-                        Why::OwnStage => me.stage.and_then(|stage| stage_since(&of, stage)),
+                        Why::OwnStage => me.stage.and_then(|stage| stage_since(of, stage)),
                         Why::Type => None,
                         Why::SessionStage => session
                             .stage
-                            .and_then(|stage| stage_since(&all, stage))
+                            .and_then(|stage| stage_since(&stage_set, stage))
                             .or(Some(session.stage_ts.as_str())),
-                        Why::OwnCall => call_at.and_then(|at| call_since(&of, at)),
-                        Why::SessionCall => newest_at.and_then(|at| call_since(&all, at)),
+                        Why::OwnCall => call_at.and_then(|at| call_since(of, at)),
+                        Why::SessionCall => newest_at.and_then(|at| call_since(&call_set, at)),
                     });
                     raw = raw.max(cause.unwrap_or(""));
                 }
@@ -1777,6 +1788,39 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
             }
         })
         .collect()
+}
+
+/// T113: the streams of one agent name that still decide its row: those with an open call, and those whose newest record
+/// is not older than the newest stream of the name and is within [`ACTIVE_WINDOW_S`] of the name's newest record (FR-118
+/// *working*). Never empty: the stream with the newest record is always one of them.
+fn current(streams: &[(&str, &Stream)], of: &[usize]) -> Vec<usize> {
+    let begun = of.iter().map(|&i| streams[i].1.first_ts.as_str()).max();
+    let last = of.iter().map(|&i| streams[i].1.last_ts.as_str()).max();
+    let horizon = last
+        .and_then(parse_iso)
+        .map(|t| format_stored(t - ACTIVE_WINDOW_S * SECOND))
+        .unwrap_or_default();
+    of.iter()
+        .copied()
+        .filter(|&i| {
+            let s = streams[i].1;
+            let recent =
+                Some(s.last_ts.as_str()) >= begun && s.last_ts.as_str() >= horizon.as_str();
+            !s.open.is_empty() || recent
+        })
+        .collect()
+}
+
+/// T113: since when a row has been at a node, from `(on this node, entered it, newest evidence)` of each stream: only
+/// evidence newer than the newest one for another node counts, so a row that comes back starts its time again. A stream
+/// that entered before that counts from its newest evidence (the first one after it is not kept).
+fn at_node_since<'a>(of: impl Iterator<Item = (bool, &'a str, &'a str)>) -> Option<&'a str> {
+    let of: Vec<(bool, &str, &str)> = of.collect();
+    let left = of.iter().filter(|s| !s.0).map(|s| s.2).max().unwrap_or("");
+    of.iter()
+        .filter(|s| s.0 && s.2 >= left)
+        .map(|&(_, entered, newest)| if entered >= left { entered } else { newest })
+        .min()
 }
 
 /// What the page can see of two sets of rows, apart from `last_ts` (time passing moves nothing).

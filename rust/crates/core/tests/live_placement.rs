@@ -619,3 +619,72 @@ fn the_first_time_at_a_step_stays_while_the_step_does() {
         "{got}"
     );
 }
+
+/// A finished stream of a name gives a later one neither its step nor its time (second review S3): `a` is over (no open call) when
+/// `b` begins.
+#[test]
+fn a_finished_stream_gives_a_new_one_neither_step_nor_time() {
+    let tmp = Temp::new("finished");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(
+        &a,
+        &(skill(true, 5, "a", "code-review") + &text(true, 6, "a-end")),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 10, "m", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(&b, &call(true, 20, "b", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+    assert_eq!(
+        got["general-purpose"]["first_ts"], "2026-01-20T00:00:20.000000Z",
+        "{got}"
+    );
+}
+
+/// A row that moves to a node starts its time there anew, also when one of its streams was at that node before (second review
+/// S1), on easy-kit and on a flow with no stages; a warm replay says the same.
+#[test]
+fn a_row_that_comes_back_to_a_node_starts_its_time_again() {
+    let tmp = Temp::new("back");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&a, &skill(true, 4, "a1", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(&b, &skill(true, 20, "b1", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(&a, &skill(true, 40, "a2", "security-review"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "4", "{got}");
+    assert_eq!(
+        got["general-purpose"]["first_ts"], "2026-01-20T00:00:40.000000Z",
+        "{got}"
+    );
+
+    let tmp = Temp::new("back-plain");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "helper");
+    let b = sub(&tmp, "b2", "helper");
+    tmp.append(&a, &call(true, 4, "a1", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        &b,
+        &call(true, 20, "b1", "Bash", json!({"command": "git status"})),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(&a, &call(true, 40, "a2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "helper", "plain"), "change", "{got}");
+    assert_eq!(
+        got["helper"]["first_ts"], "2026-01-20T00:00:40.000000Z",
+        "{got}"
+    );
+    let again = restarted(&tmp, &[a.as_str(), b.as_str()]);
+    assert_eq!(rows(&again), rows(&live));
+}

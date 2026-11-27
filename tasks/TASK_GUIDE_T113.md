@@ -43,7 +43,7 @@
 ## Evaluation & Acceptance
 ### Verification Command
 ```bash
-cd rust && cargo test -p easy-personal-core workflow && cargo test -p easy-personal-core live && cargo test -p easy-personal-rs && cd ../web && npx vitest run 2>&1 | tail -5 && npm run build && cd .. && python3 scripts/check_static.py
+cd rust && cargo test -p easy-personal-core workflow && cargo test -p easy-personal-core live && cargo test -p easy-personal-core --test live_placement --test live_parity && cargo test -p easy-personal-rs && cd ../web && npx vitest run 2>&1 | tail -5 && npm run build && cd .. && python3 scripts/check_static.py
 ```
 ### Evidence (filled by reviewer at Stage 4/5)
 > In `tasks/TASK_REVIEW_T113.md`.
@@ -94,6 +94,7 @@ Option A of `BRAINSTORMING_LOG_WORKFLOWPLACE.md`.
 
 - 2026-11-27 DEBATE (re-run) easy-kit type on several steps → session stage step, never first listed (2 Advocates agree)
 - 2026-11-27 DEBATE (re-run) busy agent freshness → per-agent map from every live event (2 Advocates agree)
+- 2026-11-27 DEBATE finished vs parallel streams of one agent type → only current streams decide (2 Advocates; 5-minute limit from FR-118)
 
 ## Completion checklist
 - [x] Implementation done

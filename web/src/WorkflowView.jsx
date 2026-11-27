@@ -5,7 +5,7 @@ import { LiveContext } from './LiveView.jsx'
 import Loading from './Loading.jsx'
 import { useLoad } from './useLoad.js'
 
-const WORKING_MS = 5 * 60_000 // an agent whose newest call is this recent is working (FR-118)
+const WORKING_MS = 5 * 60_000 // an agent whose newest activity is this recent is working (FR-118)
 const TICK_MS = 15_000
 const KIT = 'easy-kit' // the built-in flow a session with a known stage is put on (FR-118)
 const PLAIN = 'plain' // the built-in flow of a session with no kit
@@ -52,7 +52,7 @@ export function placeSession(session, flows, projects, seen = new Map()) {
   return { session, flow, rows }
 }
 
-/** Who is working where (FR-118): one row for each placed (session, agent) whose newest call is at most 5 minutes old. */
+/** Who is working where (FR-118): one row for each placed (session, agent) whose newest activity is at most 5 minutes old. */
 export function workingAgents(placed, now) {
   return placed.flatMap((p) =>
     p.rows.filter((r) => now - Date.parse(r.last) <= WORKING_MS).map((r) => ({ ...r, session_id: p.session.session_id, project: p.session.project, flow: p.flow })),
