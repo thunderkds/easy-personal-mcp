@@ -436,5 +436,6 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 ## 2026-11-27 — T109: the flow editor ships now; agent placement on the owner's own flows is later (T139)
 **Decision**: own flows can be created, edited and assigned to repos; the live service still places agents on the built-in flows only, and the page says so on an own flow.
 **Why**: owner 2026-11-27 "Editor now, placement later": placement sits in `live.rs`, which took four review rounds in T113.
+**Merged**: 2026-11-27, `e6909f2`. On an own flow the cards are numbered by their position and each edge shows one gate pill ("N gates" when it has several).
 **Files**: `web/src/FlowEditor.jsx`, `web/src/WorkflowView.jsx`, `rust/crates/app/src/flows.rs`, `rust/crates/core/src/workflow.rs`
 

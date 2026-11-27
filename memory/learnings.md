@@ -728,3 +728,7 @@ Merged 2026-11-05 (FR-079). Owner question answered: saved reports are a permane
 **Learning**: (1) Reviewer agents build copies of the repo in the session scratchpad (tmpfs, 16 GB): 11 GB of `target` folders hit the per-user quota and broke other sessions' shells and a running verify. Tell reviewers to delete their builds, or build on disk, and check `df /tmp` between rounds. (2) T113's "time at a node" was patched four times (min over streams, newest evidence, per-stream stays) and each review found a new case: write the rule for every cause of placement as one model with a test table before coding it. (3) Seen once and not investigated: `transcript_route` agent-file test fails with `TMPDIR` on `/var/tmp`; a `WorkspacesView` focus test failed once in vitest.
 **Files**: `rust/crates/core/src/live.rs`, `rust/crates/app/tests/`, `web/src/WorkspacesView.test.jsx`
 
+### 2026-11-27 — a test run with TMPDIR inside the repo leaves worktrees and `easy/*` branches in it
+**Learning**: the worktree tests (`t090-t103r`, `t103`) make a "plain" folder under TMPDIR; when TMPDIR sits inside a checkout (a verify run with `rust/target/verify-tmp`), git treats that folder as part of the repo, so the run creates real `easy/<date>-<time>-<hex>` branches and worktree entries. After the folder is removed, `git worktree prune` and `git branch -d` clear them. Keep TMPDIR outside any repo.
+**Files**: `rust/crates/app/tests/`
+
