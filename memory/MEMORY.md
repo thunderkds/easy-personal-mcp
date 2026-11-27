@@ -195,3 +195,4 @@
 - [No-code spike stops at Gate 5](learnings.md#2026-11-24--t130-a-no-code-spike-stops-at-gate-5-and-every-evidence-edit-needs-a-fresh-reviewer) — commit probe scripts; `[admin]` needs the task ID; evidence edits need a fresh reviewer
 - [Git filters, narrow layout, call guard](learnings.md#2026-11-26--t136t137-read-a-repos-filter-config-where-git-will-run-layout-changes-need-a-screenshot-before-review) — read config where git runs; measure 320-1280 vs base
 - [Rebase blocked while In Progress; Rust board never auto-closes](learnings.md#2026-11-27--the-gate-blocks-a-rebase-while-a-task-is-in-progress-rust-board-rows-never-close-by-themselves) — cherry-pick onto `<ID>-r2` (owner); keep live tasks on the root board
+- [Board cleanup 2026-11-27](decisions.md#2026-11-27--board-cleanup-and-the-owners-choices-admin-t100-merged-t113t109t063-to-be-done-old-tasks-closed-by-verdict) — owner: finish T113, T109, T063; T090/T096/T101 Done by verdict

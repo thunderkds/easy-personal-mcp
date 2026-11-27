@@ -422,3 +422,9 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 ### 2026-11-26 — T136/T137 git diff view: view only, file list, split-index timestamp accepted (owner)
 **Decision**: Owner asked for git diff in the app and chose full compare (uncommitted, branch, commit, two refs), a *Changes* tab plus a Live *Changes* button, view only, and a file list then one patch; file contents are shown, never stored (seventh NFR-002 exception, DDR-0010). After the server's third review the owner chose to fix four open findings, to tighten the narrow-screen terminal buttons, and accepted that git renews a split index's shared file timestamp on read (FR-140). Remaining P3 findings are listed for later in both review records.
 **Files**: `rust/crates/core/src/repo_diff.rs`, `rust/crates/app/src/diff_routes.rs`, `web/src/ChangesView.jsx`, `docs/ddr/0010-git-diff-view-show-never-store.md`, `tasks/TASK_REVIEW_T136.md`, `tasks/TASK_REVIEW_T137.md`
+
+## 2026-11-27 — Board cleanup and the owner's choices (`[admin]`): T100 merged, T113/T109/T063 to be done, old tasks closed by verdict
+**Decision**: stale Rust-board rows moved to Done (T095, T097, T099, T102-T108 on merged code and rows already ticked); T090, T096, T101 Done on the owner's verdict with their gaps named; T113 (never merged although marked Done) is finished, then T109; owner go-ahead for T063 (retire the Python app). T100 merged by cherry-pick on `T100-r2`.
+**Why**: owner 2026-11-27 "let continue till we completed all the todo and pending task [admin]" and the AskUserQuestion answers.
+**Files**: `PROJECT_KANBAN.md`, `rust/PROJECT_KANBAN.md`
+
