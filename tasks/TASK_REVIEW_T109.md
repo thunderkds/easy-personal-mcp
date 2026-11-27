@@ -52,7 +52,7 @@ Mode: auto
 3. AC 8 "the token never goes in a URL" is met by this task's calls (header only); `/api/live?token=` is the live route's older, recorded design and is left as it is — FACT: memory/decisions.md:234 "token in the query for that route"
 Checks: tests (2026-11-27) step A: `cargo test --workspace --no-fail-fast` — 1478 passed, 0 failed, 30 ignored; clippy (both feature sets), `cargo fmt --check` clean; leak gate 0 hits over 1491 surfaces. Step B: `npm test` — 1706 passed (51 files); `npm run build`, `check_static` ok; cargo suite again 1478 passed; real `serve` on temp folders with invented data; ux-evaluate by the implementer: pass at 375 and 1280. Reviews: <pending>; real run left to the auto verify.
 Memory: memory/decisions.md — 2026-11-27 T109: editor now, agent placement on own flows later (T139)
-Not done: merge (admin: after the auto verify pass); <auto verify: result>; agent placement on own flows (T139); `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+Not done: merge (admin: after the auto verify pass); auto verify: ☑ fail (session cd1198ea-baf2-4df2-b20c-4ef3dc8096a1, commit 27798df56a14145d23478aa96d5ddb40433a06d6, log .claude/verify-runs/T109-27798df56a14.log); agent placement on own flows (T139); `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
 
 ## Evidence
 
@@ -61,7 +61,7 @@ Not done: merge (admin: after the auto verify pass); <auto verify: result>; agen
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | Step A only (replayed on `ad52771`, commits `9c8359b` + `1707c04`). `rust/crates/app/src/api_tests.rs` (`flows_*`: AC 1, 2, 3, 4), `rust/crates/core/src/workflow.rs` (`mod tests`, own flows), `rust/parity/leak_rust.py` (AC 8). AC 5, 6, 7, 9 are step B Step B: `web/src/FlowEditor.test.jsx` (17 tests: AC 5, 6, 9 labels; token in the header, never the URL, for the editor's calls) and `web/src/WorkflowView.test.jsx` (4 new: AC 7 session of `repo-a` on its own flow, `constructor` / `toString` flow ids, a step id with a colon). |
 | Verification command run | ☑ pass / ☐ fail | 2026-11-27, Rust parts: `cargo test -p easy-personal-rs --bin easy-personal-rs flows` → `12 passed; 0 failed`; `cargo test -p easy-personal-core workflow` → `15 passed; 0 failed`. `cargo clippy --workspace --all-targets -- -D warnings` exit 0, again with `--features easy-personal-rs/window` exit 0, `cargo fmt --check` exit 0, `cargo build` exit 0; `env -u CLAUDE_CONFIG_DIR <main>/rust/parity/.venv/bin/python parity/leak_rust.py` → `leak check: 0 hits over 42 canaries, 1491 surfaces, 3296307 bytes`, `check api own flow put works ok (status 200)`. Not run for step A: `npx vitest run`, `npm run build` (`web/` unchanged; step B). `python3 scripts/check_static.py` → `FAIL: static build missing` in this worktree (no web build yet; step B) Step B, 2026-11-27: `cd web && npm ci && npm test` → `Test Files  51 passed (51)`, `Tests  1706 passed (1706)`; `npm run build` → `check_static: ok`; `python3 scripts/check_static.py` → `check_static: ok`. Clippy, fmt and the leak gate were not rerun in step B (no file under `rust/crates` or `rust/parity` changed). |
 | Negative cases hold | ☑ pass / ☐ fail | Red before implementation: the BEFORE capture below (10 failed). Replay fix, red against the replayed `flows.rs` (fixed temp name, removed first): `test api::tests::flows_put_leaves_another_writers_temp_file_alone ... FAILED` / `left: None  right: Some("half")`; green after `1707c04`. 400, 403, 404 and 409 also seen on a real `serve` (AFTER) Step B red before implementation (2026-11-27, `npx vitest run src/FlowEditor.test.jsx src/WorkflowView.test.jsx`): `Tests  21 failed | 51 passed (72)`; after: `72 passed (72)`. Covered: a 400 keeps the form, a refused repo map after a saved flow, a refused delete (409), `own_error` disables the editor, an unreadable repo list leaves the map alone. |
-| verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
+| verify | ☑ fail | auto-run by hook, session cd1198ea-baf2-4df2-b20c-4ef3dc8096a1, commit 27798df56a14145d23478aa96d5ddb40433a06d6, log .claude/verify-runs/T109-27798df56a14.log — fail |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☐ pass / ☐ fail | [what was reviewed vs. skipped, and why] |
 | Full smoke suite still green (no regression) | ☑ pass / ☐ fail | `cargo test --workspace --no-fail-fast` (with `1707c04`'s changes) exit 0: 101 result lines, 1478 passed, 0 failed, 30 ignored (not run) Step B, `cargo test --workspace --no-fail-fast` once in this worktree: exit 0, 101 result lines, 1478 passed, 0 failed, 30 ignored (not run). |
 | **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☐ N/A | [`overall` and `change_risk` as the tool returned them, the scope, the ref, and the absolute path of the verifier report after a literal `report:` label — e.g. "overall 86 (>= 80), change_risk pass, scope changes, ref `main...HEAD`, report: `/home/me/.easy-verifier-reports/kit/score_changes_20261028T0530Z.html`". The gate reads the path that follows `report:` and nothing else, so with no label, or a path that is absent, the row is unscored — write ☑ N/A instead. ☑ N/A with a reason when neither companion tool was run: the merge gate blocks on ☑ fail only, never on an absent or N/A row] |
@@ -144,3 +144,80 @@ Screenshots: `/home/hungnguyenhuu/workspace/pets/hungnguyen111/easy-personal-mcp
 
 **WITNESS**: [who ran it and when — derived from `memory/event-trace/Txxx.jsonl`, never the
 implementing agent alone]
+
+---
+
+## Review findings (independent reviewer, 2026-11-27)
+
+Reviewed `main...27798df56a14145d23478aa96d5ddb40433a06d6` with `code-review` and the security rules, in worktree `T109-r2`.
+Agent placement on own flows is out of scope (T139) and is not reported.
+
+**Verdict: FAIL** (P0: 0, P1: 2, P2: 2, P3: 3). Every finding is confidence 100 (seen on a real `serve`) unless a line says otherwise. No fix was applied (review only).
+
+Lane check (warn only): `C2, 32 files, 2257 lines, EXCEEDS (files 32 > 14; lines 2257 > 500)`; unpredicted includes `flows.rs`, `main.rs` and the screenshots. Declared entry points (three routes, **New flow**) are reachable. The implementer's `Startup reads` line was not in the repo-only input: not checked.
+
+### P1-1: step cards of an own flow show numbers in the wrong order (reproduced)
+- `web/src/WorkflowView.jsx:127` (`monogram` shows `step.id` when it is 3 characters or less) with `web/src/FlowEditor.jsx` `addStep` (the app makes the ids `1`, `2`, ... and reuses the smallest free one).
+- Input: **New flow** `Release notes`; step 1 `Collect`; **Add step** `Draft`; **Add step** `Publish`; **Move left: step 3**; **Save flow**. The line would read `1 Collect`, `3 Publish`, `2 Draft` (computed from the code, not run).
+- Run on a real `serve`: the same three steps, then **Remove step 1**, **Add step** `Announce`, **Move left: step 3**, **Save flow**. The line reads `2 Draft`, `1 Announce`, `3 Publish`.
+- The owner never sees or types an id, and the editor numbers steps by position (`Step 2`, `2. Announce` in the gate pickers), so the drawing contradicts the form. Saved data is correct.
+- Smallest fix: on an own flow, make the tile the step's position (or the name's first letter); add a test that moves a step and reads the tiles.
+
+### P1-2: two or more gates after one step cover the step's name at 375px and sit on the wrong edge at 1280px
+- `web/src/WorkflowView.jsx:200` stacks pills 56px apart round the edge's middle. The drawing is T108's, but only own flows (this diff) can put several gates on one edge; the built-ins have one each.
+- Input at 375px: steps `Draft`, `Announce`, `Publish`; **Add gate** three times with the default ends (after step 1, before step 2); texts `Owner agrees on the draft`, `Second check here`, `Third check here`; save. The first pill sits on top of the `Draft` card and its name cannot be read.
+- Input at 1280px: steps `First`, `Second`; three default gates `Check number 1..3`. `Check number 1` is drawn between `Live sessions` and `First`, as if it came before step 1.
+- With two gates the same formula puts the top pill over the lower half of the upper card (computed, not seen).
+- Each new gate defaults to the same ends, and the server allows 12, so ordinary use reaches this. Smallest fix: one pill per edge that opens a panel with all its gates, or an edge long enough for the stack; add a test with two gates after one step.
+
+### P2-1: New flow / Copy can silently replace a flow the page has not loaded (reproduced)
+- `web/src/FlowEditor.jsx:170`: the new id comes from `flows` as loaded when the tab opened, and `PUT` is create-or-replace.
+- Input: open the Workflow tab; from a second client `PUT /api/kit/flows/notes` (step `Kept from window B`); in the first page **New flow** `Notes`, step `From window A`, **Save flow**. The server then holds only `notes` = `From window A`; no warning. The same path applies to a hand edit of `flows.json` while the tab is open.
+- Needs a second writer and the same name, so not ordinary use. Fix: read `GET /api/kit/workflow` again before `newId` in the new and copy modes.
+
+### P2-2: the guide has no UX Acceptance Criteria rows (process)
+- `tasks/TASK_GUIDE_T109.md` has AC 9 and a short UI section, no `UX Acceptance Criteria` table, so `ux-evaluate` ran the baseline checks only (`no UX criteria — baseline checks only`).
+
+### P3
+- P3-1: removing the step a gate names as **Before step** turns it into `No step (end of the flow)` and **Save flow** stores `before: null` with no message (seen on a real `serve`). The comment at `web/src/FlowEditor.jsx:145` says the end stays blank until the owner picks one, but blank and "end of the flow" are the same value for `before`; `FlowEditor.test.jsx:148` asserts the `null`.
+- P3-2: a write from the page rewrites a hand-formatted `flows.json` as one line (`rust/crates/app/src/flows.rs:159`, `to_vec`).
+- P3-3: the 120-character gate text limit (`rust/crates/core/src/workflow.rs:521`) is in neither FR-119, AC 2 nor the form's hint; the refusal says only `text is missing or not valid`.
+
+### Security (rules of `references/security-reviewer.md`)
+No `confirmed` and no `needs_validation` lead. Rejected, each with the control that disproves it:
+- Another origin or a rebound host writes the file: no token, a foreign `Origin` and a foreign `Host` each answered 403 on all three writes and the GET; the file was unchanged.
+- Path traversal through `{id}`: the id never forms a path (fixed file name); `DELETE ..%2f..%2fx` is 404.
+- Writing or reading through a symlink: a live and a dangling symlink gave `own_error` and 409, and neither target was written or created; a FIFO was refused.
+- Echo of file or body text in errors: planted text did not appear in the `own_error` or 400 lines seen; the leak gate had 0 hits.
+- Script injection through names or gate texts: rendered as React text; no raw HTML sink in the diff.
+
+### Checks run (real output)
+| Check | Result |
+|---|---|
+| `cargo test --workspace` | exit 0; 101 result lines, 1478 passed, 0 failed, 30 ignored |
+| `cargo test -p easy-personal-rs flows` / `-p easy-personal-core workflow` | 12 passed / 15 passed |
+| `cargo clippy --workspace --all-targets -- -D warnings`, also with `--features easy-personal-rs/window` | both finished, no error |
+| `cargo fmt --check` | ok |
+| `npx vitest run` | 1705 passed, 1 failed: `LivePanel.test.jsx` "only the newest MAX_KEPT entries" timed out at 20s under load average 27; the file is not in the diff and passes alone (67/67) |
+| `npm run build`, `python3 scripts/check_static.py` | built; `check_static: ok` |
+| `parity/leak_rust.py` | `0 hits over 42 canaries, 437 surfaces`; own flow PUT check ok; **exit 1** with 3 failed checks (T133 terminal strings, T106 bridge ran, bridge pending). I ran it with a very long `TMPDIR` (session scratchpad); my inference is the Unix socket path limit, not this diff. **Not confirmed**: rerun with the default `TMPDIR` before merge |
+| Real `serve --no-ingest`, temp `HOME` / `EASY_PERSONAL_HOME` | AC 1 to 4 held: 0600 file in a 0700 folder, no temp file left, 400/403/404/409/413/415 as expected, 14 parallel PUTs all landed, the 21st flow refused, both built-ins copy and save unchanged |
+
+### UX (`ux-evaluate`, `no UX criteria — baseline checks only`)
+Images opened. From my own headless Chrome run, in `/tmp/claude-1000/-home-hungnguyenhuu-workspace-pets-hungnguyen111-easy-personal-mcp/c633890d-7131-4495-828f-d95ba8375965/scratchpad/qa/`: `b-saved-1280.png`, `c-saved-375.png`, `d-edit-375.png`, `e-delete-375.png`, `f-400-1280.png`, `h-gates-1280.png`. The implementer's, in `tasks/evidence-T109/`: `3-editor-filled-top-1280.png`, `8-copy-form-375.png`, `11-own-error-375.png`. No others.
+
+| Check | Verdict | Reason |
+|---|---|---|
+| B-a primary action | pass | **New flow** and **Save flow** are solid and in view at both widths |
+| B-b hierarchy | pass | title, picker or form, then actions |
+| B-c spacing | fail | stacked gate pills collide with cards and other edges (P1-2) |
+| B-d touch targets | pass | editor at 375: 0 of 50 controls under 44px high or past the right edge (width of each not re-measured by me) |
+| B-e readable text | pass | form text reads clearly; the small mono legends and pills are the existing tokens |
+| B-f states | not checked: one state not in an opened image | success, delete confirm, 400 and `own_error` seen; the "no repository stored" line was not in an image I opened (not checked) |
+| B-g feedback | pass | `Flow saved.`, the 400 line above Save |
+| B-h 375 layout | fail | a step name is hidden under a gate pill (P1-2); no sideways scroll on view or editor |
+| B-i one visual language | pass | one accent, existing button and field styles |
+
+Keyboard (at 375): Tab reached 48 of 48 enabled editor controls; the one flag, no focus ring on the first field, came from my scripted `focus()`. No page errors.
+
+ux-evaluate: 6 pass, 2 fail, 1 not checked, 0 not checkable. Overall: fail
