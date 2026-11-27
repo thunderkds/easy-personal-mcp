@@ -697,6 +697,27 @@ describe('own flows on the tab (T109, FR-118, FR-120)', () => {
     expect(placed.rows.map((r) => r.step)).toEqual([null])
   })
 
+  it('numbers the cards of an own flow by position, not by the ids the editor keeps through a reorder', async () => {
+    const [think, doIt] = ownFlow.steps
+    await renderView({ workflow: withOwn({ flows: [...workflow.flows, { ...ownFlow, steps: [doIt, think, { ...doIt, id: '3', name: 'Ship' }], gates: [] }] }) })
+    pick('My flow')
+    expect([...line().querySelectorAll('.workflow-tile')].map((t) => t.textContent)).toEqual(['1', '2', '3'])
+    pick('Easy kit') // the built-in tiles stay their stage ids
+    expect([...line().querySelectorAll('.workflow-tile')].map((t) => t.textContent)).toEqual(KIT.steps.map((s) => s.id))
+  })
+
+  it('draws the gates of one edge as one pill that counts them, with every text in its panel', async () => {
+    const gates = ['Agree first', 'Tests are green', 'Docs are read'].map((text) => ({ after: '1', before: '2', text }))
+    await renderView({ workflow: withOwn({ flows: [...workflow.flows, { ...ownFlow, gates }] }) })
+    pick('My flow')
+    expect(graph().querySelectorAll('.workflow-gate')).toHaveLength(1)
+    const pill = within(graph()).getByRole('button', { name: '3 gates · Agree first · Tests are green · Docs are read' })
+    expect(pill).toHaveTextContent('3 gates')
+    fireEvent.focus(pill)
+    expect(panel()).toHaveAttribute('aria-label', 'Gates')
+    expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Agree first', 'Tests are green', 'Docs are read'])
+  })
+
   it('opens the panel of a step whose id holds a colon', async () => {
     const colon = { ...ownFlow, steps: [{ ...ownFlow.steps[0], id: 'a:b' }], gates: [] }
     await renderView({ workflow: withOwn({ flows: [...workflow.flows, colon] }) })

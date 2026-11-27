@@ -123,8 +123,8 @@ function shortText(text) {
   const cut = text.slice(0, PILL_CHARS + 1)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).trimEnd()}…`
 }
-/** The icon tile of a step card: its id when short ("3", "1.5"), else the first letter of its name. */
-const monogram = (step) => (step.id.length <= 3 ? step.id : step.name.charAt(0).toUpperCase())
+/** The icon tile of a step card: on an own flow its position (the editor keeps ids through a reorder), else its id when short ("3", "1.5"), else the first letter of its name. */
+const monogram = (step, own, at) => (own ? String(at + 1) : step.id.length <= 3 ? step.id : step.name.charAt(0).toUpperCase())
 
 /**
  * One edge from the right port of a node to the left port of the next. Within a row it is one gentle cubic. To the next row it goes out of the right port, turns
@@ -190,30 +190,32 @@ function Line({ flow, placed, working, live, panel, panelId }) {
   const box = (node) => ({ left: node.x, top: node.y, width: node.w, height: node.h })
   const start = nodes[0]
   const end = nodes.find((node) => node.kind === 'end')
-  // A gate button sits in the card of its source step, so focus follows the flow; its offsets are relative to that card.
+  // A gate button sits in the card of its source step, so focus follows the flow; its offsets are relative to that card. The gates of one edge share one pill: a stack
+  // would cover the cards around it.
   const gatesOf = (from) =>
     edges
-      .filter((e) => e.from === from)
-      .flatMap((e) =>
-        e.to.gates.map((g, i) => {
-          const mx = (e.from.x + e.from.w + e.to.x) / 2
-          const my = (e.from.cy + e.to.cy) / 2 + (i - (e.to.gates.length - 1) / 2) * (PILL.h + 4)
-          return (
-            <button
-              key={g.key}
-              type="button"
-              className={`workflow-gate ${e.active ? 'active' : 'idle'}`}
-              style={{ left: mx - PILL.w / 2 - from.x, top: my - PILL.h / 2 - from.y, width: PILL.w, height: PILL.h }}
-              aria-label={`Gate · ${g.text}`}
-              aria-expanded={panel.open === g.key}
-              aria-controls={panel.open === g.key ? panelId : undefined}
-              {...panel.bind(g.key)}
-            >
-              <span aria-hidden="true">{shortText(g.text)}</span>
-            </button>
-          )
-        }),
-      )
+      .filter((e) => e.from === from && e.to.gates.length > 0)
+      .map((e) => {
+        const all = e.to.gates
+        const key = `gate:${all.map((g) => g.key.slice('gate:'.length)).join(',')}`
+        const mx = (e.from.x + e.from.w + e.to.x) / 2
+        const my = (e.from.cy + e.to.cy) / 2
+        const many = all.length > 1 ? `${all.length} gates` : null
+        return (
+          <button
+            key={key}
+            type="button"
+            className={`workflow-gate ${e.active ? 'active' : 'idle'}`}
+            style={{ left: mx - PILL.w / 2 - from.x, top: my - PILL.h / 2 - from.y, width: PILL.w, height: PILL.h }}
+            aria-label={[many ?? 'Gate', ...all.map((g) => g.text)].join(' · ')}
+            aria-expanded={panel.open === key}
+            aria-controls={panel.open === key ? panelId : undefined}
+            {...panel.bind(key)}
+          >
+            <span aria-hidden="true">{many ?? shortText(all[0].text)}</span>
+          </button>
+        )
+      })
   return (
     <div className="workflow-canvas" ref={canvas}>
       <div className="workflow-graph" style={{ width: graphW, height: graphH }}>
@@ -230,7 +232,7 @@ function Line({ flow, placed, working, live, panel, panelId }) {
         <ol className="workflow-line" aria-label="Steps">
           {nodes
             .filter((node) => node.kind === 'step')
-            .map((node) => {
+            .map((node, at) => {
               const { step, n } = node
               return (
                 <li key={node.key} className="workflow-node-item" style={box(node)}>
@@ -243,7 +245,7 @@ function Line({ flow, placed, working, live, panel, panelId }) {
                     {...panel.bind(node.key)}
                   >
                     <span className="workflow-port left" aria-hidden="true" />
-                    <span className="workflow-tile" aria-hidden="true">{monogram(step)}</span>
+                    <span className="workflow-tile" aria-hidden="true">{monogram(step, isOwn(flow), at)}</span>
                     <span className="workflow-text" aria-hidden="true">
                       <span className="workflow-title">{step.name}</span>
                       {(n > 0 || !isOwn(flow)) && <span className="workflow-sub">{n > 0 ? `${n} working` : 'idle'}</span>}
@@ -279,12 +281,19 @@ function Panel({ id, open, flow, steps, gates, working, wrap }) {
   const colon = open.indexOf(':') // a step id may hold a colon of its own
   const [kind, which] = [open.slice(0, colon), open.slice(colon + 1)]
   const step = kind === 'node' ? steps.find((s) => s.id === which) : null
-  const gate = kind === 'gate' ? gates[Number(which)] : null
-  if (!step && !gate) return null
+  const held = kind === 'gate' ? which.split(',').map((n) => gates[Number(n)]).filter(Boolean) : [] // one pill holds the gates of its edge
+  if (!step && held.length === 0) return null
   const rows = step ? working.filter((r) => r.flow.id === flow.id && r.step?.id === step.id).sort(byWho) : []
   return (
-    <div id={id} ref={ref} role="region" aria-label={step ? `${step.name}: agents working` : 'Gate'} className="workflow-panel">
-      {gate && <p>{gate.text}</p>}
+    <div id={id} ref={ref} role="region" aria-label={step ? `${step.name}: agents working` : held.length > 1 ? 'Gates' : 'Gate'} className="workflow-panel">
+      {held.length === 1 && <p>{held[0].text}</p>}
+      {held.length > 1 && (
+        <ul>
+          {held.map((g, n) => (
+            <li key={n}>{g.text}</li>
+          ))}
+        </ul>
+      )}
       {step && rows.length === 0 && <p className="muted">{isOwn(flow) ? BUILT_IN_ONLY : 'No agent working now.'}</p>}
       {step && rows.length > 0 && (
         <ul>
