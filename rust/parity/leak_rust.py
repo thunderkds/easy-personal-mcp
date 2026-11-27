@@ -63,6 +63,7 @@ DATA_FILES = {
     "store.sqlite-shm",
     "ingest.lock",
     "session_names.json",  # T117 (FR-127): the owner's own session names, the one file they live in
+    "flows.json",  # T109: the owner's own flows (the leak run's flow writes make it)
 }  # all the data folder may hold
 CHILD_TIMEOUT = 60
 ALERTS_WANT = {"session_waiting": 4, "session_failing": 1}  # the alerts `plant_alerts` leaves (T085; T094 adds one waiting)
@@ -206,7 +207,9 @@ API_CALLS: dict[str, list[str]] = {
     "/api/kit": ["", "?workspace=acme", "?account=1", "?account=nope", "?workspace=nope"],
     "/api/kit/workspaces": ["", "?since=2026-01-01&until=2027-01-01", "?account=1", "?account=nope", "?since=garbage"],
     "/api/kit/reports": [""],
-    "/api/kit/workflow": [""],  # T108: a constant table (skill names, agent names, gate texts); no file, store or message is read
+    "/api/kit/workflow": [""],  # T108: a constant table (skill names, agent names, gate texts); T109: plus the owner's flows.json of this run's data folder (the WRITE_CALLS below make it); no repo, store or message is read
+    "/api/kit/flows/{id}": [""],  # T109: asked literally with GET (the 405); the PUT and DELETE are in WRITE_CALLS / GUARD_CALLS
+    "/api/kit/flow-projects": [""],  # T109: asked literally with GET (the 405); the PUT is in WRITE_CALLS / GUARD_CALLS
     "/api/kit/report-files": ["", "?workspace=acme&repo_no=0&folder=reports", "?workspace=acme&repo_no=0&folder=..",
                               "?workspace=acme&repo_no=1e3&folder=reports"],
     "/api/kit/report-file": ["", "?workspace=acme&repo_no=0&folder=reports&path=index.html",
@@ -333,6 +336,11 @@ GUARD_CALLS = [
     ("agent run stop no token", "POST", "/api/agent-run/stop", {"x-dashboard-token": None}),
     ("agent run start foreign origin", "POST", "/api/agent-run", {"Origin": "http://evil.invalid"}),
     ("agent run write method", "DELETE", "/api/agent-run", {}),
+    ("flow put no token", "PUT", "/api/kit/flows/leak-check", {"x-dashboard-token": None}),  # T109
+    ("flow delete no token", "DELETE", "/api/kit/flows/leak-check", {"x-dashboard-token": None}),
+    ("flow projects no token", "PUT", "/api/kit/flow-projects", {"x-dashboard-token": None}),
+    ("flow put foreign origin", "PUT", "/api/kit/flows/leak-check", {"Origin": "http://evil.invalid"}),
+    ("flow write method", "POST", "/api/kit/flows/leak-check", {}),
     ("agent run start without a body", "POST", "/api/agent-run", {}),
     ("app sessions no token", "GET", "/api/app-sessions", {"x-dashboard-token": None}),  # T103
     ("app session start no token", "POST", "/api/app-sessions", {"x-dashboard-token": None}),
@@ -454,6 +462,25 @@ WRITE_CALLS = [
     ("terminal start key as model", "POST", "/api/term-sessions", '{"repo":"/r","workspace":"acme","model":"{key}","mode":"default","confirmed":true}'),
     ("terminal start key as field", "POST", "/api/term-sessions", '{"{key}":1,"confirmed":true}'),
     ("terminal stop unknown", "POST", "/api/term-sessions/x/stop", '{"confirmed":true}'),
+    # T109: own flows. A refused write must not echo the key (path, body field, value or key); each key is made invalid (a space or
+    # a slash after it: a bare key would pass the label pattern and be accepted, and an accepted flow shows what its owner typed).
+    # The accepted ones carry harmless text and write `flows.json` in this run's data folder only
+    ("flow put key as id", "PUT", "/api/kit/flows/{key}%20x", '{"id":"{key} x","name":"x","steps":[{"id":"s","name":"S"}]}'),
+    ("flow put key as body id", "PUT", "/api/kit/flows/leak-check", '{"id":"{key} x","name":"x","steps":[{"id":"s","name":"S"}]}'),
+    ("flow put key as name", "PUT", "/api/kit/flows/leak-check", '{"id":"leak-check","name":"{key}/x","steps":[{"id":"s","name":"S"}]}'),
+    ("flow put key as signal", "PUT", "/api/kit/flows/leak-check", '{"id":"leak-check","name":"x","steps":[{"id":"s","name":"S","signals":{"tools":["{key} x"]}}]}'),
+    ("flow put key as gate", "PUT", "/api/kit/flows/leak-check", '{"id":"leak-check","name":"x","steps":[{"id":"s","name":"S"}],"gates":[{"after":"{key} x","text":"t"}]}'),
+    ("flow put key as field", "PUT", "/api/kit/flows/leak-check", '{"id":"leak-check","name":"x","steps":[{"id":"s","name":"S"}],"{key}":1}'),
+    ("flow put key as type", "PUT", "/api/kit/flows/leak-check", '{"id":["{key}"]}'),
+    ("flow put key not JSON", "PUT", "/api/kit/flows/leak-check", '{{key}'),
+    ("flow put accepted", "PUT", "/api/kit/flows/leak-check", '{"id":"leak-check","name":"Leak check","steps":[{"id":"one","name":"One","parts":[],"agents":[],"signals":{"tools":["Read"]}}],"gates":[]}'),
+    ("flow projects key as repo", "PUT", "/api/kit/flow-projects", '{"{key}/x":"plain"}'),
+    ("flow projects key as flow", "PUT", "/api/kit/flow-projects", '{"repo":"{key}"}'),
+    ("flow projects key as type", "PUT", "/api/kit/flow-projects", '["{key}"]'),
+    ("flow projects key not JSON", "PUT", "/api/kit/flow-projects", '{{key}'),
+    ("flow projects accepted", "PUT", "/api/kit/flow-projects", '{"leak-check":"leak-check"}'),
+    ("flow delete key as id", "DELETE", "/api/kit/flows/{key}", ""),
+    ("flow delete accepted", "DELETE", "/api/kit/flows/leak-check", ""),
 ]
 # MCP tool -> argument variants (the Python suite's MCP_CALLS for these tools, plus error paths).
 MCP_CALLS: dict[str, list[dict]] = {
@@ -1454,6 +1481,8 @@ def serve(run: Run, checks: list[str], key: str) -> None:
             run.add(f"api write {label} {method} {path} -> {status}", blob)
             if label == "workspace add":
                 checks.append(f"check api workspace add works        {'ok' if status == 201 else 'FAILED'} (status {status})")
+            if label == "flow put accepted":  # T109
+                checks.append(f"check api own flow put works         {'ok' if status == 200 else 'FAILED'} (status {status})")
         # T117 (FR-127): the owner's name for the template session is the one planted string allowed on the guarded name and past
         # answers (`SESSION_OK`); the past list must show it (positive control), and nowhere else may it be found
         name = run.s.values["session_name"]

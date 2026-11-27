@@ -1,5 +1,6 @@
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { getJson } from './api.js'
+import { getJson, sendJson } from './api.js'
+import FlowEditor from './FlowEditor.jsx'
 import { duration } from './format.js'
 import { LiveContext } from './LiveView.jsx'
 import Loading from './Loading.jsx'
@@ -9,6 +10,8 @@ const WORKING_MS = 5 * 60_000 // an agent whose newest activity is this recent i
 const TICK_MS = 15_000
 const KIT = 'easy-kit' // the built-in flow a session with a known stage is put on (FR-118)
 const PLAIN = 'plain' // the built-in flow of a session with no kit
+const isOwn = (flow) => flow.id !== KIT && flow.id !== PLAIN // the owner's flow (FR-119): the live service places no agent on it
+const BUILT_IN_ONLY = 'Agent positions are shown on the built-in flows only.'
 
 // The flows are the route's (FR-117); the page holds no copy of them.
 const loadMap = () => getJson('/api/kit/workflow')
@@ -47,7 +50,8 @@ export function placeSession(session, flows, projects, seen = new Map()) {
   if (!flow) return { session, flow: null, rows: [] }
   const rows = list(session.agents).map((a) => {
     const newest = seen.get(seenKey(session.session_id, a.agent))
-    return { agent: a.agent, step: stepIn(flow, a.steps?.[flow.id]), first: a.first_ts, last: newest ? later(a.last_ts, newest) : a.last_ts }
+    const step = a.steps && Object.hasOwn(a.steps, flow.id) ? a.steps[flow.id] : null // an own flow may be named `constructor`
+    return { agent: a.agent, step: stepIn(flow, step), first: a.first_ts, last: newest ? later(a.last_ts, newest) : a.last_ts }
   })
   return { session, flow, rows }
 }
@@ -119,8 +123,8 @@ function shortText(text) {
   const cut = text.slice(0, PILL_CHARS + 1)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).trimEnd()}…`
 }
-/** The icon tile of a step card: its id when short ("3", "1.5"), else the first letter of its name. */
-const monogram = (step) => (step.id.length <= 3 ? step.id : step.name.charAt(0).toUpperCase())
+/** The icon tile of a step card: on an own flow its position (the editor keeps ids through a reorder), else its id when short ("3", "1.5"), else the first letter of its name. */
+const monogram = (step, own, at) => (own ? String(at + 1) : step.id.length <= 3 ? step.id : step.name.charAt(0).toUpperCase())
 
 /**
  * One edge from the right port of a node to the left port of the next. Within a row it is one gentle cubic. To the next row it goes out of the right port, turns
@@ -186,30 +190,32 @@ function Line({ flow, placed, working, live, panel, panelId }) {
   const box = (node) => ({ left: node.x, top: node.y, width: node.w, height: node.h })
   const start = nodes[0]
   const end = nodes.find((node) => node.kind === 'end')
-  // A gate button sits in the card of its source step, so focus follows the flow; its offsets are relative to that card.
+  // A gate button sits in the card of its source step, so focus follows the flow; its offsets are relative to that card. The gates of one edge share one pill: a stack
+  // would cover the cards around it.
   const gatesOf = (from) =>
     edges
-      .filter((e) => e.from === from)
-      .flatMap((e) =>
-        e.to.gates.map((g, i) => {
-          const mx = (e.from.x + e.from.w + e.to.x) / 2
-          const my = (e.from.cy + e.to.cy) / 2 + (i - (e.to.gates.length - 1) / 2) * (PILL.h + 4)
-          return (
-            <button
-              key={g.key}
-              type="button"
-              className={`workflow-gate ${e.active ? 'active' : 'idle'}`}
-              style={{ left: mx - PILL.w / 2 - from.x, top: my - PILL.h / 2 - from.y, width: PILL.w, height: PILL.h }}
-              aria-label={`Gate · ${g.text}`}
-              aria-expanded={panel.open === g.key}
-              aria-controls={panel.open === g.key ? panelId : undefined}
-              {...panel.bind(g.key)}
-            >
-              <span aria-hidden="true">{shortText(g.text)}</span>
-            </button>
-          )
-        }),
-      )
+      .filter((e) => e.from === from && e.to.gates.length > 0)
+      .map((e) => {
+        const all = e.to.gates
+        const key = `gate:${all.map((g) => g.key.slice('gate:'.length)).join(',')}`
+        const mx = (e.from.x + e.from.w + e.to.x) / 2
+        const my = (e.from.cy + e.to.cy) / 2
+        const many = all.length > 1 ? `${all.length} gates` : null
+        return (
+          <button
+            key={key}
+            type="button"
+            className={`workflow-gate ${e.active ? 'active' : 'idle'}`}
+            style={{ left: mx - PILL.w / 2 - from.x, top: my - PILL.h / 2 - from.y, width: PILL.w, height: PILL.h }}
+            aria-label={[many ?? 'Gate', ...all.map((g) => g.text)].join(' · ')}
+            aria-expanded={panel.open === key}
+            aria-controls={panel.open === key ? panelId : undefined}
+            {...panel.bind(key)}
+          >
+            <span aria-hidden="true">{many ?? shortText(all[0].text)}</span>
+          </button>
+        )
+      })
   return (
     <div className="workflow-canvas" ref={canvas}>
       <div className="workflow-graph" style={{ width: graphW, height: graphH }}>
@@ -226,7 +232,7 @@ function Line({ flow, placed, working, live, panel, panelId }) {
         <ol className="workflow-line" aria-label="Steps">
           {nodes
             .filter((node) => node.kind === 'step')
-            .map((node) => {
+            .map((node, at) => {
               const { step, n } = node
               return (
                 <li key={node.key} className="workflow-node-item" style={box(node)}>
@@ -239,10 +245,10 @@ function Line({ flow, placed, working, live, panel, panelId }) {
                     {...panel.bind(node.key)}
                   >
                     <span className="workflow-port left" aria-hidden="true" />
-                    <span className="workflow-tile" aria-hidden="true">{monogram(step)}</span>
+                    <span className="workflow-tile" aria-hidden="true">{monogram(step, isOwn(flow), at)}</span>
                     <span className="workflow-text" aria-hidden="true">
                       <span className="workflow-title">{step.name}</span>
-                      <span className="workflow-sub">{n > 0 ? `${n} working` : 'idle'}</span>
+                      {(n > 0 || !isOwn(flow)) && <span className="workflow-sub">{n > 0 ? `${n} working` : 'idle'}</span>}
                     </span>
                     <span className="workflow-port right" aria-hidden="true" />
                   </button>
@@ -272,15 +278,23 @@ function Panel({ id, open, flow, steps, gates, working, wrap }) {
     el.style.top = `${Math.max(0, node.bottom - stage.top + PANEL_GAP)}px`
   })
   if (!open) return null
-  const [kind, which] = open.split(':')
+  const colon = open.indexOf(':') // a step id may hold a colon of its own
+  const [kind, which] = [open.slice(0, colon), open.slice(colon + 1)]
   const step = kind === 'node' ? steps.find((s) => s.id === which) : null
-  const gate = kind === 'gate' ? gates[Number(which)] : null
-  if (!step && !gate) return null
+  const held = kind === 'gate' ? which.split(',').map((n) => gates[Number(n)]).filter(Boolean) : [] // one pill holds the gates of its edge
+  if (!step && held.length === 0) return null
   const rows = step ? working.filter((r) => r.flow.id === flow.id && r.step?.id === step.id).sort(byWho) : []
   return (
-    <div id={id} ref={ref} role="region" aria-label={step ? `${step.name}: agents working` : 'Gate'} className="workflow-panel">
-      {gate && <p>{gate.text}</p>}
-      {step && rows.length === 0 && <p className="muted">No agent working now.</p>}
+    <div id={id} ref={ref} role="region" aria-label={step ? `${step.name}: agents working` : held.length > 1 ? 'Gates' : 'Gate'} className="workflow-panel">
+      {held.length === 1 && <p>{held[0].text}</p>}
+      {held.length > 1 && (
+        <ul>
+          {held.map((g, n) => (
+            <li key={n}>{g.text}</li>
+          ))}
+        </ul>
+      )}
+      {step && rows.length === 0 && <p className="muted">{isOwn(flow) ? BUILT_IN_ONLY : 'No agent working now.'}</p>}
       {step && rows.length > 0 && (
         <ul>
           {rows.map((r) => (
@@ -292,35 +306,146 @@ function Panel({ id, open, flow, steps, gates, working, wrap }) {
   )
 }
 
-function Workflow({ map, live, now }) {
+function Workflow({ loaded, live, now }) {
+  const [map, setMap] = useState(loaded) // each write answers the new body of the route
   const flows = useMemo(() => [...list(map.flows)].sort((a, b) => (b.id === KIT) - (a.id === KIT)), [map])
   const [chosen, setChosen] = useState(null)
+  const [editing, setEditing] = useState(null) // {mode: 'new' | 'edit' | 'copy', flow} while the form is open
+  const [asking, setAsking] = useState(false) // the delete confirm
+  const [deleting, setDeleting] = useState(false)
+  const [note, setNote] = useState({}) // {done} or {error} of the last write
+  const [focusOn, setFocusOn] = useState(null)
   const panel = usePanel()
   const panelId = useId()
+  const warnId = useId()
   const wrap = useRef(null)
   const flow = flows.find((f) => f.id === chosen) ?? flows[0]
   const sessions = useMemo(() => (live ? Object.values(live.state.sessions) : []), [live])
   const seen = useMemo(() => newestSeen(sessions), [sessions])
   const placed = useMemo(() => sessions.map((session) => placeSession(session, flows, map.projects, seen)).filter((p) => p.flow), [sessions, flows, map.projects, seen])
   const working = useMemo(() => workingAgents(placed, now), [placed, now])
+  useEffect(() => {
+    if (focusOn === null) return
+    document.querySelector(`main.workflow ${focusOn}`)?.focus()
+    setFocusOn(null)
+  }, [focusOn])
   if (!flow) return <p className="muted">The route sent no flow.</p>
   const steps = [...stepsOf(flow), ...(flow.id === KIT ? extraSteps(flow, placed) : [])]
   const lost = [...new Set(placed.filter((p) => p.flow.id === flow.id && !p.rows.some((r) => r.step)).map((p) => p.session.project))].sort()
+  const button = (name) => `[data-focus="${name}"]`
+  const choose = (id) => {
+    setChosen(id)
+    setAsking(false)
+    setNote({})
+  }
+  const edit = (mode) => {
+    panel.close()
+    setNote({})
+    setEditing({ mode, flow: mode === 'new' ? undefined : flow })
+  }
+  const ask = (open) => {
+    setNote({})
+    setAsking(open)
+    setFocusOn(button(open ? 'keep' : 'delete'))
+  }
+  async function remove() {
+    setDeleting(true)
+    try {
+      setMap(await sendJson('DELETE', `/api/kit/flows/${encodeURIComponent(flow.id)}`))
+      setChosen(null)
+      setNote({ done: 'Flow deleted.' })
+      setFocusOn(button('new'))
+    } catch (e) {
+      setNote({ error: e.message })
+      setFocusOn(button('delete'))
+    } finally {
+      setAsking(false)
+      setDeleting(false)
+    }
+  }
+  if (editing)
+    return (
+      <FlowEditor
+        mode={editing.mode}
+        flow={editing.flow}
+        flows={flows}
+        projects={map.projects}
+        onWritten={setMap}
+        onSaved={(body, id) => {
+          setMap(body)
+          setChosen(id)
+          setEditing(null)
+          setNote({ done: 'Flow saved.' })
+          setFocusOn('.periods button[aria-pressed="true"]')
+        }}
+        onCancel={() => {
+          setEditing(null)
+          setFocusOn(button(editing.mode))
+        }}
+      />
+    )
+  // with an own file that was refused, a write would be refused too: the editor is off and says why
+  const off = map.own_error ? { disabled: true, 'aria-describedby': warnId } : {}
   return (
     <>
+      {map.own_error && (
+        <p id={warnId} role="alert" className="error">{`Your own flows are not used: ${map.own_error}. Editing is off until the file is fixed.`}</p>
+      )}
       <div className="periods" role="group" aria-label="Flow">
         {flows.map((f) => (
-          <button key={f.id} type="button" aria-pressed={f.id === flow.id} onClick={() => setChosen(f.id)}>
+          <button key={f.id} type="button" aria-pressed={f.id === flow.id} onClick={() => choose(f.id)}>
             {f.name}
           </button>
         ))}
       </div>
+      {asking ? (
+        <div className="actions" role="group" aria-label="Delete flow">
+          <p>{`Delete “${flow.name}”? Its repository assignments go too.`}</p>
+          <button type="button" className="danger" disabled={deleting} onClick={remove}>
+            Delete flow
+          </button>
+          <button type="button" data-focus="keep" disabled={deleting} onClick={() => ask(false)}>
+            Keep it
+          </button>
+        </div>
+      ) : (
+        <div className="actions">
+          <button type="button" className="solid" data-focus="new" onClick={() => edit('new')} {...off}>
+            New flow
+          </button>
+          {isOwn(flow) ? (
+            <>
+              <button type="button" data-focus="edit" onClick={() => edit('edit')} {...off}>
+                Edit
+              </button>
+              <button type="button" className="danger" data-focus="delete" onClick={() => ask(true)} {...off}>
+                Delete
+              </button>
+            </>
+          ) : (
+            <button type="button" data-focus="copy" onClick={() => edit('copy')} {...off}>
+              Copy to my flows
+            </button>
+          )}
+        </div>
+      )}
+      {note.done && (
+        <p role="status" className="muted">
+          {note.done}
+        </p>
+      )}
+      {note.error && (
+        <p role="alert" className="error">
+          {note.error}
+        </p>
+      )}
       <h2>{flow.name}</h2>
       <div className="workflow-stage" ref={wrap} onKeyDown={(e) => e.key === 'Escape' && panel.close()}>
         <Line flow={flow} placed={placed} working={working} live={live} panel={panel} panelId={panelId} />
         <Panel id={panelId} open={panel.open} flow={flow} steps={steps} gates={list(flow.gates)} working={working} wrap={wrap} />
       </div>
-      {lost.length > 0 && <p className="muted workflow-unknown">{`step not known yet: ${lost.join(', ')}`}</p>}
+      {isOwn(flow) && <p className="muted workflow-unknown">{`${BUILT_IN_ONLY} A session on this flow counts on the start card.`}</p>}
+      {!isOwn(flow) && lost.length > 0 && <p className="muted workflow-unknown">{`step not known yet: ${lost.join(', ')}`}</p>}
     </>
   )
 }
@@ -346,7 +471,7 @@ export default function WorkflowView() {
           Could not load workflow: {map.message}
         </p>
       )}
-      {map.status === 'ready' && <Workflow map={map.data} live={live} now={now} />}
+      {map.status === 'ready' && <Workflow loaded={map.data} live={live} now={now} />}
     </main>
   )
 }

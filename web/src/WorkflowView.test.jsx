@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LiveProvider } from './LiveView.jsx'
 import WorkflowView, { columnsFor, placeSession, takenText, workingAgents } from './WorkflowView.jsx'
-import { fakeFetch, workflow } from './test/fixtures.js'
+import { fakeFetch, ownFlow, workflow } from './test/fixtures.js'
 
 // A hand-driven EventSource: the test decides what the "server" sends (the page's one /api/live stream).
 class FakeEventSource {
@@ -665,5 +665,64 @@ describe('the server places the agents (T113, AC 8)', () => {
     expect(node('Stage 4 · Review')).toHaveAccessibleName('Stage 4 · Review · 1 working')
     fireEvent.click(node('Stage 3 · Execute'))
     expect(within(panel()).getByText(/^alpha · backend-developer · /)).toBeInTheDocument()
+  })
+})
+
+describe('own flows on the tab (T109, FR-118, FR-120)', () => {
+  const withOwn = (over = {}) => ({ ...workflow, flows: [...workflow.flows, ownFlow], projects: { 'repo-a': 'my-flow' }, ...over })
+  const NOTE = 'Agent positions are shown on the built-in flows only. A session on this flow counts on the start card.'
+
+  it('places a session of an assigned repo on its own flow, and says plainly that positions are shown on built-in flows only', async () => {
+    await renderView({ workflow: withOwn() })
+    snapshot(session('s1', { project: 'repo-a', stage: '3', agents: [row('main session', '3', 'change')] }))
+    await send()
+    pick('My flow')
+    expect(graph().querySelector('.workflow-start').textContent).toContain('1 live')
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    expect(screen.queryByText(/step not known yet/)).toBeNull()
+    expect(line().querySelectorAll('.working')).toHaveLength(0)
+    expect(line().textContent).not.toContain('idle') // nothing is known, so no step claims to be idle
+    fireEvent.focus(node('Think'))
+    expect(panel()).toHaveTextContent('Agent positions are shown on the built-in flows only.')
+    expect(panel()).not.toHaveTextContent('No agent working now.')
+    pick('Easy kit') // the session is on its own flow only
+    expect(screen.queryByText(NOTE)).toBeNull()
+    expect(graph().querySelector('.workflow-start').textContent).toContain('1 live') // sentinelkit
+  })
+
+  it.each(['constructor', 'toString'])('reads no Object.prototype member as the step of an own flow named %s', (id) => {
+    const flows = [...workflow.flows, { ...ownFlow, id }]
+    const placed = placeSession({ session_id: 's1', project: 'repo-a', stage: null, agents: [row('main session', null, 'change')] }, flows, { 'repo-a': id })
+    expect(placed.flow.id).toBe(id)
+    expect(placed.rows.map((r) => r.step)).toEqual([null])
+  })
+
+  it('numbers the cards of an own flow by position, not by the ids the editor keeps through a reorder', async () => {
+    const [think, doIt] = ownFlow.steps
+    await renderView({ workflow: withOwn({ flows: [...workflow.flows, { ...ownFlow, steps: [doIt, think, { ...doIt, id: '3', name: 'Ship' }], gates: [] }] }) })
+    pick('My flow')
+    expect([...line().querySelectorAll('.workflow-tile')].map((t) => t.textContent)).toEqual(['1', '2', '3'])
+    pick('Easy kit') // the built-in tiles stay their stage ids
+    expect([...line().querySelectorAll('.workflow-tile')].map((t) => t.textContent)).toEqual(KIT.steps.map((s) => s.id))
+  })
+
+  it('draws the gates of one edge as one pill that counts them, with every text in its panel', async () => {
+    const gates = ['Agree first', 'Tests are green', 'Docs are read'].map((text) => ({ after: '1', before: '2', text }))
+    await renderView({ workflow: withOwn({ flows: [...workflow.flows, { ...ownFlow, gates }] }) })
+    pick('My flow')
+    expect(graph().querySelectorAll('.workflow-gate')).toHaveLength(1)
+    const pill = within(graph()).getByRole('button', { name: '3 gates · Agree first · Tests are green · Docs are read' })
+    expect(pill).toHaveTextContent('3 gates')
+    fireEvent.focus(pill)
+    expect(panel()).toHaveAttribute('aria-label', 'Gates')
+    expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Agree first', 'Tests are green', 'Docs are read'])
+  })
+
+  it('opens the panel of a step whose id holds a colon', async () => {
+    const colon = { ...ownFlow, steps: [{ ...ownFlow.steps[0], id: 'a:b' }], gates: [] }
+    await renderView({ workflow: withOwn({ flows: [...workflow.flows, colon] }) })
+    pick('My flow')
+    fireEvent.focus(node('Think'))
+    expect(panel()).toHaveAttribute('aria-label', 'Think: agents working')
   })
 })

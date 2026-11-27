@@ -18,6 +18,7 @@ mod diff_routes;
 #[cfg(any(feature = "window", test))]
 mod display;
 mod doctor_cmd;
+mod flows;
 mod hooks_cmd;
 mod ingest_cmd;
 use easy_personal_keychain as keychain;

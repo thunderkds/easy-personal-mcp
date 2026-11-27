@@ -1,11 +1,31 @@
 //! T108 (FR-117): the two built-in flows, as one table. `live::stage_of` (FR-083) looks a skill up in `STAGE_SKILLS` and
 //! `GET /api/kit/workflow` serves the flows built from the same table, so the live stage map and the page's never differ.
-//! Static: no file, store or network read. **easy-kit** is the kit's latest pipeline (`docs/claude-md/pipeline-stages.md`,
+//! The built-ins are static: no file, store or network read. **easy-kit** is the kit's latest pipeline (`docs/claude-md/pipeline-stages.md`,
 //! six steps; the agents are the base team at that step); **plain** is a session with no kit, placed by tool names,
 //! sub-agent types and the first word of a Bash command.
+//!
+//! T109 (FR-119): the owner's own flows live in one owner-only file, `flows.json` in the app's data folder:
+//! `{"flows": [...], "projects": {"<repo folder name>": "<flow id>"}}`. This module reads it (`own_flows`), checks it
+//! (`validate`) and computes the three edits the write routes make (`put_flow`, `delete_flow`, `set_projects`); the
+//! app does the file write. The live service places agents on the built-in flows only ([`place`]), never on an own one. No error text carries a piece of the file or the body: a place is named by its position,
+//! and by an id only once that id has passed its own check (NFR-002).
 
 use crate::live::{MAIN_SESSION, SUB_AGENT};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::path::Path;
+
+/// The owner's file in the data folder.
+pub const OWN_FILE: &str = "flows.json";
+/// The file's size cap (FR-119): a bigger file is refused when read, and no write makes one.
+pub const MAX_FILE: usize = 256 * 1024;
+const MAX_FLOWS: usize = 20;
+const MAX_STEPS: usize = 12;
+const MAX_SIGNALS: usize = 40;
+const MAX_AGENTS: usize = 8;
+const MAX_GATES: usize = 12;
+const SIGNAL_KINDS: [&str; 5] = ["stages", "skills", "agents", "tools", "commands"];
 
 /// FR-083 (owner choice 2026-11-06): the fixed stage map, `(stage id, its skills)`. A skill not listed leaves a session's
 /// stage unchanged. The ids are those of the live stream (`0.5` is Stage 0 · Define, `1.5` is Stage 1's agent team).
@@ -451,9 +471,347 @@ fn flow_json(flow: &Flow) -> Value {
     })
 }
 
-/// The body of `GET /api/kit/workflow`. `projects` (repo -> flow) is filled by the owner's flows (T109).
+/// The owner's flows, the repo -> flow map, and the one line saying why the file was not used (`None`: it was).
+pub type Own = (Vec<Value>, Map<String, Value>, Option<String>);
+
+/// The body of `GET /api/kit/workflow` with no own flows.
 pub fn json() -> Value {
-    json!({"flows": FLOWS.map(flow_json), "projects": {}})
+    json_with((Vec::new(), Map::new(), None))
+}
+
+/// The body of `GET /api/kit/workflow`: the built-ins, then the owner's flows; `own_error` only when the file was refused.
+pub fn json_with((flows, projects, error): Own) -> Value {
+    let mut all = FLOWS.map(flow_json).to_vec();
+    all.extend(flows);
+    let mut body = json!({"flows": all, "projects": projects});
+    if let Some(error) = error {
+        body["own_error"] = Value::String(error);
+    }
+    body
+}
+
+/// FR-081's label pattern, `^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$`.
+fn label_ok(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && b[0].is_ascii_alphanumeric()
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || b":._-".contains(c))
+}
+
+/// A name or a part: the label pattern, with spaces and `·` allowed after the first character (FR-119), 64 characters at most.
+fn text_ok(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && s.chars().count() <= 64
+        && chars.all(|c| c.is_ascii_alphanumeric() || ":._- ·".contains(c))
+}
+
+/// A repo folder name in `projects`: any file name the stored repos can have, so no pattern, only no path and no control.
+fn repo_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 255
+        && s != "."
+        && s != ".."
+        && !s.chars().any(|c| c == '/' || c.is_control())
+}
+
+/// A gate's text: what the owner typed, one line.
+fn gate_text_ok(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 120 && !s.chars().any(char::is_control)
+}
+
+/// The object behind `value`, with only the `allowed` keys; the error names `what`, never a key.
+fn object<'a>(
+    value: &'a Value,
+    allowed: &[&str],
+    what: &str,
+) -> Result<&'a Map<String, Value>, String> {
+    let map = value
+        .as_object()
+        .ok_or_else(|| format!("{what} must be an object"))?;
+    if map.keys().any(|k| !allowed.contains(&k.as_str())) {
+        return Err(format!("{what} has a key that is not allowed"));
+    }
+    Ok(map)
+}
+
+/// A list under `key` (a missing one is empty), at most `max` long.
+fn list<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+    what: &str,
+    max: usize,
+) -> Result<&'a [Value], String> {
+    match map.get(key) {
+        None => Ok(&[]),
+        Some(Value::Array(items)) if items.len() <= max => Ok(items),
+        Some(Value::Array(_)) => Err(format!("{what}: {key} has more than {max} entries")),
+        Some(_) => Err(format!("{what}: {key} must be a list")),
+    }
+}
+
+/// A list of strings that all pass `ok`.
+fn strings<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+    what: &str,
+    max: usize,
+    ok: fn(&str) -> bool,
+) -> Result<Vec<&'a str>, String> {
+    list(map, key, what, max)?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .filter(|s| ok(s))
+                .ok_or_else(|| format!("{what}: {key} has an entry that is not valid"))
+        })
+        .collect()
+}
+
+/// A required string under `key` that passes `ok`.
+fn string<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+    what: &str,
+    ok: fn(&str) -> bool,
+) -> Result<&'a str, String> {
+    map.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| ok(s))
+        .ok_or_else(|| format!("{what}: {key} is missing or not valid"))
+}
+
+/// One flow (FR-119); `at` is its place in the file (1-based), used until its id has passed. Returns the id.
+fn check_flow(flow: &Value, at: usize) -> Result<String, String> {
+    let place = format!("flow {at}");
+    let map = object(flow, &["id", "name", "steps", "gates"], &place)?;
+    let id = string(map, "id", &place, label_ok)?;
+    if flow_ids().contains(&id) {
+        return Err(format!("flow {id}: the id is taken by a built-in flow"));
+    }
+    let place = format!("flow {id}");
+    string(map, "name", &place, text_ok)?;
+    let steps = list(map, "steps", &place, MAX_STEPS)?;
+    if steps.is_empty() {
+        return Err(format!("{place}: needs at least one step"));
+    }
+    let mut step_ids: Vec<&str> = Vec::new();
+    for (n, step) in steps.iter().enumerate() {
+        let place = format!("{place}: step {}", n + 1);
+        let map = object(step, &["id", "name", "parts", "agents", "signals"], &place)?;
+        let step_id = string(map, "id", &place, label_ok)?;
+        if step_ids.contains(&step_id) {
+            return Err(format!("{place}: the id is used twice"));
+        }
+        step_ids.push(step_id);
+        string(map, "name", &place, text_ok)?;
+        strings(map, "parts", &place, usize::MAX, text_ok)?;
+        strings(map, "agents", &place, MAX_AGENTS, label_ok)?;
+        let signals = match map.get("signals") {
+            None => continue,
+            Some(signals) => object(signals, &SIGNAL_KINDS, &format!("{place}: signals"))?,
+        };
+        let mut total = 0;
+        for kind in SIGNAL_KINDS {
+            total += strings(
+                signals,
+                kind,
+                &format!("{place}: signals"),
+                MAX_SIGNALS,
+                label_ok,
+            )?
+            .len();
+        }
+        if total > MAX_SIGNALS {
+            return Err(format!("{place}: more than {MAX_SIGNALS} signals"));
+        }
+    }
+    for (n, gate) in list(map, "gates", &place, MAX_GATES)?.iter().enumerate() {
+        let place = format!("{place}: gate {}", n + 1);
+        let map = object(gate, &["after", "before", "text"], &place)?;
+        let names_a_step = |key: &str| {
+            map.get(key)
+                .and_then(Value::as_str)
+                .is_some_and(|s| step_ids.contains(&s))
+        };
+        if !names_a_step("after") {
+            return Err(format!("{place}: after must name a step of this flow"));
+        }
+        if !matches!(map.get("before"), None | Some(Value::Null)) && !names_a_step("before") {
+            return Err(format!(
+                "{place}: before must be null or name a step of this flow"
+            ));
+        }
+        string(map, "text", &place, gate_text_ok)?;
+    }
+    Ok(id.to_string())
+}
+
+/// FR-119: the whole file. Both keys are optional; a flow's lists (`parts`, `agents`, `signals`, `gates`) may be left out.
+pub fn validate(file: &Value) -> Result<(), String> {
+    let map = object(file, &["flows", "projects"], "the file")?;
+    let mut ids: Vec<String> = Vec::new();
+    for (n, flow) in list(map, "flows", "the file", MAX_FLOWS)?
+        .iter()
+        .enumerate()
+    {
+        let id = check_flow(flow, n + 1)?;
+        if ids.contains(&id) {
+            return Err(format!("flow {id}: the id is used twice"));
+        }
+        ids.push(id);
+    }
+    if let Some(projects) = map.get("projects") {
+        let projects = projects.as_object().ok_or("projects must be an object")?;
+        for (repo, flow) in projects {
+            if !repo_ok(repo) {
+                return Err("projects: a repo name is not valid".into());
+            }
+            let known = flow
+                .as_str()
+                .is_some_and(|f| flow_ids().contains(&f) || ids.iter().any(|i| i == f));
+            if !known {
+                return Err("projects: a repo must name an existing flow".into());
+            }
+        }
+    }
+    if normalize(file).to_string().len() > MAX_FILE {
+        return Err(format!("the file would be over {} KiB", MAX_FILE / 1024));
+    }
+    Ok(())
+}
+
+/// A valid file in the full served shape: both keys, every list present, `before` null when left out.
+fn normalize(file: &Value) -> Value {
+    let list = |v: &Value, key: &str| v.get(key).cloned().unwrap_or_else(|| json!([]));
+    let flows: Vec<Value> = file["flows"]
+        .as_array()
+        .map(|flows| {
+            flows
+                .iter()
+                .map(|flow| {
+                    let steps: Vec<Value> = flow["steps"].as_array().map_or_else(Vec::new, |steps| {
+                        steps
+                            .iter()
+                            .map(|s| {
+                                let signals = &s["signals"];
+                                json!({
+                                    "id": s["id"], "name": s["name"],
+                                    "parts": list(s, "parts"), "agents": list(s, "agents"),
+                                    "signals": {
+                                        "stages": list(signals, "stages"), "skills": list(signals, "skills"),
+                                        "agents": list(signals, "agents"), "tools": list(signals, "tools"),
+                                        "commands": list(signals, "commands"),
+                                    },
+                                })
+                            })
+                            .collect()
+                    });
+                    let gates: Vec<Value> = flow["gates"].as_array().map_or_else(Vec::new, |gates| {
+                        gates
+                            .iter()
+                            .map(|g| json!({"after": g["after"], "before": g["before"], "text": g["text"]}))
+                            .collect()
+                    });
+                    json!({"id": flow["id"], "name": flow["name"], "steps": steps, "gates": gates})
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let projects = file.get("projects").cloned().unwrap_or_else(|| json!({}));
+    json!({"flows": flows, "projects": projects})
+}
+
+/// Reads and checks `flows.json` in `dir`: `Ok(None)` when there is none, else the file in the full served shape. The error
+/// is one line and never carries the file's text. A symlink, anything but a regular file, a file over [`MAX_FILE`], text that
+/// is not JSON, or a file that fails [`validate`] is an error.
+pub fn read_file(dir: &Path) -> Result<Option<Value>, String> {
+    let path = dir.join(OWN_FILE);
+    let meta = match fs::symlink_metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("flows.json cannot be read".into()),
+    };
+    if !meta.is_file() {
+        return Err("flows.json is not a regular file".into());
+    }
+    let too_big = || format!("flows.json is over {} KiB", MAX_FILE / 1024);
+    if meta.len() > MAX_FILE as u64 {
+        return Err(too_big());
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)
+        .and_then(|f| f.take(MAX_FILE as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|_| "flows.json cannot be read".to_string())?;
+    if bytes.len() > MAX_FILE {
+        return Err(too_big());
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&bytes);
+    let file: Value =
+        serde_json::from_slice(bytes).map_err(|_| "flows.json is not valid JSON".to_string())?;
+    validate(&file).map_err(|e| format!("flows.json is not valid: {e}"))?;
+    Ok(Some(normalize(&file)))
+}
+
+/// The owner's flows and repo map from `dir/flows.json`; with no file, none; with a refused file, none and the reason.
+pub fn own_flows(dir: &Path) -> Own {
+    match read_file(dir) {
+        Ok(None) => (Vec::new(), Map::new(), None),
+        Ok(Some(file)) => split(&file),
+        Err(error) => (Vec::new(), Map::new(), Some(error)),
+    }
+}
+
+/// A file in the served shape, taken apart.
+pub fn split(file: &Value) -> Own {
+    let flows = file["flows"].as_array().cloned().unwrap_or_default();
+    let projects = file["projects"].as_object().cloned().unwrap_or_default();
+    (flows, projects, None)
+}
+
+/// The file with no flow and no repo.
+pub fn empty_file() -> Value {
+    json!({"flows": [], "projects": {}})
+}
+
+/// `PUT /api/kit/flows/{id}`: `current` with `flow` created or replaced. `id` is the path's; the flow's own must equal it.
+pub fn put_flow(current: &Value, id: &str, flow: &Value) -> Result<Value, String> {
+    if flow.get("id").and_then(Value::as_str) != Some(id) {
+        return Err("the id in the body must equal the id in the path".into());
+    }
+    let mut next = current.clone();
+    let flows = next["flows"]
+        .as_array_mut()
+        .ok_or("the file has no flows")?;
+    match flows.iter_mut().find(|f| f["id"] == id) {
+        Some(slot) => *slot = flow.clone(),
+        None => flows.push(flow.clone()),
+    }
+    validate(&next)?;
+    Ok(normalize(&next))
+}
+
+/// `DELETE /api/kit/flows/{id}`: `current` without the flow and without the repos that used it; `None` when there is no
+/// such own flow.
+pub fn delete_flow(current: &Value, id: &str) -> Option<Value> {
+    let mut next = current.clone();
+    let flows = next["flows"].as_array_mut()?;
+    let at = flows.iter().position(|f| f["id"] == id)?;
+    flows.remove(at);
+    if let Some(projects) = next["projects"].as_object_mut() {
+        projects.retain(|_, flow| flow != id);
+    }
+    Some(next)
+}
+
+/// `PUT /api/kit/flow-projects`: `current` with its repo map replaced by `projects`.
+pub fn set_projects(current: &Value, projects: &Value) -> Result<Value, String> {
+    let mut next = current.clone();
+    next["projects"] = projects.clone();
+    validate(&next)?;
+    Ok(normalize(&next))
 }
 
 #[cfg(test)]
@@ -964,5 +1322,74 @@ mod tests {
                 }
             }
         }
+    }
+
+    // ---- T109 (FR-119): own flows ----
+
+    fn own(id: &str) -> Value {
+        json!({"id": id, "name": "Mine", "steps": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}],
+               "gates": [{"after": "a", "text": "go"}]})
+    }
+
+    /// T109 AC 1 and 2: lists may be left out, and the served shape has them all (a gate's `before` is null).
+    #[test]
+    fn a_flow_with_its_lists_left_out_is_served_in_the_full_shape() {
+        let file = json!({"flows": [own("mine")]});
+        validate(&file).unwrap();
+        let (flows, projects, error) = split(&normalize(&file));
+        assert!(projects.is_empty() && error.is_none());
+        let step = &flows[0]["steps"][0];
+        assert_eq!(step["parts"], json!([]));
+        assert_eq!(step["agents"], json!([]));
+        for kind in ["stages", "skills", "agents", "tools", "commands"] {
+            assert_eq!(step["signals"][kind], json!([]), "{kind}");
+        }
+        assert_eq!(
+            flows[0]["gates"][0],
+            json!({"after": "a", "before": null, "text": "go"})
+        );
+    }
+
+    /// T109 AC 2: a name takes spaces and `·`, an id and a signal do not; no error echoes what it was given.
+    #[test]
+    fn names_take_spaces_and_a_dot_but_ids_and_signals_do_not_and_errors_name_no_input() {
+        let mut flow = own("mine");
+        flow["name"] = json!("Stage 1 · Set up");
+        validate(&json!({"flows": [flow]})).unwrap();
+        for (path, value) in [("/id", "my flow"), ("/steps/0/id", "a b"), ("/name", "·x")] {
+            let mut flow = own("mine");
+            *flow.pointer_mut(path).unwrap() = json!(value);
+            let error = validate(&json!({"flows": [flow]})).unwrap_err();
+            assert!(!error.contains(value) && !error.contains('\n'), "{error}");
+        }
+        let mut flow = own("mine");
+        flow["SECRET"] = json!(1);
+        assert!(
+            !validate(&json!({"flows": [flow]}))
+                .unwrap_err()
+                .contains("SECRET")
+        );
+    }
+
+    /// T109 AC 3: put creates then replaces in place; delete drops the flow and the repos using it.
+    #[test]
+    fn put_replaces_in_place_and_delete_takes_the_repos_with_it() {
+        let file = put_flow(&empty_file(), "one", &own("one")).unwrap();
+        let file = put_flow(&file, "two", &own("two")).unwrap();
+        let mut renamed = own("one");
+        renamed["name"] = json!("Renamed");
+        let file = put_flow(&file, "one", &renamed).unwrap();
+        assert_eq!(file["flows"][0]["name"], "Renamed");
+        assert_eq!(file["flows"][1]["id"], "two");
+        assert!(
+            put_flow(&file, "other", &own("one")).is_err(),
+            "id must equal the path's"
+        );
+        let file = set_projects(&file, &json!({"r1": "one", "r2": "two", "r3": "plain"})).unwrap();
+        let file = delete_flow(&file, "one").unwrap();
+        assert_eq!(file["projects"], json!({"r2": "two", "r3": "plain"}));
+        assert!(delete_flow(&file, "one").is_none());
+        assert!(delete_flow(&file, "plain").is_none());
+        assert!(set_projects(&file, &json!({"r": "one"})).is_err());
     }
 }
