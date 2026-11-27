@@ -55,7 +55,8 @@ Mode: auto
 3. AC 8 "the token never goes in a URL" is met by this task's calls (header only); `/api/live?token=` is the live route's older, recorded design and is left as it is — FACT: memory/decisions.md:234 "token in the query for that route"
 Checks: tests (2026-11-27) step A: `cargo test --workspace --no-fail-fast` — 1478 passed, 0 failed, 30 ignored; clippy (both feature sets), `cargo fmt --check` clean; leak gate 0 hits over 1491 surfaces. Step B: `npm test` — 1706 passed (51 files); `npm run build`, `check_static` ok; cargo suite again 1478 passed; real `serve` on temp folders with invented data; ux-evaluate by the implementer: pass at 375 and 1280. Reviews: independent reviewer on `27798df` FAIL (2 P1, 2 P2, 3 P3; security no finding), auto verify on `27798df` fail (the first P1); after the fix: `npm test` 1708 passed, build and `check_static` ok (Rust unchanged since the 1478/0 run); real run left to the auto verify.
 Memory: memory/decisions.md — 2026-11-27 T109: editor now, agent placement on own flows later (T139)
-Not done: merge (admin: after the auto verify pass); auto verify: ☑ fail (session cd1198ea-baf2-4df2-b20c-4ef3dc8096a1, commit 27798df56a14145d23478aa96d5ddb40433a06d6, log .claude/verify-runs/T109-27798df56a14.log); agent placement on own flows (T139); `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+Not done: merge (admin: after the auto verify pass); auto verify: ☑ pass (session 9780cd9a-7bb7-43ab-a94a-fd59e680de66, commit 2cbff8ec4e4e5ebc574389132d09481852b79085, log .claude/verify-runs/T109-2cbff8ec4e4e.log); agent placement on own flows (T139); `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+Closed: row moved to Done 2026-11-27 — auto verify pass (session 9780cd9a-7bb7-43ab-a94a-fd59e680de66, commit 2cbff8ec4e4e5ebc574389132d09481852b79085); Gates 5 and 6 checked
 
 ## Evidence
 
@@ -64,7 +65,7 @@ Not done: merge (admin: after the auto verify pass); auto verify: ☑ fail (sess
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | Step A only (replayed on `ad52771`, commits `9c8359b` + `1707c04`). `rust/crates/app/src/api_tests.rs` (`flows_*`: AC 1, 2, 3, 4), `rust/crates/core/src/workflow.rs` (`mod tests`, own flows), `rust/parity/leak_rust.py` (AC 8). AC 5, 6, 7, 9 are step B Step B: `web/src/FlowEditor.test.jsx` (17 tests: AC 5, 6, 9 labels; token in the header, never the URL, for the editor's calls) and `web/src/WorkflowView.test.jsx` (4 new: AC 7 session of `repo-a` on its own flow, `constructor` / `toString` flow ids, a step id with a colon). |
 | Verification command run | ☑ pass / ☐ fail | 2026-11-27, Rust parts: `cargo test -p easy-personal-rs --bin easy-personal-rs flows` → `12 passed; 0 failed`; `cargo test -p easy-personal-core workflow` → `15 passed; 0 failed`. `cargo clippy --workspace --all-targets -- -D warnings` exit 0, again with `--features easy-personal-rs/window` exit 0, `cargo fmt --check` exit 0, `cargo build` exit 0; `env -u CLAUDE_CONFIG_DIR <main>/rust/parity/.venv/bin/python parity/leak_rust.py` → `leak check: 0 hits over 42 canaries, 1491 surfaces, 3296307 bytes`, `check api own flow put works ok (status 200)`. Not run for step A: `npx vitest run`, `npm run build` (`web/` unchanged; step B). `python3 scripts/check_static.py` → `FAIL: static build missing` in this worktree (no web build yet; step B) Step B, 2026-11-27: `cd web && npm ci && npm test` → `Test Files  51 passed (51)`, `Tests  1706 passed (1706)`; `npm run build` → `check_static: ok`; `python3 scripts/check_static.py` → `check_static: ok`. Clippy, fmt and the leak gate were not rerun in step B (no file under `rust/crates` or `rust/parity` changed). |
 | Negative cases hold | ☑ pass / ☐ fail | Red before implementation: the BEFORE capture below (10 failed). Replay fix, red against the replayed `flows.rs` (fixed temp name, removed first): `test api::tests::flows_put_leaves_another_writers_temp_file_alone ... FAILED` / `left: None  right: Some("half")`; green after `1707c04`. 400, 403, 404 and 409 also seen on a real `serve` (AFTER) Step B red before implementation (2026-11-27, `npx vitest run src/FlowEditor.test.jsx src/WorkflowView.test.jsx`): `Tests  21 failed | 51 passed (72)`; after: `72 passed (72)`. Covered: a 400 keeps the form, a refused repo map after a saved flow, a refused delete (409), `own_error` disables the editor, an unreadable repo list leaves the map alone. |
-| verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
+| verify | ☑ pass | auto-run by hook, session 9780cd9a-7bb7-43ab-a94a-fd59e680de66, commit 2cbff8ec4e4e5ebc574389132d09481852b79085, log .claude/verify-runs/T109-2cbff8ec4e4e.log — pass |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☐ pass / ☐ fail | [what was reviewed vs. skipped, and why] |
 | Full smoke suite still green (no regression) | ☑ pass / ☐ fail | `cargo test --workspace --no-fail-fast` (with `1707c04`'s changes) exit 0: 101 result lines, 1478 passed, 0 failed, 30 ignored (not run) Step B, `cargo test --workspace --no-fail-fast` once in this worktree: exit 0, 101 result lines, 1478 passed, 0 failed, 30 ignored (not run). |
 | **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☐ N/A | [`overall` and `change_risk` as the tool returned them, the scope, the ref, and the absolute path of the verifier report after a literal `report:` label — e.g. "overall 86 (>= 80), change_risk pass, scope changes, ref `main...HEAD`, report: `/home/me/.easy-verifier-reports/kit/score_changes_20261028T0530Z.html`". The gate reads the path that follows `report:` and nothing else, so with no label, or a path that is absent, the row is unscored — write ☑ N/A instead. ☑ N/A with a reason when neither companion tool was run: the merge gate blocks on ☑ fail only, never on an absent or N/A row] |
@@ -224,3 +225,64 @@ Images opened. From my own headless Chrome run, in `/tmp/claude-1000/-home-hungn
 Keyboard (at 375): Tab reached 48 of 48 enabled editor controls; the one flag, no focus ring on the first field, came from my scripted `focus()`. No page errors.
 
 ux-evaluate: 6 pass, 2 fail, 1 not checked, 0 not checkable. Overall: fail
+
+---
+
+## Second review (independent reviewer, 2026-11-27)
+
+Narrow pass on `git diff 27798df..2cbff8e -- web PRD.md` (the fix of P1-1 and P1-2) at `2cbff8ec4e4e5ebc574389132d09481852b79085`.
+
+**Verdict: PASS** (new in this diff: P0 0, P1 0, P2 0, P3 0). Both P1s are fixed. No fix was applied (review only). Decision 4's accepted costs and decision 6's open P2/P3 are not repeated.
+
+### Real `serve --no-ingest`
+Temp `HOME`, `EASY_PERSONAL_HOME`, `XDG_RUNTIME_DIR` and agent root, invented repos and one invented transcript, `PATH=/usr/bin:/bin` (no `claude`), headless Chrome with real mouse and key events at 1280 and 375, account dialog answered "Not now". The previous build (`web/` of `27798df`) ran beside it for comparison.
+
+| Check | Result |
+|---|---|
+| P1-1: New flow, `Collect`, `Draft`, `Publish`, **Move left: step 3**, save | drawn `1 Collect, 2 Publish, 3 Draft`; stored ids `1, 3, 2` |
+| P1-1: **Remove step 1**, add `Announce`, **Move left: step 3**, save | drawn `1 Publish, 2 Announce, 3 Draft` (ids `3, 1, 2`), the same order and numbers in the reopened editor |
+| P1-1: **Move right: step 1**, **Move right: step 2**, save | drawn `1 Announce, 2 Draft, 3 Publish` |
+| P1-2: three default gates on `Draft`/`Announce`/`Publish`, and on `First`/`Second` | one pill `3 gates` per flow; at both widths it covers no title, subtitle or tile; at 375 it overlaps each card edge by 4px (the same pill size and place formula as a single gate); at 1280 it sits on the edge after step 1, between the two rows |
+| Gates on several edges at once (2 + 1 + 2 on the end edge, mixed `before` ends) | pills `2 gates`, `B only`, `2 gates`; no pill over a pill or a text; each panel lists its own texts |
+| 12 gates of 120 characters on one edge | pill `12 gates`; panel holds 12 items, inside the page width at both widths (375: x 16 to 359; `scrollWidth` 375); 1030px tall, the last item is reached by page scroll after a click |
+| Panel of each pill in the four gate flows | opens on hover, closes when the pointer leaves, stays after a click, closes on Escape; a pinned panel closes on a change of flow |
+| Keyboard | Tab goes card, its pill, next card. The one "no ring" flag is the first card, focused by my script |
+| Remove gates 5 and 2 in the editor, save | pills `A to B`, `B only`, `End one` (back to single-gate text) |
+| Built-in flows, previous build against this one, 1280 and 375 | Easy kit and Plain prompts: graph DOM the same, gate panel DOM and position the same, full-page PNGs byte-identical |
+| Copy of Easy kit | tiles `1`-`6`, four single-gate pills (accepted cost) |
+| Page errors; requests off `127.0.0.1`; token in an `/api/kit/` URL | none; 0; 0 |
+
+### Checks run
+| Check | Result |
+|---|---|
+| `cargo test -p easy-personal-rs workflow` / `-p easy-personal-rs flows` / `-p easy-personal-core workflow` (offline) | 1 / 12 / 15 passed, 0 failed |
+| `npx vitest run` | `Tests 1708 passed (1708)` |
+| `npm run build`, `python3 scripts/check_static.py` | built; `check_static: ok` |
+| The new `WorkflowView.test.jsx` against the code of `27798df` | the two new tests fail, `2 failed`, `55 passed (57)`, so they hold the fix |
+| Not rerun | full cargo suite, clippy, fmt, leak gate: the diff changes no file under `rust/`. The leak gate rerun with the default `TMPDIR` asked for by the first review is still not done by me |
+
+### Security (the new diff only)
+No `confirmed` and no `needs_validation` lead. Rejected: script or markup injection through grouped gate texts (four valid texts holding `<img onerror>`, `<script>` and selector characters were shown as typed in the panel; 0 elements created, nothing ran); selector injection through `data-key` (the grouped key is built from gate indices only). The diff adds no request, route or write.
+
+### Screenshots in `tasks/evidence-T109/`
+None replaced: none that I checked shows anything this fix changes. With the same `flows.json`, the graph DOM of `Release notes` (screenshots 6 and 7) is the same before and after. The long-name copy of Plain changes its tiles from `U,P,C,C,S` to `1`-`5`, but `10-picker-long-name-375.png` ends above the first tile. Opened this pass: `6-own-flow-saved-375.png`, `6-own-flow-saved-1280.png`, `7-delete-confirm-375.png`, `7-delete-confirm-1280.png`, `9-copy-long-names-375.png`, `10-picker-long-name-375.png`, `11-own-error-1280.png`. Not opened: 1, 2, 3, 5, 8 and `11-own-error-375.png` (editor or built-in views; `FlowEditor.jsx` is not in the diff and the built-in drawing is identical).
+
+### Note, older than this fix (P3, read from the code, not run)
+A gate is drawn after its `after` step and `before` is not used for the place (`web/src/WorkflowView.jsx`, `after(step, i)`; the same at `27798df`). After a reorder that puts the `before` step ahead of the `after` step, the pill stays after the `after` step and neither pill nor panel names the ends.
+
+### UX (`ux-evaluate`, `no UX criteria — baseline checks only`)
+Images opened, from my run, in `/tmp/claude-1000/-home-hungnguyenhuu-workspace-pets-hungnguyen111-easy-personal-mcp/c633890d-7131-4495-828f-d95ba8375965/scratchpad/r2/shots/`: `own-reordered-1280.png`, `gates3-375.png`, `gates3-panel-375.png`, `gates-two-steps-1280.png`, `gates-mixed-375.png`, `gates12-view-375.png`, `builtin-kit-1280-new.png`.
+
+| Check | Verdict | Reason |
+|---|---|---|
+| B-a primary action | pass | **New flow** is solid and in view at both widths |
+| B-b hierarchy | pass | title, picker, actions, flow name, graph |
+| B-c spacing | pass | one pill per edge; no pill covers a text or another pill; the 4px card overlap at 375 hides nothing |
+| B-d touch targets | pass | pill 124x52, measured; the editor is not changed by this diff |
+| B-e readable text | pass | tiles, `N gates` and the panel texts read clearly |
+| B-f states | not checked | the diff changes no state; the 400 line and "no repository stored" were not run again |
+| B-g feedback | pass | `Flow saved.`; the panel opens and closes as above |
+| B-h 375 layout | pass | no step name hidden, no sideways scroll, a 12-gate panel stays inside the width |
+| B-i one visual language | pass | the grouped pill and panel use the existing gate styles |
+
+ux-evaluate: 8 pass, 0 fail, 1 not checked, 0 not checkable. Overall: pass
