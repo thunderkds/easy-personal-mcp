@@ -13,6 +13,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::api::{Api, INTERNAL, respond};
+use crate::session_names::dir_of;
 use crate::writes::{fail, parse, raw_body};
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
@@ -22,8 +23,9 @@ use serde_json::Value;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::path::{Path as FsPath, PathBuf};
+use std::path::Path as FsPath;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Read-modify-write of `flows.json`, one at a time in this process.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -37,12 +39,6 @@ enum Refusal {
     Absent,
 }
 
-/// The data folder: where the store path the server was given lives; absolute.
-fn data_dir(api: &Api) -> Option<PathBuf> {
-    let store = (api.store_path)().ok()?;
-    std::path::absolute(store.parent()?).ok()
-}
-
 /// Runs the blocking part off the async workers; a panic says nothing about why.
 async fn blocking(work: impl FnOnce() -> Response + Send + 'static) -> Response {
     tokio::task::spawn_blocking(work)
@@ -53,7 +49,7 @@ async fn blocking(work: impl FnOnce() -> Response + Send + 'static) -> Response 
 /// `GET /api/kit/workflow`: the built-ins, then the own flows; a missing folder or file is none, a refused file is
 /// `own_error` and still 200.
 pub(crate) async fn get(State(api): State<Api>) -> Response {
-    let dir = data_dir(&api);
+    let dir = dir_of(&api);
     blocking(move || {
         let own = dir.map_or_else(
             || (Vec::new(), serde_json::Map::new(), None),
@@ -115,7 +111,7 @@ async fn edit(
     api: Api,
     change: impl FnOnce(&Value) -> Result<Value, Refusal> + Send + 'static,
 ) -> Response {
-    let Some(dir) = data_dir(&api) else {
+    let Some(dir) = dir_of(&api) else {
         return fail(StatusCode::SERVICE_UNAVAILABLE, NO_FOLDER);
     };
     blocking(move || {
@@ -146,8 +142,13 @@ fn store(dir: &FsPath, file: &Value) -> io::Result<()> {
         Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
         _ => {}
     }
-    let new = dir.join(format!("{OWN_FILE}.new"));
-    let _ = fs::remove_file(&new);
+    // a name of this write's own: another process (the window beside `serve`) may be writing too
+    static N: AtomicU64 = AtomicU64::new(0);
+    let new = dir.join(format!(
+        "{OWN_FILE}.new.{}.{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut out = OpenOptions::new()
         .write(true)
         .create_new(true)

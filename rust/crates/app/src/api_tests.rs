@@ -2018,6 +2018,29 @@ async fn flows_writes_against_an_invalid_file_are_409_and_leave_it_untouched() {
     );
 }
 
+/// T109 AC 4: the temp file is this write's own; another process's half-written one is neither removed nor renamed.
+#[tokio::test]
+async fn flows_put_leaves_another_writers_temp_file_alone() {
+    let home = Home::new();
+    std::fs::create_dir_all(&home.dir).unwrap();
+    let theirs = home.dir.join("flows.json.new");
+    std::fs::write(&theirs, "half").unwrap();
+    let (status, body) = send(
+        &home.app(),
+        "PUT",
+        "/api/kit/flows/mine",
+        Some(&own_flow("mine").to_string()),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(&theirs).ok().as_deref(),
+        Some("half")
+    );
+    assert_eq!(home.names(), ["flows.json", "flows.json.new"]);
+}
+
 /// T109 AC 4: two writes in a row both land; so do twelve at once (the lock around read-modify-write).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn flows_two_writes_in_a_row_and_at_once_both_land() {
