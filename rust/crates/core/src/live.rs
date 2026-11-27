@@ -15,6 +15,9 @@
 //! Rust only (T094): of an `AskUserQuestion` input the `questions[].question` strings ([`call_questions`], FR-106,
 //! DDR-0005), held on the open call and given out only by [`LiveTail::waiting_questions`], never by the snapshot; of
 //! an `assistant` record whether `message.stop_reason` is `end_turn`, for the *your turn* state (FR-105).
+//! Rust only (T113, FR-118): each snapshot session carries `agents`, the step of every agent of the session on every
+//! built-in flow, decided by [`crate::workflow::place`] from per-stream state (own stage, newest matching call); the
+//! page only draws it. A change of any step, of the first time at a step or a new agent moves `state_version` once.
 //!
 //! Hostile files (wave-3 rules): every transcript and meta file is opened `O_NOFOLLOW | O_NONBLOCK`, judged on the open
 //! handle (a regular file with the scanned inode), and read through a bound. ⚠ decided for you, where Python differs:
@@ -63,6 +66,8 @@ pub const COMMAND_READ_CHARS: usize = 4096;
 pub const META_MAX_BYTES: u64 = 4096;
 pub const META_WAIT_S: i64 = 30;
 pub const SUB_AGENT: &str = "sub-agent";
+/// T113: the agent name of a session's main thread (the Workflow page's `agentName`).
+pub(crate) const MAIN_SESSION: &str = "main session";
 pub const DEFAULT_LABEL: &str = "Claude default";
 /// ⚠ decided for you: the bound on one transcript line held in memory (Python has none).
 pub const MAX_LINE_BYTES: usize = 32 * 1024 * 1024;
@@ -861,6 +866,47 @@ struct Stream {
     streak_since: String,
     /// FR-105: the time of the main thread's newest `assistant`/`user` record when that record ended the turn.
     turn_ended: Option<String>,
+    /// T113: the stage of this stream's own newest mapped Skill call, and the time of that call (FR-083 per stream).
+    stage: Option<&'static str>,
+    stage_ts: String,
+    /// T113: the oldest and the newest record time of this stream.
+    first_ts: String,
+    last_ts: String,
+    /// T113: the time of the newest tool call of this stream (it decides which stream of one agent name leads its row).
+    tool_ts: String,
+    /// T113: the newest call of this stream that matches a step of a non-kit flow (no history).
+    call: Option<Newest>,
+}
+
+#[derive(Debug, Clone)]
+struct Newest {
+    tool: String,
+    label: Option<String>,
+    ts: String,
+    /// The time of the first call of the run of calls at the same node that this one belongs to.
+    since: String,
+}
+
+/// T113: one `agents` row of a snapshot session: all streams of one agent name, placed on every built-in flow.
+#[derive(Debug, Clone)]
+struct AgentRow {
+    agent: String,
+    first_ts: String,
+    last_ts: String,
+    steps: Vec<(&'static str, Option<&'static str>)>,
+    /// `first_ts` was cut down to `last_ts`: it moves when `last_ts` does.
+    clamped: bool,
+}
+
+impl Stream {
+    /// The page's agent name: the sub-agent type, `sub-agent` while the type is unknown, or `main session`.
+    fn name(&self) -> &str {
+        match (self.sub_agent, &self.agent) {
+            (false, _) => MAIN_SESSION,
+            (true, Some(agent)) => agent,
+            (true, None) => SUB_AGENT,
+        }
+    }
 }
 
 type Figures = ([i64; 4], Option<f64>);
@@ -896,6 +942,8 @@ struct Session {
     stage: Option<&'static str>,
     stage_skill: Option<String>,
     stage_ts: String,
+    /// T113: the `agents` rows as last counted into `state_version` (their `last_ts` blank: time passing moves nothing).
+    placed: Vec<AgentRow>,
 }
 
 impl Session {
@@ -963,6 +1011,9 @@ pub struct LiveTail {
     replaying: bool,
     /// T112: the account id of the root being scanned (set by `scan`, read when a session is first seen).
     scan_account: Option<i64>,
+    /// T113: how many of `state_version`'s moves were an agent placement alone (a test reads it to tell them from the
+    /// moves Python also makes).
+    placement_moves: i64,
 }
 
 /// Counts only: no path, session id or label reaches a `Debug` line.
@@ -991,6 +1042,7 @@ impl LiveTail {
             primed: false,
             replaying: false,
             scan_account: None,
+            placement_moves: 0,
         }
     }
 
@@ -999,6 +1051,12 @@ impl LiveTail {
     /// Id of the newest event so far (0: none yet).
     pub fn last_id(&self) -> i64 {
         self.last_id
+    }
+
+    /// T113: the moves of [`LiveTail::state_version`] that only an agent's placement made (Rust only).
+    #[doc(hidden)]
+    pub fn placement_moves(&self) -> i64 {
+        self.placement_moves
     }
 
     /// Counts changes of any session's attention states or kit stage (and each warm replay).
@@ -1098,6 +1156,7 @@ impl LiveTail {
                     "tool_calls": s.tool_calls, "tokens_in": sum(0), "tokens_out": sum(1),
                     "cache_creation": sum(2), "cache_read": sum(3), "cost_usd": cost,
                     "attention": attention, "stage": s.stage, "stage_skill": s.stage_skill,
+                    "agents": agent_rows(s).iter().map(AgentRow::to_json).collect::<Vec<_>>(),
                 }),
             ));
         }
@@ -1369,6 +1428,7 @@ impl LiveTail {
                 stage: None,
                 stage_skill: None,
                 stage_ts: String::new(),
+                placed: Vec::new(),
             });
             if item.ts > session.last_ts {
                 session.last_ts = item.ts.clone();
@@ -1380,7 +1440,15 @@ impl LiveTail {
             if item.entrypoint.is_some() {
                 session.entrypoint = item.entrypoint.clone();
             }
+            let version_before = self.state_version;
             let stream = session.streams.entry(path, Stream::default);
+            let (new_stream, typed_before) = (stream.first_ts.is_empty(), stream.agent.is_some());
+            if new_stream || item.ts < stream.first_ts {
+                stream.first_ts = item.ts.clone();
+            }
+            if item.ts > stream.last_ts {
+                stream.last_ts = item.ts.clone();
+            }
             stream.sub_agent = sub_agent;
             stream.is_sidechain = item.is_sidechain || sub_agent;
             if let Some(ended) = item.turn
@@ -1390,6 +1458,7 @@ impl LiveTail {
                 stream.turn_ended = ended.then(|| item.ts.clone()); // FR-105: the main thread's newest record decides
             }
             let agent = agent_of(stream, path, &mut tried, now);
+            let retyped = stream.agent.is_some() != typed_before;
             if let Some(mid) = &item.message_id {
                 // A later assistant message: the results of earlier ones were read (or skipped by the ingest).
                 stream
@@ -1400,6 +1469,9 @@ impl LiveTail {
                 if event.kind == Kind::ToolUse {
                     session.tool_calls += 1;
                     if event.tool.as_deref() == Some("Skill") {
+                        if let Some(stream) = session.streams.get_mut(path) {
+                            set_stream_stage(stream, event.label.as_ref(), &item.ts);
+                        }
                         set_stage(
                             session,
                             event.label.as_ref(),
@@ -1409,6 +1481,12 @@ impl LiveTail {
                     }
                 }
                 let stream = session.streams.get_mut(path).expect("set above");
+                if event.kind == Kind::ToolUse {
+                    if item.ts > stream.tool_ts {
+                        stream.tool_ts = item.ts.clone();
+                    }
+                    keep_call(stream, event, &item.ts);
+                }
                 let tool = pair(stream, &item, event);
                 appended.push((
                     event.kind,
@@ -1417,6 +1495,25 @@ impl LiveTail {
                     event.label.clone().filter(|_| event.kind == Kind::ToolUse),
                     None,
                 ));
+            }
+            // The rows are a function of the streams' state; that state changes only with a new stream, a new type, a tool
+            // call, or (a `first_ts` cut down to a `last_ts`) the time of a record.
+            if new_stream
+                || retyped
+                || item.events.iter().any(|e| e.kind == Kind::ToolUse)
+                || session.placed.iter().any(|r| r.clamped)
+            {
+                let mut rows = agent_rows(session);
+                rows.iter_mut().for_each(|r| r.last_ts.clear());
+                // one move per record, whether or not its Skill call moved the stage too; a replay is counted once, by `warm`
+                if !same_rows(&rows, &session.placed)
+                    && self.state_version == version_before
+                    && !self.replaying
+                {
+                    self.state_version += 1;
+                    self.placement_moves += 1;
+                }
+                session.placed = rows;
             }
             if let Some(u) = &item.usage
                 && let Some(figs) = count_usage(&self.prices, session, u)
@@ -1499,20 +1596,173 @@ fn agent_of(stream: &mut Stream, path: &str, tried: &mut bool, now: i64) -> Opti
     Some(stream.agent.clone().unwrap_or_else(|| SUB_AGENT.to_owned()))
 }
 
-/// FR-083: a mapped Skill call not older than the current one sets the stage; a change moves `state_version`.
-fn set_stage(session: &mut Session, skill: Option<&Label>, ts: &str, version: &mut i64) {
+/// The stage of a Skill call's label and the bare skill name (a plugin prefix cut), when the skill is in the FR-083 map.
+fn skill_stage(skill: Option<&Label>) -> Option<(&'static str, &str)> {
     let Some(Label::Name(skill)) = skill else {
-        return;
+        return None;
     };
     let bare = skill.rsplit(':').next().unwrap_or(skill);
-    if let Some(stage) = stage_of(bare)
-        && ts >= session.stage_ts.as_str()
+    stage_of(bare).map(|stage| (stage, bare))
+}
+
+/// FR-083: a mapped Skill call not older than the current one sets the stage; a change moves `state_version`.
+fn set_stage(session: &mut Session, skill: Option<&Label>, ts: &str, version: &mut i64) {
+    let Some((stage, bare)) = skill_stage(skill) else {
+        return;
+    };
+    if ts >= session.stage_ts.as_str()
         && (Some(stage), Some(bare)) != (session.stage, session.stage_skill.as_deref())
     {
         session.stage = Some(stage);
         session.stage_skill = Some(bare.to_owned());
         session.stage_ts = ts.to_owned();
         *version += 1;
+    }
+}
+
+/// T113: the same rule, for the stream the Skill call came from (no `state_version`: [`place_agents`] decides that).
+fn set_stream_stage(stream: &mut Stream, skill: Option<&Label>, ts: &str) {
+    if let Some((stage, _)) = skill_stage(skill)
+        && ts >= stream.stage_ts.as_str()
+    {
+        stream.stage = Some(stage);
+        stream.stage_ts = ts.to_owned();
+    }
+}
+
+/// T113: keep a call as its stream's newest when it matches a step of a non-kit flow (and is not older than the kept one).
+/// A call at the same node as the kept one keeps its `since`; one at another node starts a new run.
+fn keep_call(stream: &mut Stream, event: &ItemEvent, ts: &str) {
+    let Some(tool) = event.tool.as_deref() else {
+        return;
+    };
+    let label = match &event.label {
+        Some(Label::Name(name)) => Some(name.as_str()),
+        _ => None,
+    };
+    let agent = stream.name();
+    if !crate::workflow::call_matters(agent, tool, label) {
+        return;
+    }
+    let since = match &stream.call {
+        Some(c) if ts < c.ts.as_str() => return,
+        Some(c)
+            if crate::workflow::call_steps(agent, &c.tool, c.label.as_deref())
+                == crate::workflow::call_steps(agent, tool, label) =>
+        {
+            c.since.clone()
+        }
+        _ => ts.to_owned(),
+    };
+    stream.call = Some(Newest {
+        tool: tool.to_owned(),
+        label: label.map(str::to_owned),
+        ts: ts.to_owned(),
+        since,
+    });
+}
+
+/// T113: one row for each agent name of the session, a function of the streams' state alone (so a warm replay and the
+/// live tail agree, whatever the order the records came in). Streams of one name (two parallel `backend-developer`s) are one
+/// row, placed by the one with the newest tool call; `last_ts` is the newest record of any of them.
+/// `first_ts` is the time the agent can first be said to be at its step of the flow the page draws the session on
+/// ([`crate::workflow::home_flow`]): its first record, or when what put it there happened, whichever is later, and never
+/// above `last_ts`. Rows are ordered by their first record, then name.
+fn agent_rows(session: &Session) -> Vec<AgentRow> {
+    use crate::workflow::{Seen, Why, flow_ids, home_flow, place_why};
+    let streams: Vec<(&str, &Stream)> = session
+        .streams
+        .iter()
+        .map(|(k, s)| (k.as_str(), s))
+        .collect();
+    let seen: Vec<Seen> = streams
+        .iter()
+        .map(|(_, s)| Seen {
+            agent: s.name(),
+            stage: s.stage,
+            call: s
+                .call
+                .as_ref()
+                .map(|c| (c.tool.as_str(), c.label.as_deref())),
+        })
+        .collect();
+    // the stream whose matching call is the session's newest (the path breaks a tie, not the order of arrival)
+    let newest = (0..streams.len())
+        .filter(|&i| streams[i].1.call.is_some())
+        .max_by_key(|&i| {
+            (
+                streams[i].1.call.as_ref().map(|c| c.ts.as_str()),
+                streams[i].0,
+            )
+        });
+    // one group for each name: the leading stream (newest tool call, the path breaks a tie), the oldest first record,
+    // the newest last record
+    let mut groups: Vec<(&str, usize, &str, &str)> = Vec::new();
+    for (i, (key, s)) in streams.iter().enumerate() {
+        let name = s.name();
+        match groups.iter_mut().find(|g| g.0 == name) {
+            None => groups.push((name, i, &s.first_ts, &s.last_ts)),
+            Some(g) => {
+                let lead = streams[g.1];
+                if (s.tool_ts.as_str(), *key) > (lead.1.tool_ts.as_str(), lead.0) {
+                    g.1 = i;
+                }
+                g.2 = g.2.min(&s.first_ts);
+                g.3 = g.3.max(&s.last_ts);
+            }
+        }
+    }
+    groups.sort_by(|a, b| (a.2, a.0).cmp(&(b.2, b.0)));
+    let home = home_flow(session.stage);
+    groups
+        .into_iter()
+        .map(|(name, lead, _, last)| {
+            let stream = streams[lead].1;
+            let mut steps = Vec::new();
+            let mut raw = stream.first_ts.as_str();
+            for flow in flow_ids() {
+                let placed = place_why(flow, &seen[lead], session.stage, newest.map(|i| &seen[i]));
+                steps.push((flow, placed.map(|p| p.0)));
+                if flow == home {
+                    let cause = placed.map(|(_, why)| match why {
+                        Why::OwnStage => stream.stage_ts.as_str(),
+                        Why::Type => "",
+                        Why::SessionStage => session.stage_ts.as_str(),
+                        Why::OwnCall => stream.call.as_ref().map_or("", |c| c.since.as_str()),
+                        Why::SessionCall => newest
+                            .and_then(|i| streams[i].1.call.as_ref())
+                            .map_or("", |c| c.since.as_str()),
+                    });
+                    raw = raw.max(cause.unwrap_or(""));
+                }
+            }
+            AgentRow {
+                agent: name.to_owned(),
+                first_ts: raw.min(last).to_owned(),
+                last_ts: last.to_owned(),
+                steps,
+                clamped: raw > last,
+            }
+        })
+        .collect()
+}
+
+/// What the page can see of two sets of rows, apart from `last_ts` (time passing moves nothing).
+fn same_rows(a: &[AgentRow], b: &[AgentRow]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(x, y)| (&x.agent, &x.first_ts, &x.steps) == (&y.agent, &y.first_ts, &y.steps))
+}
+
+impl AgentRow {
+    fn to_json(&self) -> Json {
+        let steps: serde_json::Map<String, Json> = self
+            .steps
+            .iter()
+            .map(|(flow, step)| ((*flow).to_owned(), json!(step)))
+            .collect();
+        json!({"agent": self.agent, "first_ts": self.first_ts, "last_ts": self.last_ts, "steps": steps})
     }
 }
 

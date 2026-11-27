@@ -7,112 +7,59 @@ import { useLoad } from './useLoad.js'
 
 const WORKING_MS = 5 * 60_000 // an agent whose newest call is this recent is working (FR-118)
 const TICK_MS = 15_000
-const NOT_A_TYPE = new Set(['main', 'sub-agent']) // what the Live feed says when a call has no sub-agent type
-const NOISE = new Set(['agent', 'developer', 'implementer', 'expert', 'automation'])
 const KIT = 'easy-kit' // the built-in flow a session with a known stage is put on (FR-118)
 const PLAIN = 'plain' // the built-in flow of a session with no kit
 
 // The flows are the route's (FR-117); the page holds no copy of them.
 const loadMap = () => getJson('/api/kit/workflow')
 
-/** A role without its suffix and case: `Backend-Implementer`, `backend-developer` and `backend` are one role. */
-function role(name) {
-  const words = String(name).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
-  const kept = words.filter((w) => !NOISE.has(w))
-  return (kept.length > 0 ? kept : words).join('-')
-}
-const isRole = (list, name) => typeof name === 'string' && list.some((a) => role(a) === role(name))
-
 const list = (v) => (Array.isArray(v) ? v : [])
 const stepsOf = (flow) => list(flow?.steps)
-const signalsOf = (step) => step?.signals ?? {}
 
-/** Does one feed event put its session on this step? A tool name, a Bash first word, a sub-agent type or a Skill label (FR-117). */
-function matches(step, e) {
-  const sig = signalsOf(step)
-  return (
-    list(sig.tools).includes(e.tool) ||
-    (e.tool === 'Bash' && list(sig.commands).includes(e.label)) ||
-    isRole(list(sig.agents), e.agent) ||
-    (e.tool === 'Skill' && list(sig.skills).includes(e.label))
-  )
+/** The step a flow holds under this id; an id no step holds (a stage the flow lacks) gets a step of its own. `null` while the step is not known yet. */
+const stepIn = (flow, id) =>
+  id === null || id === undefined ? null : (stepsOf(flow).find((s) => s.id === String(id)) ?? { id: String(id), name: `Stage ${id}`, parts: [], agents: [], signals: {} })
+
+/** The agent a feed row belongs to, as the live service names it: the sub-agent type, "sub-agent" or "main session". A row's `who` is the type, "sub-agent" or "main" (LiveView). */
+const agentName = (who) => (who === 'main' ? 'main session' : who)
+const seenKey = (sessionId, agent) => `${sessionId}\n${agent}`
+const later = (a, b) => (Date.parse(b) > Date.parse(a) || !(Date.parse(a) > 0) ? b : a)
+
+/** The newest feed row the page holds for each (session, agent). A snapshot is sent only when placement changes, so this keeps an agent's `last_ts` fresh (the working filter and the panel time, never the step). */
+function newestSeen(sessions) {
+  const seen = new Map()
+  for (const s of sessions) {
+    for (const item of s.feed) {
+      const key = seenKey(s.session_id, agentName(item.who))
+      seen.set(key, seen.has(key) ? later(seen.get(key), item.ts) : item.ts)
+    }
+  }
+  return seen
 }
 
-const newestFirst = (a, b) => (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0) || (b.id ?? 0) - (a.id ?? 0)
-
 /**
- * The flow and the step of one live session (FR-118). Flow: the one its project is assigned to, else easy-kit when its stage is known, else plain.
- * Step: on easy-kit the one whose signals hold the stage (a stage no step holds gets a step of its own), elsewhere the one the session's newest matching
- * event points at. `step` is null while the step is not known yet. `events` carry session_id, tool, label, agent, ts (and an id to order equal times).
+ * The flow of one live session and where the live service put each of its agents on it (FR-118). Flow: the one its project is assigned to, else easy-kit when its
+ * stage is known, else plain. Each `agents` row of the snapshot carries `steps[flow.id]`, the step id or null; the page decides nothing. `rows` has one entry for each
+ * agent: `step` is null while it is not known yet, `first` and `last` its times, `last` raised to the newest feed row `seen` holds for it. A session of an older server has no `agents`: no rows.
  */
-export function placeSession(session, events, flows, projects) {
+export function placeSession(session, flows, projects, seen = new Map()) {
   const all = list(flows)
   const byId = (id) => all.find((f) => f.id === id)
   const hasStage = session.stage !== null && session.stage !== undefined
   const flow = byId(projects?.[session.project]) ?? (hasStage ? (byId(KIT) ?? all[0]) : (byId(PLAIN) ?? all[0])) ?? null
-  if (!flow) return { flow: null, step: null }
-  if (flow.id === KIT) {
-    if (!hasStage) return { flow, step: null }
-    const stage = String(session.stage)
-    const step = stepsOf(flow).find((s) => list(signalsOf(s).stages).includes(stage))
-    return { flow, step: step ?? { id: stage, name: `Stage ${stage}`, parts: [], agents: [], signals: {} } }
-  }
-  const mine = list(events).filter((e) => e.session_id === session.session_id).sort(newestFirst)
-  for (const e of mine) {
-    const step = stepsOf(flow).find((s) => matches(s, e))
-    if (step) return { flow, step }
-  }
-  return { flow, step: null }
+  if (!flow) return { session, flow: null, rows: [] }
+  const rows = list(session.agents).map((a) => {
+    const newest = seen.get(seenKey(session.session_id, a.agent))
+    return { agent: a.agent, step: stepIn(flow, a.steps?.[flow.id]), first: a.first_ts, last: newest ? later(a.last_ts, newest) : a.last_ts }
+  })
+  return { session, flow, rows }
 }
 
-/** The feed rows the page already holds, as the events `placeSession` and `workingAgents` read. A row's `who` is the sub-agent type, "sub-agent" or "main" (LiveView). */
-function eventsOf(sessions) {
-  return sessions.flatMap((s) =>
-    s.feed.map((item) => ({
-      id: item.id,
-      session_id: s.session_id,
-      tool: item.tool,
-      label: item.label,
-      agent: NOT_A_TYPE.has(item.who) ? undefined : item.who,
-      sidechain: item.who !== 'main',
-      ts: item.ts,
-    })),
+/** Who is working where (FR-118): one row for each placed (session, agent) whose newest call is at most 5 minutes old. */
+export function workingAgents(placed, now) {
+  return placed.flatMap((p) =>
+    p.rows.filter((r) => now - Date.parse(r.last) <= WORKING_MS).map((r) => ({ ...r, session_id: p.session.session_id, project: p.session.project, flow: p.flow })),
   )
-}
-
-const agentName = (e) => e.agent ?? (e.sidechain ? 'sub-agent' : 'main session')
-const asTime = (e) => Date.parse(e.ts) || 0
-
-/**
- * Who is working where (FR-118). One row for each (session, agent) whose newest call is at most 5 minutes old; the agent is the sub-agent type, "sub-agent" when a
- * sidechain call names none, or "main session". On easy-kit the agent sits on its session's step (the stage). On any other flow it sits on the step its own newest
- * matching call points at, else on its session's step; `step` is null while neither is known. `first` is the agent's first call at that step, `last` its newest call.
- */
-export function workingAgents(sessions, events, flows, projects, now) {
-  const rows = []
-  for (const session of list(sessions)) {
-    const mine = list(events).filter((e) => e.session_id === session.session_id)
-    const home = placeSession(session, mine, flows, projects)
-    if (!home.flow) continue
-    const groups = new Map()
-    for (const e of mine) groups.set(agentName(e), [...(groups.get(agentName(e)) ?? []), e])
-    for (const [agent, calls] of groups) {
-      const newest = [...calls].sort(newestFirst)[0]
-      if (!(now - Date.parse(newest.ts) <= WORKING_MS)) continue
-      let step = home.step
-      let here = calls
-      if (home.flow.id !== KIT) {
-        const own = [...calls].sort(newestFirst).find((e) => stepsOf(home.flow).some((s) => matches(s, e)))
-        if (own) {
-          step = stepsOf(home.flow).find((s) => matches(s, own))
-          here = calls.filter((e) => matches(step, e))
-        }
-      }
-      const first = here.reduce((a, b) => (asTime(b) < asTime(a) ? b : a))
-      rows.push({ session_id: session.session_id, project: session.project, agent, flow: home.flow, step, first: first.ts, last: newest.ts })
-    }
-  }
-  return rows
 }
 
 /** Time taken, as the page's other durations read: "45s" under a minute, then "12m", "1h 5m". */
@@ -133,7 +80,7 @@ const LINK = {
 function extraSteps(flow, placed) {
   const known = new Set(stepsOf(flow).map((s) => s.id))
   const extra = new Map()
-  for (const p of placed) if (p.flow.id === flow.id && p.step && !known.has(p.step.id)) extra.set(p.step.id, p.step)
+  for (const p of placed) for (const r of p.rows) if (p.flow.id === flow.id && r.step && !known.has(r.step.id)) extra.set(r.step.id, r.step)
   return [...extra.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
@@ -356,15 +303,12 @@ function Workflow({ map, live, now }) {
   const wrap = useRef(null)
   const flow = flows.find((f) => f.id === chosen) ?? flows[0]
   const sessions = useMemo(() => (live ? Object.values(live.state.sessions) : []), [live])
-  const events = useMemo(() => eventsOf(sessions), [sessions])
-  const placed = useMemo(
-    () => sessions.map((session) => ({ session, ...placeSession(session, events, flows, map.projects) })).filter((p) => p.flow),
-    [sessions, events, flows, map.projects],
-  )
-  const working = useMemo(() => workingAgents(sessions, events, flows, map.projects, now), [sessions, events, flows, map.projects, now])
+  const seen = useMemo(() => newestSeen(sessions), [sessions])
+  const placed = useMemo(() => sessions.map((session) => placeSession(session, flows, map.projects, seen)).filter((p) => p.flow), [sessions, flows, map.projects, seen])
+  const working = useMemo(() => workingAgents(placed, now), [placed, now])
   if (!flow) return <p className="muted">The route sent no flow.</p>
   const steps = [...stepsOf(flow), ...(flow.id === KIT ? extraSteps(flow, placed) : [])]
-  const lost = [...new Set(placed.filter((p) => p.flow.id === flow.id && !p.step).map((p) => p.session.project))].sort()
+  const lost = [...new Set(placed.filter((p) => p.flow.id === flow.id && !p.rows.some((r) => r.step)).map((p) => p.session.project))].sort()
   return (
     <>
       <div className="periods" role="group" aria-label="Flow">

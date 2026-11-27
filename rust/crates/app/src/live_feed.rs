@@ -56,8 +56,8 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 /// Python's `THREAD_NAME`.
 const THREAD_NAME: &str = "easy-personal-live-tail";
 
-/// Python's `_SESSION_KEYS` (no cache counts).
-const SESSION_KEYS: [&str; 11] = [
+/// Python's `_SESSION_KEYS` (no cache counts), and `agents` (Rust only, T113: the step of each agent on each flow).
+const SESSION_KEYS: [&str; 12] = [
     "session_id",
     "account",
     "project",
@@ -69,6 +69,7 @@ const SESSION_KEYS: [&str; 11] = [
     "attention",
     "stage",
     "stage_skill",
+    "agents",
 ];
 /// Python's `_EVENT_KEYS` (no cache counts).
 const EVENT_KEYS: [&str; 14] = [
@@ -1037,6 +1038,7 @@ mod tests {
                 .as_str()
                 .and_then(|r| resume_id(r.as_bytes()));
             let mut stream: Option<LiveStream> = None;
+            let mut versions = (0, 0); // the tail's `state_version` and `placement_moves` after the step before
             for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
                 for op in step["ops"].as_array().unwrap() {
                     let file = tmp.0.join(op["path"].as_str().unwrap());
@@ -1069,8 +1071,31 @@ mod tests {
                 assert!(!String::from_utf8_lossy(&bytes).contains(canary), "{name}");
                 let got: Vec<Value> = messages(&bytes)
                     .into_iter()
-                    .map(|(event, id, data)| json!([event, id, data]))
+                    .map(|(event, id, mut data)| {
+                        // T113 (Rust only): the oracle's snapshots have no `agents`
+                        if event == "snapshot" {
+                            for session in data["sessions"].as_array_mut().into_iter().flatten() {
+                                session.as_object_mut().unwrap().remove("agents");
+                            }
+                        }
+                        json!([event, id, data])
+                    })
                     .collect();
+                // T113 (Rust only): a new agent or a new step moves `state_version`, so a snapshot may follow events that
+                // Python sends none after. Such a snapshot is dropped only when every move of the version in this step
+                // was a placement move (the tail counts them): a move Python also makes must still show in the golden.
+                let mut got = got;
+                let python_snapshot = step["messages"]
+                    .as_array()
+                    .is_some_and(|m| m.iter().any(|m| m[0] == "snapshot"));
+                let (moved, placed) = (
+                    tail.state_version() - versions.0,
+                    tail.placement_moves() - versions.1,
+                );
+                versions = (tail.state_version(), tail.placement_moves());
+                if !python_snapshot && moved == placed {
+                    got.retain(|m| m[0] != "snapshot");
+                }
                 total += 1;
                 if Value::Array(got.clone()) == step["messages"] {
                     equal += 1;
@@ -1263,7 +1288,12 @@ mod tests {
         tail.poll_once(&roots, NOW, None);
         let next = messages(&stream.step(Some(&tail), NOW));
         let kinds: Vec<(&str, Option<i64>)> = next.iter().map(|m| (m.0.as_str(), m.1)).collect();
-        assert_eq!(kinds, [("live", Some(1))], "{next:?}");
+        // T113: the call is a new agent of a new session, which moves `state_version`: the snapshot follows the event
+        assert_eq!(kinds, [("live", Some(1)), ("snapshot", None)], "{next:?}");
+        assert_eq!(
+            next[1].2["sessions"][0]["agents"][0]["agent"],
+            "main session"
+        );
         let keys: Vec<&String> = next[0].2.as_object().unwrap().keys().collect();
         let mut want: Vec<&str> = EVENT_KEYS.to_vec();
         want.sort_unstable();

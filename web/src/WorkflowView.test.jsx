@@ -60,6 +60,8 @@ async function renderView({ live = true, ...overrides } = {}) {
   }
   return f
 }
+// One `agents` row of a snapshot session, as the live service sends it (T113): the step it chose on each built-in flow.
+const row = (agent, kit, plain, over = {}) => ({ agent, first_ts: ago(60_000), last_ts: new Date().toISOString(), steps: { 'easy-kit': kit, plain }, ...over })
 const [KIT, PLAIN] = workflow.flows
 const line = () => screen.getByRole('list', { name: 'Steps' })
 const graph = () => document.querySelector('.workflow-graph')
@@ -87,164 +89,93 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('placeSession: which flow and which step', () => {
+describe('placeSession: which flow, and the step the server chose for each agent', () => {
   const flows = workflow.flows
   const s = (over = {}) => ({ session_id: 's1', project: 'alpha', stage: null, ...over })
-  const ev = (over = {}) => ({ id: 1, session_id: 's1', tool: 'Read', ts: '2026-11-17T10:00:00Z', ...over })
-  const place = (session, events = [], projects = {}) => {
-    const r = placeSession(session, events, flows, projects)
-    return { flow: r.flow.id, step: r.step ? r.step.id : null }
+  const place = (session, projects = {}, seen) => {
+    const r = placeSession(session, flows, projects, seen)
+    return { flow: r.flow.id, rows: r.rows.map((x) => [x.agent, x.step ? x.step.id : null]) }
   }
+  const agents = [row('main session', '4', 'understand'), row('backend-developer', '3', 'change')]
 
-  it('puts a session with a known stage on easy-kit, on the step whose signals hold that stage', () => {
-    expect(place(s({ stage: '1.5' }))).toEqual({ flow: 'easy-kit', step: '1' })
-    expect(place(s({ stage: '0.5' }))).toEqual({ flow: 'easy-kit', step: '0' })
-    expect(place(s({ stage: '5' }))).toEqual({ flow: 'easy-kit', step: '5' })
+  it('reads each agent\'s step from `agents[].steps[flow.id]`, on the flow of the session', () => {
+    expect(place(s({ stage: '4', agents }))).toEqual({ flow: 'easy-kit', rows: [['main session', '4'], ['backend-developer', '3']] })
+    expect(place(s({ agents }))).toEqual({ flow: 'plain', rows: [['main session', 'understand'], ['backend-developer', 'change']] })
   })
 
-  it('gives a stage id no step holds its own extra step, not null', () => {
-    const r = placeSession(s({ stage: '9' }), [], flows, {})
-    expect(r.flow.id).toBe('easy-kit')
-    expect(r.step).toMatchObject({ id: '9', name: 'Stage 9' })
+  it('puts a session with a known stage on easy-kit, else on plain, and a project assigned to a flow on that flow', () => {
+    expect(place(s({ stage: '1.5' })).flow).toBe('easy-kit')
+    expect(place(s()).flow).toBe('plain')
+    expect(place(s({ stage: '3', agents }), { alpha: 'plain' })).toEqual({ flow: 'plain', rows: [['main session', 'understand'], ['backend-developer', 'change']] })
+    expect(place(s({ stage: '3' }), { alpha: 'nope' }).flow).toBe('easy-kit') // an unknown flow: the same fallback
+    expect(place(s(), { alpha: 'easy-kit' }).flow).toBe('easy-kit')
   })
 
-  it('puts a session with no stage on plain, by its newest matching event', () => {
-    expect(place(s(), [ev({ tool: 'Edit' })])).toEqual({ flow: 'plain', step: 'change' })
-    expect(place(s(), [ev({ tool: 'Read' })])).toEqual({ flow: 'plain', step: 'understand' })
-    expect(place(s(), [ev({ tool: 'TodoWrite' })])).toEqual({ flow: 'plain', step: 'plan' })
-    expect(place(s(), [ev({ tool: 'Bash', label: 'cargo' })])).toEqual({ flow: 'plain', step: 'check' })
-    expect(place(s(), [ev({ tool: 'Bash', label: 'git' })])).toEqual({ flow: 'plain', step: 'ship' })
-    expect(place(s(), [ev({ tool: 'Agent', agent: 'Explore' })])).toEqual({ flow: 'plain', step: 'understand' })
+  it('gives a step id the flow lacks a step of its own, and null no step', () => {
+    const r = placeSession(s({ stage: '0.5', agents: [row('main session', '9', null)] }), flows, {})
+    expect(r.rows[0].step).toMatchObject({ id: '9', name: 'Stage 9' })
+    expect(place(s({ agents: [row('main session', null, null)] })).rows).toEqual([['main session', null]])
   })
 
-  it('takes the newest event, not the first, and skips events that match nothing', () => {
-    const older = ev({ id: 1, tool: 'Read', ts: '2026-11-17T10:00:00Z' })
-    const newer = ev({ id: 2, tool: 'Edit', ts: '2026-11-17T10:05:00Z' })
-    expect(place(s(), [newer, older]).step).toBe('change')
-    expect(place(s(), [older, newer]).step).toBe('change')
-    const noise = ev({ id: 3, tool: 'Bash', label: 'ls', ts: '2026-11-17T10:09:00Z' })
-    expect(place(s(), [older, newer, noise]).step).toBe('change')
+  it('draws nothing placed, and does not throw, for a snapshot of an older server (no agents) or a row with no steps', () => {
+    expect(place(s({ stage: '4' })).rows).toEqual([])
+    expect(place(s({ stage: '4', agents: [{ agent: 'x', first_ts: ago(1000), last_ts: ago(0) }] })).rows).toEqual([['x', null]])
   })
 
-  it('knows no step for no event, an unlabelled Bash call, an unknown command or another session', () => {
-    expect(place(s())).toEqual({ flow: 'plain', step: null })
-    expect(place(s(), [ev({ tool: 'Bash' })]).step).toBeNull()
-    expect(place(s(), [ev({ tool: 'Bash', label: 'ls' })]).step).toBeNull()
-    expect(place(s(), [ev({ session_id: 'other', tool: 'Edit' })]).step).toBeNull()
-    expect(place(s(), [ev({ tool: 'Mystery' })]).step).toBeNull()
+  it('does not place an agent on a flow the server sent no step for (an owner flow)', () => {
+    const mine = { id: 'mine', name: 'Mine', steps: [{ id: 'a', name: 'A', signals: {} }], gates: [] }
+    const r = placeSession(s({ agents }), [...flows, mine], { alpha: 'mine' })
+    expect(r.flow.id).toBe('mine')
+    expect(r.rows.map((x) => x.step)).toEqual([null, null])
   })
 
-  it('does not take a command label for a tool name or a tool name for a command', () => {
-    expect(place(s(), [ev({ tool: 'Read', label: 'cargo' })]).step).toBe('understand')
-    expect(place(s(), [ev({ tool: 'Edit', label: 'cargo' })]).step).toBe('change')
-    expect(place(s(), [ev({ tool: 'cargo' })]).step).toBeNull()
-  })
-
-  it('sends a session to the flow its project is assigned to, and falls back when that flow is missing', () => {
-    expect(place(s({ stage: '3' }), [ev({ tool: 'Edit' })], { alpha: 'plain' })).toEqual({ flow: 'plain', step: 'change' })
-    expect(place(s({ stage: '3' }), [], { alpha: 'nope' })).toEqual({ flow: 'easy-kit', step: '3' })
-    expect(place(s(), [ev({ tool: 'Edit' })], { alpha: 'nope' })).toEqual({ flow: 'plain', step: 'change' })
-    expect(place(s(), [], { alpha: 'easy-kit' })).toEqual({ flow: 'easy-kit', step: null })
-  })
-
-  it('places on an owner flow by tool, command, sub-agent type or skill signal', () => {
-    const mine = {
-      id: 'mine',
-      name: 'Mine',
-      steps: [
-        { id: 'a', name: 'A', parts: [], agents: [], signals: { stages: [], skills: ['my-skill'], agents: ['Reviewer'], tools: [], commands: [] } },
-        { id: 'b', name: 'B', parts: [], agents: [], signals: { stages: [], skills: [], agents: [], tools: ['Grep'], commands: ['just'] } },
-      ],
-      gates: [],
-    }
-    const all = [...flows, mine]
-    const at = (e) => placeSession(s(), [ev(e)], all, { alpha: 'mine' }).step?.id ?? null
-    expect(at({ tool: 'Skill', label: 'my-skill' })).toBe('a')
-    expect(at({ tool: 'Read', label: 'my-skill' })).toBeNull()
-    expect(at({ tool: 'Agent', agent: 'Reviewer' })).toBe('a')
-    expect(at({ tool: 'Grep' })).toBe('b')
-    expect(at({ tool: 'Bash', label: 'just' })).toBe('b')
-  })
-
-  it('tolerates a route whose steps lack some signal keys', () => {
-    const odd = { id: 'odd', name: 'Odd', steps: [{ id: 'x', name: 'X', signals: { tools: ['Edit'] } }], gates: [] }
-    expect(placeSession(s(), [ev({ tool: 'Edit' })], [odd], { alpha: 'odd' }).step.id).toBe('x')
+  it('raises last_ts from the newest feed row, never lowers it, and leaves the step alone', () => {
+    const rows = (seen) => placeSession(s({ stage: '4', agents: [row('backend-developer', '3', 'change', { first_ts: '2026-11-17T10:00:00Z', last_ts: '2026-11-17T10:05:00Z' })] }), flows, {}, seen).rows[0]
+    const newer = rows(new Map([['s1\nbackend-developer', '2026-11-17T10:09:00Z']]))
+    expect([newer.last, newer.first, newer.step.id]).toEqual(['2026-11-17T10:09:00Z', '2026-11-17T10:00:00Z', '3'])
+    expect(rows(new Map([['s1\nbackend-developer', '2026-11-17T10:01:00Z']])).last).toBe('2026-11-17T10:05:00Z')
+    expect(rows(new Map([['s1\nother', '2026-11-17T10:30:00Z']])).last).toBe('2026-11-17T10:05:00Z')
   })
 })
 
 describe('workingAgents (AC5, AC6): which agent works on which step, and for how long', () => {
   const NOW = Date.parse('2026-11-17T10:10:00Z')
   const at = (min) => new Date(NOW - min * 60_000).toISOString()
-  let n = 0
-  const e = (over = {}) => ({ id: ++n, session_id: 's1', tool: 'Edit', ts: at(1), sidechain: false, ...over })
-  const sess = (over = {}) => ({ session_id: 's1', project: 'alpha', stage: null, ...over })
-  const rows = (sessions, events, projects = {}) =>
-    workingAgents(sessions, events, workflow.flows, projects, NOW)
+  const sess = (over = {}) => ({ session_id: 's1', project: 'alpha', stage: '3', ...over })
+  const rows = (sessions, seen) =>
+    workingAgents(sessions.map((x) => placeSession(x, workflow.flows, {}, seen)), NOW)
       .map((r) => [r.project, r.agent, r.flow.id, r.step ? r.step.id : null])
       .sort()
 
-  it('puts a session on easy-kit and its sub-agent on the same step: the one of the stage', () => {
-    const got = rows([sess({ stage: '1.5' })], [e({ tool: 'Read' }), e({ tool: 'Agent', agent: 'backend-developer', sidechain: true })])
-    expect(got).toEqual([
-      ['alpha', 'backend-developer', 'easy-kit', '1'],
-      ['alpha', 'main session', 'easy-kit', '1'],
+  it('says where each working agent is, the way the server placed it', () => {
+    expect(rows([sess({ stage: '4', agents: [row('main session', '4', 'understand', { last_ts: at(1) }), row('backend-developer', '3', 'change', { last_ts: at(1) })] })])).toEqual([
+      ['alpha', 'backend-developer', 'easy-kit', '3'],
+      ['alpha', 'main session', 'easy-kit', '4'],
     ])
-  })
-
-  it('keeps an easy-kit sub-agent on the stage step, whatever tool it calls', () => {
-    expect(rows([sess({ stage: '3' })], [e({ tool: 'Edit', agent: 'frontend-developer', sidechain: true })])).toEqual([['alpha', 'frontend-developer', 'easy-kit', '3']])
-  })
-
-  it('puts a plain agent on the step of its own newest call, and the main thread on the step of its own', () => {
-    const got = rows(
-      [sess()],
-      [e({ tool: 'Edit', ts: at(2) }), e({ tool: 'Grep', agent: 'Explore', sidechain: true, ts: at(1) })],
-    )
-    expect(got).toEqual([
-      ['alpha', 'Explore', 'plain', 'understand'],
-      ['alpha', 'main session', 'plain', 'change'],
-    ])
-  })
-
-  it('falls back to the session step for an agent whose calls match no step, and to no step when the session has none', () => {
-    expect(rows([sess()], [e({ tool: 'Edit', ts: at(2) }), e({ tool: 'Mystery', agent: 'Helper', sidechain: true })])).toEqual([
-      ['alpha', 'Helper', 'plain', 'change'],
-      ['alpha', 'main session', 'plain', 'change'],
-    ])
-    expect(rows([sess()], [e({ tool: 'Mystery' })])).toEqual([['alpha', 'main session', 'plain', null]])
-  })
-
-  it('names a sidechain call with no type "sub-agent"', () => {
-    expect(rows([sess({ stage: '3' })], [e({ sidechain: true })])).toEqual([['alpha', 'sub-agent', 'easy-kit', '3']])
   })
 
   it('counts an agent as working for a call up to 5 minutes old, not older', () => {
-    expect(rows([sess({ stage: '3' })], [e({ ts: at(5) })])).toHaveLength(1)
-    expect(rows([sess({ stage: '3' })], [e({ ts: at(5.1) })])).toEqual([])
-    // a newer call of the same agent makes it work again; an old one of another agent does not count
-    expect(rows([sess({ stage: '3' })], [e({ ts: at(30) }), e({ ts: at(1) }), e({ tool: 'Agent', agent: 'qa-expert', sidechain: true, ts: at(9) })])).toEqual([['alpha', 'main session', 'easy-kit', '3']])
+    const one = (min) => rows([sess({ agents: [row('main session', '3', null, { last_ts: at(min) })] })])
+    expect(one(5)).toHaveLength(1)
+    expect(one(5.1)).toEqual([])
   })
 
-  it('says nothing for a session with no call seen', () => {
-    expect(rows([sess({ stage: '3' })], [])).toEqual([])
-    expect(rows([sess({ stage: '3' })], [e({ session_id: 'other' })])).toEqual([])
+  it('lets a newer feed row make an agent work again, and keeps another agent\'s old row out', () => {
+    const agents = [row('main session', '3', null, { last_ts: at(30) }), row('qa-expert', '4', null, { last_ts: at(9) })]
+    expect(rows([sess({ agents })], new Map([['s1\nmain session', at(1)]]))).toEqual([['alpha', 'main session', 'easy-kit', '3']])
   })
 
-  it('sends a session to the flow its project is assigned to', () => {
-    expect(rows([sess({ stage: '3' })], [e({ tool: 'Bash', label: 'cargo' })], { alpha: 'plain' })).toEqual([['alpha', 'main session', 'plain', 'check']])
+  it('keeps an agent whose step is not known yet, with no step', () => {
+    expect(rows([sess({ agents: [row('main session', null, null, { last_ts: at(1) })] })])).toEqual([['alpha', 'main session', 'easy-kit', null]])
   })
 
-  it('gives an unknown stage id its own step', () => {
-    expect(rows([sess({ stage: '9' })], [e()])).toEqual([['alpha', 'main session', 'easy-kit', '9']])
+  it('says nothing for a session with no agents', () => {
+    expect(rows([sess()])).toEqual([])
   })
 
-  it('measures from the first call at the node to the newest call', () => {
-    const [r] = workingAgents([sess({ stage: '3' })], [e({ ts: at(9) }), e({ ts: at(4) }), e({ ts: at(2) })], workflow.flows, {}, NOW)
+  it('measures from the agent\'s first_ts to its newest call', () => {
+    const [r] = workingAgents([placeSession(sess({ agents: [row('main session', '3', null, { first_ts: at(9), last_ts: at(4) })] }), workflow.flows, {}, new Map([['s1\nmain session', at(2)]]))], NOW)
     expect(Date.parse(r.last) - Date.parse(r.first)).toBe(7 * 60_000)
-    // on plain only the calls that match the step count: the earlier Read is another step
-    const [p] = workingAgents([sess()], [e({ tool: 'Read', ts: at(9) }), e({ tool: 'Edit', ts: at(4) }), e({ tool: 'Edit', ts: at(2) })], workflow.flows, {}, NOW)
-    expect(p.step.id).toBe('change')
-    expect(Date.parse(p.last) - Date.parse(p.first)).toBe(2 * 60_000)
   })
 })
 
@@ -358,7 +289,7 @@ describe('the drawing (owner reference)', () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
     expect(document.querySelectorAll('.workflow-edge.active')).toHaveLength(0)
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd' }))
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
     await send(own('s1'))
     expect(edge('node:3')).toHaveClass('workflow-edge', 'active')
     expect(edge('node:2')).toHaveClass('workflow-edge', 'idle')
@@ -374,7 +305,7 @@ describe('the drawing (owner reference)', () => {
     expect(edges()).toHaveLength(cards().length - 1)
     expect(edges().every((p) => p.closest('svg').getAttribute('aria-hidden') === 'true')).toBe(true)
     expect(edge('node:0')).toHaveClass('idle')
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd' }))
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
     await send(own('s1'))
     expect(edge('node:0')).toHaveClass('active')
   })
@@ -404,7 +335,7 @@ describe('the drawing (owner reference)', () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
     expect(gate('No TASK_GUIDE, no Stage 3')).toHaveClass('idle')
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd' }))
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
     await send(own('s1'))
     expect(gate('No TASK_GUIDE, no Stage 3')).toHaveClass('active')
     expect(gate('Reviews before verify')).toHaveClass('idle')
@@ -515,7 +446,10 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('highlights the node of a working agent, with its count in the accessible name, and no other', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { stage: '3' }), session('s2', { project: 'beta', stage: '1.5' }))
+    snapshot(
+      session('s1', { stage: '3', agents: [row('main session', '3', 'change'), row('backend-developer', '3', 'change')] }),
+      session('s2', { project: 'beta', stage: '1.5', agents: [row('main session', '1', 'understand')] }),
+    )
     await send(own('s1', { tool: 'Edit' }), call('s1', { agent: 'backend-developer' }), own('s2', { tool: 'Read' }))
     expect(node('Stage 3 · Execute')).toHaveAccessibleName('Stage 3 · Execute · 2 working')
     expect(node('Stage 3 · Execute')).toHaveClass('working')
@@ -528,17 +462,22 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('does not highlight a node whose agent last called more than 5 minutes ago', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { stage: '3' }))
+    snapshot(session('s1', { stage: '3', agents: [row('main session', '3', 'change', { last_ts: ago(6 * 60_000) })] }))
     await send(own('s1', { ts: ago(6 * 60_000) }))
     expect(nodes().filter((n) => n.classList.contains('working'))).toHaveLength(0)
+    stream().emit('live', own('s1')) // a newer feed row of the same agent raises its last_ts: it works again (the snapshot only comes when placement changes)
+    await waitFor(() => expect(node('Stage 3 · Execute')).toHaveAccessibleName('Stage 3 · Execute · 1 working'))
   })
 
   it('opens the panel on hover, focus and click, with one row per working agent: project, agent, time', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { project: 'alpha', stage: '3' }), session('s2', { project: 'beta', stage: '3' }))
+    snapshot(
+      session('s1', { project: 'alpha', stage: '3', agents: [row('main session', '3', 'change', { first_ts: ago(4 * 60_000), last_ts: ago(4 * 60_000) }), row('backend-developer', '3', 'change', { first_ts: ago(30_000), last_ts: ago(30_000) })] }),
+      session('s2', { project: 'beta', stage: '3', agents: [row('main session', '3', 'change', { first_ts: ago(10_000), last_ts: ago(10_000) })] }),
+    )
     await send(
-      own('s1', { ts: ago(4 * 60_000) }), own('s1', { ts: ago(1 * 60_000) }),
+      own('s1', { ts: ago(1 * 60_000) }),
       call('s1', { agent: 'backend-developer', ts: ago(30_000) }),
       own('s2', { ts: ago(10_000) }),
     )
@@ -619,7 +558,7 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('puts a plain sub-agent and its session\'s main thread on their own nodes', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { project: 'alpha' }))
+    snapshot(session('s1', { project: 'alpha', agents: [row('main session', null, 'change'), row('Explore', null, 'understand')] }))
     pick('Plain prompts (no kit)')
     await send(own('s1', { tool: 'Edit', ts: ago(2000) }), call('s1', { tool: 'Grep', agent: 'Explore', ts: ago(1000) }))
     fireEvent.click(node('Understand'))
@@ -631,7 +570,7 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('places a session with a sub-agent Edit call that names no type on plain\'s Change', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { project: 'alpha' }))
+    snapshot(session('s1', { project: 'alpha', agents: [row('sub-agent', null, 'change')] }))
     pick('Plain prompts (no kit)')
     await send(call('s1', { tool: 'Edit', is_sidechain: true, agent: undefined }))
     expect(node('Change')).toHaveAccessibleName('Change · 1 working')
@@ -642,7 +581,7 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('gives a stage id the route lacks its own node at the end of easy-kit', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { stage: '6' }))
+    snapshot(session('s1', { stage: '6', agents: [row('main session', '6', 'change')] }))
     await send(own('s1'))
     expect(nodeNames().at(-1)).toBe('Stage 6')
     expect(node('Stage 6')).toHaveAccessibleName('Stage 6 · 1 working')
@@ -651,7 +590,7 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('sends a project assigned to a flow to that flow', async () => {
     await renderView({ workflow: { ...workflow, projects: { alpha: 'plain' } } })
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { project: 'alpha', stage: '3' }))
+    snapshot(session('s1', { project: 'alpha', stage: '3', agents: [row('main session', '3', 'check')] }))
     await send(own('s1', { tool: 'Bash', label: 'cargo' }))
     expect(nodes().filter((n) => n.classList.contains('working'))).toHaveLength(0) // not on easy-kit
     pick('Plain prompts (no kit)')
@@ -673,7 +612,7 @@ describe('working nodes and the panel (AC5-AC7)', () => {
   it('shows only labels: no tool, no call label, no path or message text', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    snapshot(session('s1', { stage: '3' }))
+    snapshot(session('s1', { stage: '3', agents: [row('backend-developer', '3', 'understand')] }))
     await send(call('s1', { agent: 'backend-developer', tool: 'Read', label: 'SECRET-LABEL', file_path: '/home/me/SECRET-PATH', message: 'SECRET-MESSAGE' }))
     fireEvent.click(node('Stage 3 · Execute'))
     expect(within(panel()).getByText(/^alpha · backend-developer · /)).toBeInTheDocument()
@@ -697,5 +636,18 @@ describe('working nodes and the panel (AC5-AC7)', () => {
     expect(await screen.findByText(/stream dropped/i)).toBeInTheDocument()
     expect(screen.getAllByText(/stream/i).filter((el) => el.className.includes('muted'))).toHaveLength(1)
     expect(nodeNames()).toHaveLength(KIT.steps.length)
+  })
+})
+
+describe('the server places the agents (T113, AC 8)', () => {
+  it('draws the main session on Stage 4 and its backend-developer on Stage 3', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    snapshot(session('s1', { stage: '4', stage_skill: 'code-review', agents: [row('main session', '4', 'understand'), row('backend-developer', '3', 'change')] }))
+    await send(own('s1', { tool: 'Skill', label: 'code-review' }), call('s1', { agent: 'backend-developer', tool: 'Edit' }))
+    expect(node('Stage 3 · Execute')).toHaveAccessibleName('Stage 3 · Execute · 1 working')
+    expect(node('Stage 4 · Review')).toHaveAccessibleName('Stage 4 · Review · 1 working')
+    fireEvent.click(node('Stage 3 · Execute'))
+    expect(within(panel()).getByText(/^alpha · backend-developer · /)).toBeInTheDocument()
   })
 })

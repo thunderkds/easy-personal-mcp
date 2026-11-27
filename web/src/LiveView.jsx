@@ -68,10 +68,11 @@ function fromSnapshot(s, old) {
     name: text(s.name), // the owner's own name for the session (T117, FR-127); the page only shows it
     branch: text(s.branch),
     entrypoint: text(s.entrypoint), // Claude Code's entrypoint, when the snapshot carries it: `sdk…` is a headless run
+    agents: s.agents ?? [], // where the live service put each agent on each flow (T113): the server's, drawn by the Workflow tab
     feed: old?.feed ?? [],
   }
   // A session the snapshot did not change keeps its object, so its memoized row does not draw again.
-  const same = old && SAME_KEYS.every((k) => old[k] === next[k]) && JSON.stringify(old.attention) === JSON.stringify(next.attention) && JSON.stringify(old.pending) === JSON.stringify(next.pending) && JSON.stringify(old.reply) === JSON.stringify(next.reply) && JSON.stringify(old.proc) === JSON.stringify(next.proc) && JSON.stringify(old.queued) === JSON.stringify(next.queued)
+  const same = old && SAME_KEYS.every((k) => old[k] === next[k]) && JSON.stringify(old.attention) === JSON.stringify(next.attention) && JSON.stringify(old.pending) === JSON.stringify(next.pending) && JSON.stringify(old.reply) === JSON.stringify(next.reply) && JSON.stringify(old.proc) === JSON.stringify(next.proc) && JSON.stringify(old.queued) === JSON.stringify(next.queued) && JSON.stringify(old.agents) === JSON.stringify(next.agents)
   return same ? old : next
 }
 
