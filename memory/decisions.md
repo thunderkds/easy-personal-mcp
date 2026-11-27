@@ -428,3 +428,8 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 **Why**: owner 2026-11-27 "let continue till we completed all the todo and pending task [admin]" and the AskUserQuestion answers.
 **Files**: `PROJECT_KANBAN.md`, `rust/PROJECT_KANBAN.md`
 
+## 2026-11-27 — T113 merged: the live service places each (session, agent); a row follows its current streams; time at a node is a known gap (T138)
+**Decision**: parallel streams of one agent name share a row decided by the current ones only (open call, or active since the newest of the name began and within 5 minutes); the page raises `last_ts` from every live event, not the 50-row feed; a type on several easy-kit steps goes to the session's stage step. The owner waived reviewer finding R1 ("time on this step" can restart while the step stays) and deferred it to T138.
+**Why**: four review rounds; the placement held after the first fix, the derived time kept failing on new cases.
+**Files**: `rust/crates/core/src/live.rs`, `web/src/LiveView.jsx`, `web/src/WorkflowView.jsx`, `PRD.md`
+
