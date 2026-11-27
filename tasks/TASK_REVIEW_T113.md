@@ -50,7 +50,8 @@ Mode: auto
 13. Second review S3 (a finished stream gave a later one of its type its step and time): only a name's current streams decide its row — DEBATED: current = open call, or newest record not older than the name's newest stream and within 5 minutes of the name's newest record (Advocate 1: exactly that, rust/crates/core/src/live.rs:1740; Advocate 2: the same overlap rule without the 5-minute limit, which it names as optional). The limit is taken from FR-118: PRD.md:218 "Working = activity (a call or another record) of the agent in the last 5 minutes." Accepted limits: a stream quiet between calls drops out until its next record; a sibling that finished after the newest start counts up to 5 minutes; a killed stream with an open call counts up to 24 h ⚠ decided for you — please review
 14. Second review S1 (time at a node did not restart when a row came back) fixed: only evidence newer than the newest for another node dates the node; 2 tests with S3 — FACT: tasks/TASK_GUIDE_T113.md:35 "Any change to an agent's step, `first_ts` at that step"
 15. S4 (verification command ran 1 of 14 placement tests) and S5 (old wording) fixed; S2 (dialog over the screenshots) goes to the third reviewer; F6 and F7 stay open (F7 is now slower: rows are rebuilt on every record of a session with two or more streams) — RULE: .claude/skills/code-review/SKILL.md § Severity Scale
-Checks: tests (2026-11-27, branch `T113-r2` at `e06f72c`) `cd rust && cargo test --workspace --no-fail-fast` — 1457 passed, 0 failed, 30 ignored; `cargo clippy --workspace --all-targets -- -D warnings` and with `--features easy-personal-rs/window` — clean; `cargo fmt --check` — clean; leak gate `parity/leak_rust.py` — `0 hits over 42 canaries, 1467 surfaces`; `cd web && npm ci && npm test` — 1683 passed (50 files); `npm run build` — built; `python3 scripts/check_static.py` — ok; reviews: first reviewer on `35a94f4` FAIL (P1 F1, 2 P2, 5 P3; security review no finding), fixed; after the fix (2026-11-27) Rust 1460 passed / 0 failed / 30 ignored, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits over 1466 surfaces, build and check_static ok; own `code-review` and `security-review` calls made; second reviewer on `06ebd27` FAIL (P1 S1, 3 P2, 3 P3; security no finding), fixed; after that fix Rust 1462 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; real run left to the auto verify. 2026-11-18 run on the old branch: Rust 1280 passed / 1 flake, web 1288
+16. Third review T1 and T2 (time at a node restarted on later calls, and went back when another stream stopped counting) fixed: each stream keeps the times of its trailing stay at a node, and a row's time at a node starts at its first call there that is not older than any call of its streams at another node; the T3 test for the 5-minute limit added (it fails with the limit removed); T4 is older UI debt (`ux-evaluate` B-c, B-f, B-h), left open. This replaces the time part of decision 14 — FACT: PRD.md:218 "from the first call of that agent at that node seen by the live service"
+Checks: tests (2026-11-27, branch `T113-r2` at `e06f72c`) `cd rust && cargo test --workspace --no-fail-fast` — 1457 passed, 0 failed, 30 ignored; `cargo clippy --workspace --all-targets -- -D warnings` and with `--features easy-personal-rs/window` — clean; `cargo fmt --check` — clean; leak gate `parity/leak_rust.py` — `0 hits over 42 canaries, 1467 surfaces`; `cd web && npm ci && npm test` — 1683 passed (50 files); `npm run build` — built; `python3 scripts/check_static.py` — ok; reviews: first reviewer on `35a94f4` FAIL (P1 F1, 2 P2, 5 P3; security review no finding), fixed; after the fix (2026-11-27) Rust 1460 passed / 0 failed / 30 ignored, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits over 1466 surfaces, build and check_static ok; own `code-review` and `security-review` calls made; second reviewer on `06ebd27` FAIL (P1 S1, 3 P2, 3 P3; security no finding), fixed; after that fix Rust 1462 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; third reviewer on `0d757b1` FAIL (P1 T1, P2 T2, 2 P3; security no finding; ux-evaluate no fail from this diff), fixed; after that fix Rust 1464 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; real run left to the auto verify. 2026-11-18 run on the old branch: Rust 1280 passed / 1 flake, web 1288
 Memory: memory/learnings.md — 2026-11-18 T113: stop hook sees every session's tasks (+ index line); memory/decisions.md — 2026-11-27 board cleanup (T113 to be finished)
 Not done: merge (admin: after the auto verify pass); <auto verify: result>; 3 code-review P3 of 2026-11-18 left open; `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
 
@@ -59,15 +60,15 @@ Not done: merge (admin: after the auto verify pass); <auto verify: result>; 3 co
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/tests/live_placement.rs` (11 tests: AC 1-5, 8, H1/H2 repros, eviction, meta timeout); `rust/crates/core/src/workflow.rs` unit tests (`place`, `place_why`, tie rule); `web/src/WorkflowView.test.jsx` (server-driven placement, AC 8 page test, no `agents`, last_ts raise) |
-| Verification command run | ☑ pass | 2026-11-27, `T113-r2` after the review fixes: `cd rust && cargo test --workspace --no-fail-fast` → `exit=0`, `passed 1462 failed 0 ignored 30` (after the second review's fixes); `cd web && npm test` → `Test Files  50 passed (50)`, `Tests  1685 passed (1685)`; `npm run build` → `✓ built in 341ms`; `check_static: ok`; clippy (both feature sets) and `cargo fmt --check` clean; leak gate `leak check: 0 hits over 42 canaries, 1466 surfaces` |
+| Verification command run | ☑ pass | 2026-11-27, `T113-r2` after the review fixes: `cd rust && cargo test --workspace --no-fail-fast` → `exit=0`, `passed 1464 failed 0 ignored 30` after the third review's fixes (1462 before); `cd web && npm test` → `Test Files  50 passed (50)`, `Tests  1685 passed (1685)`; `npm run build` → `✓ built in 341ms`; `check_static: ok`; clippy (both feature sets) and `cargo fmt --check` clean; leak gate `leak check: 0 hits over 42 canaries, 1466 surfaces` |
 | Negative cases hold | ☑ pass | Red runs before each fix: AC 8 test failed at `f06ff5a` ("no agents in {...}"), page AC 8 test failed at `8d7ec09` ("Received: Stage 3 · Execute"), tie-rule test failed before `c87e45f` (`common-infrastructure` → `Some("1")`), H2 and H1 repro tests failed before `8813601` |
 | verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | `git diff main...T113` (11 files) + callers: `live_feed.rs` stream, `LiveView.jsx` snapshot path, parity/oracle tests; security-review scoped to the same diff (the built-in diff vs `github/main` was out of scope) |
-| Full smoke suite still green (no regression) | ☑ pass | 2026-11-27: Rust 1462 / 0 failed, web 1685 passed |
+| Full smoke suite still green (no regression) | ☑ pass | 2026-11-27: Rust 1464 / 0 failed, web 1685 passed |
 | **Companion score (easy-verifier)** | ☑ N/A | not run: the `score` skill was not invoked for T113 (optional tool) |
-| **UI: Visual regression (diff or verdict pasted)** | ☑ pass | No drawing change; LLM verdict on `/tmp/claude-1000/-home-hungnguyenhuu-workspace-pets-hungnguyen111-easy-personal-mcp/bbe4b11d-c3e6-4424-b540-25944aa8523c/scratchpad/shots/workflow-1280.png`: same node graph, highlight and panel; Stage 2: 1, Stage 3: 2 (backend-developer 8m, frontend-developer 1m), Stage 4: 1 working |
+| **UI: Visual regression (diff or verdict pasted)** | ☑ pass | `ux-evaluate` at `0d757b1` by the third reviewer, 20 screenshots in `tasks/evidence-T113/` all opened: U1 "no visual change, compared with main" pass (`main-default-1280.png` vs `branch-default-1280.png`, also panel and plain at 375/1280). Overall skill verdict `fail` from older debt only (B-c, B-f, B-h), none caused by this diff |
 | **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ N/A | no CSS or markup change (`app.css` untouched; `git diff main...T113 -- web/src/app.css` empty) |
-| **UI: Responsiveness at target viewports** | ☑ pass | 375 and 1280 (`/tmp/claude-1000/-home-hungnguyenhuu-workspace-pets-hungnguyen111-easy-personal-mcp/bbe4b11d-c3e6-4424-b540-25944aa8523c/scratchpad/shots/workflow-375.png`, `workflow-1280.png`): scrollWidth equals viewport width, no overflow |
+| **UI: Responsiveness at target viewports** | ☑ pass | 375 and 1280 (`tasks/evidence-T113/branch-*-375.png`, `-1280.png`): scrollWidth 375 at 375 as on main, no workflow button under 44x44; older and unchanged: a gate's text is cut at 375 (B-h, also in `main-default-375.png`) |
 
 ---
 
@@ -263,3 +264,75 @@ On copies of `06ebd27` in the session scratchpad, temp `HOME`, refusing `claude`
 - Entry points `GET /api/live` and the Workflow tab: reached in the running binary.
 - Not run: leak gate, `lane_check.py`, startup-reads check of the implementers.
 - The step-limit hook (90 calls for T113) refused one `Read` (`main-default-1280.png`); that file was removed and is not cited. All servers and browsers the reviewer started have exited.
+
+---
+
+## Third review (independent reviewer, 2026-11-27)
+
+Commit `0d757b1bbb0d9346ffdc723f9c710409a7a13cb3`, diff `main...0d757b1`; newest fix `06ebd27..0d757b1`. Verdict: **FAIL** (P0 0, P1 1, P2 1, P3 2). **T1 must be fixed before merge**; T2 has the same root and should be fixed with it. No code changed.
+
+### P1
+
+**T1. The time at a node restarts on each new call while another stream stands on another node (F2 is back; new in this fix).** Confidence 100 (reproduced). `rust/crates/core/src/live.rs:1817-1824` (`at_node_since`: when `entered < left` it returns the stream's *newest* evidence, which moves with every call), used at `:1770-1779`. AC 5 and FR-118: "from the first call of that agent at that node". This is not one of the accepted limits of decision 13; only the code comment at `:1815-1816` names it.
+
+| Case (probe) | The row stays on one node since | `first_ts` at `06ebd27` | `first_ts` at `0d757b1` |
+|---|---|---|---|
+| plain, two `helper`s: `a` Edit :01, `b` Read :20, `a` Edit :30, :40, :50 | :30 (Change) | :01, :01, :01 | **:30, :40, :50** |
+| easy-kit, two `general-purpose`: `a` `tdd` :01, `b` `code-review` :10, `a` `tdd` :20, :30, :40 | :20 (Stage 3) | :01, :01, :01 | **:20, :30, :40** |
+| easy-kit, `Explore` on the session stage; `worker` ran `code-review` :10; main runs `tdd` :20, :30, :40 (`Explore` stays active) | :20 (Stage 3) | too old | **:20, :30, :40** |
+| plain, agent with no matching call; `worker` Read :10; main Edit :20, :30, :40 (the agent stays active) | :20 (Change) | too old | **:20, :30, :40** |
+
+- In the last two rows the other stream needs no parallel twin: a finished agent of another name is always the current stream of its name, so the restart goes on for as long as the session is listed. This is the ordinary kit session (a main session and a few sub-agents).
+- The page shows "0s" or a few seconds for an agent that has been at the node for minutes. Each restart also moves `state_version` and sends one more snapshot (probe 1: one for each Edit).
+- `a_row_that_comes_back_to_a_node_starts_its_time_again` (`rust/crates/core/tests/live_placement.rs:651`) passes because it stops at the first call after the return.
+- Action: keep the row's start while its step on the home flow does not change (for example carried in `Session.placed`), or keep enough per stream to take the first evidence after `left`. A warm replay reads file by file, so test live against restart. Add a second and third same-node call to the return test, and one case for each of the session fallbacks.
+
+### P2
+
+**T2. The time goes back to before the row left, once the stream on the other node stops counting (S1, later).** Confidence 100 (reproduced). `live.rs:1796-1823`: `left` is built from the current streams only, so it is forgotten when that stream drops out, and the older stream's `entered` counts again.
+- `helper` `a` Edit :01; `helper` `b` Read :20 (row on Understand), result :21; `a` Edit :30 (row on Change, since **:30**); `helper` `c` starts :40, so `b` no longer counts: the row stays on Change and says since **:01**. The 5-minute limit drops `b` the same way.
+- Action: the same state as T1 closes it. Test: this sequence.
+
+### P3
+
+| ID | File:line | Finding and failure scenario | Conf. | Action |
+|----|-----------|------------------------------|-------|--------|
+| T3 | `live.rs:1807-1808` | The 5-minute limit of decision 13 has no test: with `&& s.last_ts >= horizon` removed, `live_placement` passes 16 of 16. (Removing the open-call rule fails 3 tests.) | 100 | one test with a sibling quiet for more than 5 minutes |
+| T4 | `web/src/app.css` (unchanged) | `ux-evaluate` B-c, B-f, B-h fail on screen parts this diff did not change (table below). | 100 | follow-up task; not a merge blocker |
+
+Accepted limits of decision 13 were not counted. F6 and F7 stay open (decision 15). Earlier findings: S2 closed by the run below; S3 fixed for the reported cases (test passes); S4 fixed; S5 fixed (by reading); S1 fixed for the reported cases, see T1 and T2.
+
+### Security review (new diff only, Risk Medium)
+
+No confirmed finding and no `needs_validation` lead. The diff adds no output field, input source or route; it compares times already held in memory, and an unparsable time gives an empty horizon, not a panic. The extra recompute on each record is F7.
+
+### ux-evaluate (Workflow tab)
+
+No `### 4. UX Acceptance Criteria` section in the guide: `no UX criteria — baseline checks only`, plus the guide's "No visual change" line as row U1. Real binaries and page builds of `0d757b1` and `main`, invented transcripts, the account dialog closed with *Not now*. Files in `tasks/evidence-T113/` (the old images are overwritten); all 20 were opened.
+
+| # | User story | Flow / state | Width | Verdict | Screenshot | Reason |
+|---|------------|--------------|-------|---------|------------|--------|
+| U1 | guide, No visual change | default, panel, plain | 375 / 1280 | pass | main-default-375.png, branch-default-375.png, main-default-1280.png, branch-default-1280.png, main-panel4-375.png, branch-panel4-375.png, main-panel4-1280.png, branch-panel4-1280.png, main-plain-375.png, branch-plain-375.png, main-plain-1280.png, branch-plain-1280.png | Same nodes, gates, highlight style and `project · agent · time` rows. Placement differs as intended: main "Stage 4 · 4 working", branch Stage 3 "2 working" and Stage 4 "2 working". Plain looks the same. |
+| B-a | baseline | default | 375 / 1280 | pass | branch-default-375.png, branch-default-1280.png | flow picker and highlighted steps in view and most prominent |
+| B-b | baseline | default | 375 / 1280 | pass | branch-default-375.png, branch-default-1280.png | title, intro, picker, graph in one order |
+| B-c | baseline | default | 375 / 1280 | fail (older) | branch-default-375.png, branch-default-1280.png, main-default-375.png, main-default-1280.png | gate pills overlap the step cards at 375; at 1280 three pills are stacked in the middle column with almost no gap |
+| B-d | baseline | default | 375 | pass | branch-default-375.png | measured in the page: no `main.workflow` button under 44x44 at 375 |
+| B-e | baseline | default | 375 / 1280 | pass | branch-default-375.png, branch-default-1280.png | measured 16 px content; secondary node lines and gate text 14 px; readable on the dark ground |
+| B-f | baseline | empty, error, dropped | 375 / 1280 | fail (older) | branch-empty-375.png, branch-empty-1280.png, branch-error-375.png, branch-error-1280.png, branch-dropped-375.png, branch-dropped-1280.png | the error and dropped lines give no next step or action button; empty shows "0 live" and idle steps only |
+| B-g | baseline | node tap, picker | 375 / 1280 | pass | branch-panel3-375.png, branch-panel3-1280.png, branch-panel4-375.png, branch-panel4-1280.png, branch-plain-375.png | a tap opens the panel; the picker changes the flow |
+| B-h | baseline | default | 375 | fail (older) | branch-default-375.png, main-default-375.png | one column, scrollWidth 375, but a gate's last line is cut by the next card and another ends in "the…" |
+| B-i | baseline | default | 375 / 1280 | pass | branch-default-1280.png, branch-plain-375.png | one green accent, one button style and corner radius |
+
+ux-evaluate: 7 pass, 3 fail (older), 0 not checked, 0 not checkable. Overall: fail (older debt only; nothing caused by this diff)
+
+Panel text read from the running branch page (AC 8 holds): Stage 3 = `backend-developer · 8m`, `frontend-developer · 1m`; Stage 4 = `main session · 0s`, `qa-expert · 0s`. No page exception.
+
+### Checks run by this reviewer
+
+Copies of `0d757b1` in the session scratchpad, temp `HOME`, refusing `claude` stub, no ignored test run; the guide's command was run in parts.
+- `cargo test -p easy-personal-core workflow`: 12 passed. `... live` (name filter): 11 passed. `--test live_placement`: 16 passed; `--test live_parity`: 15 passed.
+- `cargo test -p easy-personal-rs --bin easy-personal-rs`, filtered to `live_feed`, `alerts`, `server`, `api`, `api_tests`: 114 passed, 0 failed. The rest of the app suite was not run.
+- `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`: clean (`window` feature not run).
+- `web`: `npm test` 50 files, 1685 passed; `npm run build` built; `scripts/check_static.py`: ok.
+- Not run: the full workspace suite, the leak gate, `lane_check.py`.
+- T1 to T3 come from throwaway probe tests and two temporary mutations in the scratch copy, since removed. All servers and browsers started here have exited.

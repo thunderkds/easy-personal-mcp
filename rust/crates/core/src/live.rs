@@ -868,23 +868,82 @@ struct Stream {
     turn_ended: Option<String>,
     /// T113: the stage of this stream's own newest mapped Skill call, and the time of that call (FR-083 per stream).
     stage: Option<&'static str>,
-    stage_ts: String,
-    /// T113: when this stream reached the easy-kit step of `stage`; a Skill call of the same step leaves it.
-    stage_since: String,
+    /// T113: this stream's trailing stay on the easy-kit step of its stage (its Skill calls).
+    stage_stay: Stay<&'static str>,
     /// T113: the oldest and the newest record time of this stream.
     first_ts: String,
     last_ts: String,
-    /// T113: the newest call of this stream that matches a step of a non-kit flow (no history).
+    /// T113: the newest call of this stream that matches a step of a non-kit flow, and its trailing stay at the node(s)
+    /// such calls point at.
     call: Option<Newest>,
+    call_stay: Stay<Vec<Option<&'static str>>>,
 }
 
 #[derive(Debug, Clone)]
 struct Newest {
     tool: String,
     label: Option<String>,
-    ts: String,
-    /// The time of the first call of the run of calls at the same node that this one belongs to.
-    since: String,
+}
+
+/// T113: the trailing stay of one stream at one node: the times of its calls there since it was last at another node, and
+/// the time of its last call before them. Enough to say since when a row of several streams has been at a node.
+#[derive(Debug)]
+struct Stay<N> {
+    node: Option<N>,
+    /// Oldest first; empty while the stream has no node.
+    at: Vec<String>,
+    left: String,
+}
+
+impl<N> Default for Stay<N> {
+    fn default() -> Self {
+        Stay {
+            node: None,
+            at: Vec::new(),
+            left: String::new(),
+        }
+    }
+}
+
+impl<N: PartialEq> Stay<N> {
+    /// The time of the newest call, `""` before the first one.
+    fn newest(&self) -> &str {
+        self.at.last().map_or("", String::as_str)
+    }
+
+    /// Takes a call at `node`; false (and nothing changes) when it is older than the newest one.
+    fn add(&mut self, node: N, ts: &str) -> bool {
+        if ts < self.newest() {
+            return false;
+        }
+        if self.node.as_ref() != Some(&node) {
+            self.left = self.newest().to_owned();
+            self.at.clear();
+            self.node = Some(node);
+        }
+        self.at.push(ts.to_owned());
+        true
+    }
+}
+
+/// T113: since when a row whose streams are `of` has been at `node`: its first call there that is not older than the newest
+/// call of any of them at another node. So later calls do not move it, and a row that comes back starts its time again.
+fn at_node_since<'a, N: PartialEq + 'a>(
+    of: impl Iterator<Item = &'a Stay<N>>,
+    node: &N,
+) -> Option<&'a str> {
+    let of: Vec<&Stay<N>> = of.filter(|s| s.node.is_some()).collect();
+    let here = |s: &Stay<N>| s.node.as_ref() == Some(node);
+    let left = of
+        .iter()
+        .map(|s| if here(s) { s.left.as_str() } else { s.newest() })
+        .max()
+        .unwrap_or("");
+    of.iter()
+        .filter(|s| here(s))
+        .filter_map(|s| s.at.get(s.at.partition_point(|t| t.as_str() < left)))
+        .map(String::as_str)
+        .min()
 }
 
 /// T113: one `agents` row of a snapshot session: all streams of one agent name, placed on every built-in flow.
@@ -1622,18 +1681,13 @@ fn set_stage(session: &mut Session, skill: Option<&Label>, ts: &str, version: &m
 /// T113: the same rule, for the stream the Skill call came from (no `state_version`: the placement rows decide that).
 fn set_stream_stage(stream: &mut Stream, skill: Option<&Label>, ts: &str) {
     if let Some((stage, _)) = skill_stage(skill)
-        && ts >= stream.stage_ts.as_str()
+        && stream.stage_stay.add(crate::workflow::kit_step(stage), ts)
     {
-        if stream.stage.map(crate::workflow::kit_step) != Some(crate::workflow::kit_step(stage)) {
-            stream.stage_since = ts.to_owned();
-        }
         stream.stage = Some(stage);
-        stream.stage_ts = ts.to_owned();
     }
 }
 
 /// T113: keep a call as its stream's newest when it matches a step of a non-kit flow (and is not older than the kept one).
-/// A call at the same node as the kept one keeps its `since`; one at another node starts a new run.
 fn keep_call(stream: &mut Stream, event: &ItemEvent, ts: &str) {
     let Some(tool) = event.tool.as_deref() else {
         return;
@@ -1646,22 +1700,13 @@ fn keep_call(stream: &mut Stream, event: &ItemEvent, ts: &str) {
     if !crate::workflow::call_matters(agent, tool, label) {
         return;
     }
-    let since = match &stream.call {
-        Some(c) if ts < c.ts.as_str() => return,
-        Some(c)
-            if crate::workflow::call_steps(agent, &c.tool, c.label.as_deref())
-                == crate::workflow::call_steps(agent, tool, label) =>
-        {
-            c.since.clone()
-        }
-        _ => ts.to_owned(),
-    };
-    stream.call = Some(Newest {
-        tool: tool.to_owned(),
-        label: label.map(str::to_owned),
-        ts: ts.to_owned(),
-        since,
-    });
+    let node = crate::workflow::call_steps(agent, tool, label);
+    if stream.call_stay.add(node, ts) {
+        stream.call = Some(Newest {
+            tool: tool.to_owned(),
+            label: label.map(str::to_owned),
+        });
+    }
 }
 
 /// T113: one row for each agent name of the session, a function of the streams' state alone (so a warm replay and the
@@ -1671,9 +1716,10 @@ fn keep_call(stream: &mut Stream, event: &ItemEvent, ts: &str) {
 /// newest record of any stream of the name.
 /// `first_ts` is the time the agent can first be said to be at its step of the flow the page draws the session on
 /// ([`crate::workflow::home_flow`]): the first record of its current streams, or when what put it there happened
-/// ([`at_node_since`]), whichever is later, and never above `last_ts`. Rows are ordered by their first record, then name.
+/// ([`at_node_since`], over every stream of the name), whichever is later, and never above `last_ts`. Rows are ordered by
+/// their first record, then name.
 fn agent_rows(session: &Session) -> Vec<AgentRow> {
-    use crate::workflow::{Seen, Why, call_steps, flow_ids, home_flow, kit_step, place_why};
+    use crate::workflow::{Seen, Why, flow_ids, home_flow, kit_step, place_why};
     let streams: Vec<(&str, &Stream)> = session
         .streams
         .iter()
@@ -1685,39 +1731,25 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
         of.iter()
             .copied()
             .filter(|&i| streams[i].1.stage.is_some())
-            .max_by_key(|&i| (streams[i].1.stage_ts.as_str(), streams[i].0))
+            .max_by_key(|&i| (streams[i].1.stage_stay.newest(), streams[i].0))
     };
     let called = |of: &[usize]| {
         of.iter()
             .copied()
             .filter(|&i| streams[i].1.call.is_some())
-            .max_by_key(|&i| {
-                (
-                    streams[i].1.call.as_ref().map(|c| c.ts.as_str()),
-                    streams[i].0,
-                )
-            })
+            .max_by_key(|&i| (streams[i].1.call_stay.newest(), streams[i].0))
     };
     // since when the streams of `of` have been on the easy-kit step of `stage`
     let stage_since = |of: &[usize], stage: &'static str| {
-        at_node_since(of.iter().filter_map(|&i| {
-            let s = streams[i].1;
-            let here = kit_step(s.stage?) == kit_step(stage);
-            Some((here, s.stage_since.as_str(), s.stage_ts.as_str()))
-        }))
+        at_node_since(
+            of.iter().map(|&i| &streams[i].1.stage_stay),
+            &kit_step(stage),
+        )
     };
-    // the same for the node(s) the call of stream `at` points at
+    // the same for the node(s) the newest call of stream `at` points at
     let call_since = |of: &[usize], at: usize| {
-        let steps = |i: usize| {
-            let s = streams[i].1;
-            s.call
-                .as_ref()
-                .map(|c| call_steps(s.name(), &c.tool, c.label.as_deref()))
-        };
-        at_node_since(of.iter().filter_map(|&i| {
-            let c = streams[i].1.call.as_ref()?;
-            Some((steps(i) == steps(at), c.since.as_str(), c.ts.as_str()))
-        }))
+        let node = streams[at].1.call_stay.node.as_ref()?;
+        at_node_since(of.iter().map(|&i| &streams[i].1.call_stay), node)
     };
     let seen_of = |name, stage: Option<usize>, call: Option<usize>| Seen {
         agent: name,
@@ -1742,21 +1774,14 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
     groups.sort_by(|a, b| (a.2, a.0).cmp(&(b.2, b.0)));
     let now_on: Vec<Vec<usize>> = groups.iter().map(|g| current(&streams, &g.1)).collect();
     let all: Vec<usize> = (0..streams.len()).collect();
-    // the session's newest matching call, of any stream; it and the stream that set the session's stage date those
-    // fallbacks together with the current streams
+    // the session's newest matching call, of any stream
     let newest_at = called(&all);
     let newest = newest_at.map(|i| seen_of(streams[i].1.name(), None, Some(i)));
-    let with = |extra: Option<usize>| {
-        let mut set: Vec<usize> = now_on.iter().flatten().copied().collect();
-        set.extend(extra.filter(|i| !set.contains(i)));
-        set
-    };
-    let (stage_set, call_set) = (with(staged(&all)), with(newest_at));
     let home = home_flow(session.stage);
     groups
         .into_iter()
         .zip(&now_on)
-        .map(|((name, _, _, last), of)| {
+        .map(|((name, every, _, last), of)| {
             let (stage_at, call_at) = (staged(of), called(of));
             let me = seen_of(name, stage_at, call_at);
             let mut steps = Vec::new();
@@ -1767,14 +1792,14 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
                 steps.push((flow, placed.map(|p| p.0)));
                 if flow == home {
                     let cause = placed.and_then(|(_, why)| match why {
-                        Why::OwnStage => me.stage.and_then(|stage| stage_since(of, stage)),
+                        Why::OwnStage => me.stage.and_then(|stage| stage_since(&every, stage)),
                         Why::Type => None,
                         Why::SessionStage => session
                             .stage
-                            .and_then(|stage| stage_since(&stage_set, stage))
+                            .and_then(|stage| stage_since(&all, stage))
                             .or(Some(session.stage_ts.as_str())),
-                        Why::OwnCall => call_at.and_then(|at| call_since(of, at)),
-                        Why::SessionCall => newest_at.and_then(|at| call_since(&call_set, at)),
+                        Why::OwnCall => call_at.and_then(|at| call_since(&every, at)),
+                        Why::SessionCall => newest_at.and_then(|at| call_since(&all, at)),
                     });
                     raw = raw.max(cause.unwrap_or(""));
                 }
@@ -1809,18 +1834,6 @@ fn current(streams: &[(&str, &Stream)], of: &[usize]) -> Vec<usize> {
             !s.open.is_empty() || recent
         })
         .collect()
-}
-
-/// T113: since when a row has been at a node, from `(on this node, entered it, newest evidence)` of each stream: only
-/// evidence newer than the newest one for another node counts, so a row that comes back starts its time again. A stream
-/// that entered before that counts from its newest evidence (the first one after it is not kept).
-fn at_node_since<'a>(of: impl Iterator<Item = (bool, &'a str, &'a str)>) -> Option<&'a str> {
-    let of: Vec<(bool, &str, &str)> = of.collect();
-    let left = of.iter().filter(|s| !s.0).map(|s| s.2).max().unwrap_or("");
-    of.iter()
-        .filter(|s| s.0 && s.2 >= left)
-        .map(|&(_, entered, newest)| if entered >= left { entered } else { newest })
-        .min()
 }
 
 /// What the page can see of two sets of rows, apart from `last_ts` (time passing moves nothing).

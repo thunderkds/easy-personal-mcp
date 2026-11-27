@@ -688,3 +688,68 @@ fn a_row_that_comes_back_to_a_node_starts_its_time_again() {
     let again = restarted(&tmp, &[a.as_str(), b.as_str()]);
     assert_eq!(rows(&again), rows(&live));
 }
+
+/// The time at a node starts once, at the first call there after another stream's node, and later calls leave it (third review
+/// T1); it does not go back when that other stream stops counting (T2). A warm replay says the same.
+#[test]
+fn the_time_at_a_node_stays_through_later_calls_and_a_new_stream() {
+    let tmp = Temp::new("stays");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "helper");
+    let b = sub(&tmp, "b2", "helper");
+    let c = sub(&tmp, "c3", "helper");
+    tmp.append(&a, &call(true, 1, "a1", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        &b,
+        &(call(true, 20, "b1", "Read", json!({})) + &text(true, 21, "b-end")),
+    );
+    poll(&mut live, &tmp);
+    for (sec, id) in [(30, "a2"), (40, "a3")] {
+        tmp.append(&a, &call(true, sec, id, "Edit", json!({})));
+        poll(&mut live, &tmp);
+        let got = agents(&live);
+        assert_eq!(step(&got, "helper", "plain"), "change", "{got}");
+        assert_eq!(
+            got["helper"]["first_ts"], "2026-01-20T00:00:30.000000Z",
+            "{got}"
+        );
+    }
+    tmp.append(&c, &call(true, 45, "c1", "Edit", json!({})));
+    tmp.append(&a, &call(true, 50, "a4", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(
+        got["helper"]["first_ts"], "2026-01-20T00:00:30.000000Z",
+        "{got}"
+    );
+    let again = restarted(&tmp, &[a.as_str(), b.as_str(), c.as_str()]);
+    assert_eq!(rows(&again), rows(&live));
+}
+
+/// A stream with no open call and no record within 5 minutes of its name's newest one no longer places the row (third review
+/// T3): the finished-looking `a` is on Stage 4, the row follows the session's Stage 3.
+#[test]
+fn a_stream_quiet_for_five_minutes_no_longer_places_the_row() {
+    let tmp = Temp::new("quiet");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&b, &call(true, 5, "b1", "Read", json!({})));
+    tmp.append(
+        &a,
+        &(skill(true, 6, "a1", "code-review") + &text(true, 7, "a-end")),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 8, "m", "tdd"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "general-purpose", "easy-kit"),
+        "4",
+        "still current"
+    );
+    tmp.append(&b, &text_at(true, "2026-01-20T00:06:00Z", "b-late"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+}
