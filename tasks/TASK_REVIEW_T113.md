@@ -51,9 +51,10 @@ Mode: auto
 14. Second review S1 (time at a node did not restart when a row came back) fixed: only evidence newer than the newest for another node dates the node; 2 tests with S3 — FACT: tasks/TASK_GUIDE_T113.md:35 "Any change to an agent's step, `first_ts` at that step"
 15. S4 (verification command ran 1 of 14 placement tests) and S5 (old wording) fixed; S2 (dialog over the screenshots) goes to the third reviewer; F6 and F7 stay open (F7 is now slower: rows are rebuilt on every record of a session with two or more streams) — RULE: .claude/skills/code-review/SKILL.md § Severity Scale
 16. Third review T1 and T2 (time at a node restarted on later calls, and went back when another stream stopped counting) fixed: each stream keeps the times of its trailing stay at a node, and a row's time at a node starts at its first call there that is not older than any call of its streams at another node; the T3 test for the 5-minute limit added (it fails with the limit removed); T4 is older UI debt (`ux-evaluate` B-c, B-f, B-h), left open. This replaces the time part of decision 14 — FACT: PRD.md:218 "from the first call of that agent at that node seen by the live service"
-Checks: tests (2026-11-27, branch `T113-r2` at `e06f72c`) `cd rust && cargo test --workspace --no-fail-fast` — 1457 passed, 0 failed, 30 ignored; `cargo clippy --workspace --all-targets -- -D warnings` and with `--features easy-personal-rs/window` — clean; `cargo fmt --check` — clean; leak gate `parity/leak_rust.py` — `0 hits over 42 canaries, 1467 surfaces`; `cd web && npm ci && npm test` — 1683 passed (50 files); `npm run build` — built; `python3 scripts/check_static.py` — ok; reviews: first reviewer on `35a94f4` FAIL (P1 F1, 2 P2, 5 P3; security review no finding), fixed; after the fix (2026-11-27) Rust 1460 passed / 0 failed / 30 ignored, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits over 1466 surfaces, build and check_static ok; own `code-review` and `security-review` calls made; second reviewer on `06ebd27` FAIL (P1 S1, 3 P2, 3 P3; security no finding), fixed; after that fix Rust 1462 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; third reviewer on `0d757b1` FAIL (P1 T1, P2 T2, 2 P3; security no finding; ux-evaluate no fail from this diff), fixed; after that fix Rust 1464 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; real run left to the auto verify. 2026-11-18 run on the old branch: Rust 1280 passed / 1 flake, web 1288
+17. Fourth review on `666f594` FAIL (P1 R1: the time at a node restarts when what places the row changes but the node does not; also at `0d757b1`; R2, R3 P2; R4, R5 P3; security no finding). The owner waived R1 for this merge and it becomes follow-up task T138 with R2-R5 — RULE: tasks/TASK_REVIEW_T113.md § Auto decisions (owner answer 2026-11-27, "Merge, fix timing later")
+Checks: tests (2026-11-27, branch `T113-r2` at `e06f72c`) `cd rust && cargo test --workspace --no-fail-fast` — 1457 passed, 0 failed, 30 ignored; `cargo clippy --workspace --all-targets -- -D warnings` and with `--features easy-personal-rs/window` — clean; `cargo fmt --check` — clean; leak gate `parity/leak_rust.py` — `0 hits over 42 canaries, 1467 surfaces`; `cd web && npm ci && npm test` — 1683 passed (50 files); `npm run build` — built; `python3 scripts/check_static.py` — ok; reviews: first reviewer on `35a94f4` FAIL (P1 F1, 2 P2, 5 P3; security review no finding), fixed; after the fix (2026-11-27) Rust 1460 passed / 0 failed / 30 ignored, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits over 1466 surfaces, build and check_static ok; own `code-review` and `security-review` calls made; second reviewer on `06ebd27` FAIL (P1 S1, 3 P2, 3 P3; security no finding), fixed; after that fix Rust 1462 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; third reviewer on `0d757b1` FAIL (P1 T1, P2 T2, 2 P3; security no finding; ux-evaluate no fail from this diff), fixed; after that fix Rust 1464 passed / 0 failed, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits; fourth reviewer on `666f594` FAIL on R1 only, waived by the owner (decision 17); real run left to the auto verify. 2026-11-18 run on the old branch: Rust 1280 passed / 1 flake, web 1288
 Memory: memory/learnings.md — 2026-11-18 T113: stop hook sees every session's tasks (+ index line); memory/decisions.md — 2026-11-27 board cleanup (T113 to be finished)
-Not done: merge (admin: after the auto verify pass); <auto verify: result>; 3 code-review P3 of 2026-11-18 left open; `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+Not done: merge (admin: after the auto verify pass); <auto verify: result>; open for T138: R1 (P1, waived), R2-R5; 3 code-review P3 of 2026-11-18, F6, F7 and ux-evaluate B-c, B-f, B-h (older) left open; `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
 
 ## Evidence
 
@@ -336,3 +337,50 @@ Copies of `0d757b1` in the session scratchpad, temp `HOME`, refusing `claude` st
 - `web`: `npm test` 50 files, 1685 passed; `npm run build` built; `scripts/check_static.py`: ok.
 - Not run: the full workspace suite, the leak gate, `lane_check.py`.
 - T1 to T3 come from throwaway probe tests and two temporary mutations in the scratch copy, since removed. All servers and browsers started here have exited.
+
+---
+
+## Fourth review (independent reviewer, 2026-11-27)
+
+Commit `666f5941ef61320b6ef17349f1cb6361c8517ac5`, diff `main...666f594`; this pass: `git diff 0d757b1..666f594 -- rust`. Verdict: **FAIL** (P0 0, P1 1, P2 2, P3 2). No code changed.
+
+Earlier findings: T1 fixed (the four cases of the third review's table keep their start; plain and easy-kit probes). T2 fixed for the reported sequence (variant in R4). T3 has a test (by reading, it needs the 5-minute limit). F6 and F7 stay open.
+
+### P1
+
+**R1. The time at a node restarts when the thing that places the row changes but the node does not.** Confidence 100 (reproduced; the same output at `0d757b1`, so this diff did not add it and did not close it). `rust/crates/core/src/live.rs:1794-1804`: `first_ts` is dated by the current cause only. `Why::Type` dates from the first record, `Why::SessionStage` from the session's stays; once the agent makes its own Skill call, `Why::OwnStage` counts only that stream's Skill calls (`stage_stay`), so all earlier time at the same step is dropped. FR-118: "from the first call of that agent at that node". Not one of the limits of decision 13.
+
+| Exact input (one session; times are mm:ss) | Row stays on | `first_ts` |
+|---|---|---|
+| main Skill `tdd` 00:00; `backend-developer` Read 00:01, Edit 05:00, Skill `tdd` 10:00 | Stage 3 | 00:01, 00:01, then **10:00** |
+| main Skill `code-review` 00:01; `general-purpose` Read 00:05, Read 03:20, Skill `code-review` 08:00 | Stage 4 | 00:05, 00:05, then **08:00** |
+| main Read 00:01; `general-purpose` Skill `code-review` 00:05; main Read 03:20, Skill `security-review` 08:00 | main session, Stage 4 | 00:05, 00:05, then **08:00** |
+
+- These are ordinary kit sessions: an implementer or reviewer reads first and then calls its skill. The panel time drops from minutes to "0s", and one more `state_version` move and snapshot are sent.
+- Action: when the new own stage is the same node the row already stood on through its type or the session's stage, keep the earlier start (from stream state, so that a warm replay agrees). Add the three cases to `live_placement.rs`, live and restart.
+
+### P2
+
+**R2. Live tail and warm replay differ when a sub-agent's type arrives after its first call (new in this diff).** Confidence 100 (reproduced; AC 5, and the guide's edge case "Sub-agent before its `agentType` arrives"). `live.rs:1703-1704` stores each call's node as computed under the name the stream has at that moment (`sub-agent` before the meta file is found). `0d757b1` compared old and new call under the same name. Input: no session stage; `Bash git log` at 00:01 with no `agent-z.meta.json`; the meta file (`Explore`) appears; `Read` at 03:20. Live: Understand since **03:20**. Restart: Understand since **00:01**. At `0d757b1` both say 00:01. It needs a late meta file, an `Explore` or `Plan` type (the types that change a call's node) and no session stage, so it is not rated P1. Action: do not let a node computed under `sub-agent` split a stay after the type is known (test live and restart), or record it as an accepted limit.
+
+**R3. No test covers the time of the two session fallbacks.** Confidence 100 (mutation). With `Why::SessionStage` made to ignore `stage_since` and `Why::SessionCall` made to look at the row's own current streams only, `live_placement` passes 18 of 18. The third review asked for one case for each fallback; the new test covers plain `OwnCall` only (it has no easy-kit case either). Action: add them with R1's tests.
+
+### P3
+
+| ID | File:line | Finding and failure scenario | Conf. | Action |
+|----|-----------|------------------------------|-------|--------|
+| R4 | `live.rs:931-947`, `:1804` | A row can come back to a node with no new call, and then `at_node_since` finds nothing and the time falls back to the first record. Three parallel `helper`s: `a` Edit 00:01 (call still open); `b` Read 00:20 and its result (row on Understand since 00:20); `c` writes text 00:40, so `b` stops counting: row on Change since **00:01**. Needs three overlapping streams of one name. | 100 | none needed now, or record it |
+| R5 | `live.rs:924` | `Stay::at` keeps one time string for every matching call while the stream stays on one node and is never trimmed; before this diff a stream kept two strings. It is dropped only with the session. Small at normal counts (roughly under 1 MB for 10,000 calls, estimated, not measured). | 75 | none needed now |
+
+### Security review (new diff only, Risk Medium)
+
+No confirmed finding and no `needs_validation` lead. The diff adds no route, output field or input source; the new list holds record times already held per stream, in memory only. Its growth (R5) needs a writer who already owns the transcript folder: no boundary crossed. No new indexing or unwrap that input can make panic (`at.get(partition_point(..))`).
+
+### Checks run by this reviewer
+
+A `git archive` copy of `666f594` in the session scratchpad, temp `HOME`, refusing `claude` stub, no ignored test run.
+- `cargo test -p easy-personal-core workflow`: 12 passed. `... live` (name filter): 11 passed. `--test live_placement`: 18 passed; `--test live_parity`: 15 passed.
+- `cargo fmt --check`: clean. `cargo clippy -p easy-personal-core --all-targets -- -D warnings`: finished with no warning shown.
+- Random probe, 1500 sessions of one record per poll: 0 cases of a row or stage change without exactly one `state_version` move, or of a move without a change. Live and restart gave the same rows in every run whose session `stage` agreed; the 21 runs where the FR-083 session stage itself depended on file order (a rule this diff does not change) were not compared.
+- R1, R2 and R4 come from throwaway probe tests (R1 and R2 also run with `0d757b1`'s `live.rs`), R3 from a temporary mutation; all in the scratch copy.
+- Not run: the app crate's tests, the web tests and build, `check_static.py`, the leak gate, `lane_check.py` (no app or web file in this pass's Rust diff).
