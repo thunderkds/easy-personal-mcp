@@ -44,6 +44,16 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 
 -->
 
+## Auto decisions
+
+Mode: auto
+1. Brought step A up to date by cherry-picking `7cd1ec5` onto `T109-r2` from `main` (conflicts kept both sides), the method the owner chose for old branches — RULE: tasks/TASK_REVIEW_T109.md § Auto decisions (owner answers 2026-11-27: "Cherry-pick, new branch", "continue till we completed all the todo and pending task")
+2. T109 delivers the editor; placing agents on own flows is follow-up T139, and the page says positions are shown on built-in flows only — RULE: tasks/TASK_REVIEW_T109.md § Auto decisions (owner answer 2026-11-27, "Editor now, placement later")
+3. AC 8 "the token never goes in a URL" is met by this task's calls (header only); `/api/live?token=` is the live route's older, recorded design and is left as it is — FACT: memory/decisions.md:234 "token in the query for that route"
+Checks: tests (2026-11-27) step A: `cargo test --workspace --no-fail-fast` — 1478 passed, 0 failed, 30 ignored; clippy (both feature sets), `cargo fmt --check` clean; leak gate 0 hits over 1491 surfaces. Step B: `npm test` — 1706 passed (51 files); `npm run build`, `check_static` ok; cargo suite again 1478 passed; real `serve` on temp folders with invented data; ux-evaluate by the implementer: pass at 375 and 1280. Reviews: <pending>; real run left to the auto verify.
+Memory: memory/decisions.md — 2026-11-27 T109: editor now, agent placement on own flows later (T139)
+Not done: merge (admin: after the auto verify pass); <auto verify: result>; agent placement on own flows (T139); `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+
 ## Evidence
 
 | Check | Result | Notes / output snippet |
