@@ -553,3 +553,69 @@ fn a_sub_agent_whose_type_never_comes_stays_one_sub_agent_row() {
     assert_eq!(names, ["sub-agent"], "{rows}");
     assert_eq!(rows[0]["steps"]["plain"], "understand");
 }
+
+/// Parallel agents of one type share a row (reviewer F1): on easy-kit the row sits on the newest *own* stage of any of them; a later
+/// call of another stream that sets no stage does not move it to the session's step.
+#[test]
+fn a_parallel_agent_with_no_skill_call_does_not_take_the_row_off_its_own_stage() {
+    let tmp = Temp::new("par-kit");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&a, &skill(true, 5, "a", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 7, "m", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(&b, &call(true, 9, "b", "mcp__x__y", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+}
+
+/// The same on a flow with no stages (reviewer F1): the row sits on the newest *matching* call of any stream of the name.
+#[test]
+fn a_parallel_agent_with_no_matching_call_does_not_take_the_row_off_its_step() {
+    let tmp = Temp::new("par-plain");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(&a, &call(true, 5, "a", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        MAIN,
+        &call(false, 6, "m", "Bash", json!({"command": "git status"})),
+    );
+    poll(&mut live, &tmp);
+    tmp.append(&b, &call(true, 8, "b", "mcp__x__y", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "general-purpose", "plain"), "change", "{got}");
+}
+
+/// The time at a node does not restart while the agent stays on it (reviewer F2): the same skill again, another skill of the same
+/// step, or a second stream of the same name reaching that step.
+#[test]
+fn the_first_time_at_a_step_stays_while_the_step_does() {
+    let tmp = Temp::new("since");
+    let mut live = primed(&tmp);
+    let a = sub(&tmp, "a1", "general-purpose");
+    let b = sub(&tmp, "b2", "general-purpose");
+    tmp.append(MAIN, &skill(false, 5, "m1", "code-review"));
+    tmp.append(&a, &skill(true, 5, "a1", "tdd"));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 8, "m2", "security-review"));
+    tmp.append(&a, &skill(true, 8, "a2", "tdd"));
+    tmp.append(&b, &skill(true, 9, "b1", "tdd"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "easy-kit"), "4", "{got}");
+    assert_eq!(
+        got["main session"]["first_ts"], "2026-01-20T00:00:05.000000Z",
+        "{got}"
+    );
+    assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
+    assert_eq!(
+        got["general-purpose"]["first_ts"], "2026-01-20T00:00:05.000000Z",
+        "{got}"
+    );
+}

@@ -43,7 +43,7 @@ Keep placement in `WorkflowView.jsx`; on easy-kit let a sub-agent use its own ty
 Option C is the 50%-less-code version of A. A is still recommended, because C keeps the split ownership the owner wants removed. Inside A, the code is cut by: no per-tool history (keep only the newest mapped tool/command per stream), no Stage 5 hook detection (cut list).
 
 ## Recommended Path
-**Option A.** Tie rule: an agent type listed on several steps goes to the one that holds the session's stage, else the first. No signal → the session's stage (today's behaviour), so nothing disappears.
+**Option A.** Tie rule: an agent type listed on several steps goes to the one that holds the session's stage, else the first. *(Superseded 2026-11-18 and re-debated 2026-11-27: it goes to the session's stage step, never the first listed; PRD FR-118.)* No signal → the session's stage (today's behaviour), so nothing disappears.
 
 ## Surgical Scope
 **Touch**: `rust/crates/core/src/live.rs` (Stream fields, set_stage per stream, snapshot `agents`), `rust/crates/core/src/workflow.rs` (`place`, tests), `web/src/WorkflowView.jsx` (render the server's steps), their tests, `PRD.md` (FR-118 amendment).

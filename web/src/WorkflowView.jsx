@@ -20,19 +20,16 @@ const stepsOf = (flow) => list(flow?.steps)
 const stepIn = (flow, id) =>
   id === null || id === undefined ? null : (stepsOf(flow).find((s) => s.id === String(id)) ?? { id: String(id), name: `Stage ${id}`, parts: [], agents: [], signals: {} })
 
-/** The agent a feed row belongs to, as the live service names it: the sub-agent type, "sub-agent" or "main session". A row's `who` is the type, "sub-agent" or "main" (LiveView). */
+/** The agent a feed row belongs to, as the live service names it: the sub-agent type, "sub-agent" or "main session". An event's `who` is the type, "sub-agent" or "main" (LiveView `whoMade`). */
 const agentName = (who) => (who === 'main' ? 'main session' : who)
 const seenKey = (sessionId, agent) => `${sessionId}\n${agent}`
 const later = (a, b) => (Date.parse(b) > Date.parse(a) || !(Date.parse(a) > 0) ? b : a)
 
-/** The newest feed row the page holds for each (session, agent). A snapshot is sent only when placement changes, so this keeps an agent's `last_ts` fresh (the working filter and the panel time, never the step). */
+/** The newest live event the page saw for each (session, agent). A snapshot is sent only when placement changes, so this keeps an agent's `last_ts` fresh (the working filter and the panel time, never the step). */
 function newestSeen(sessions) {
   const seen = new Map()
   for (const s of sessions) {
-    for (const item of s.feed) {
-      const key = seenKey(s.session_id, agentName(item.who))
-      seen.set(key, seen.has(key) ? later(seen.get(key), item.ts) : item.ts)
-    }
+    for (const [who, ts] of s.seen ?? []) seen.set(seenKey(s.session_id, agentName(who)), ts)
   }
   return seen
 }
@@ -40,7 +37,7 @@ function newestSeen(sessions) {
 /**
  * The flow of one live session and where the live service put each of its agents on it (FR-118). Flow: the one its project is assigned to, else easy-kit when its
  * stage is known, else plain. Each `agents` row of the snapshot carries `steps[flow.id]`, the step id or null; the page decides nothing. `rows` has one entry for each
- * agent: `step` is null while it is not known yet, `first` and `last` its times, `last` raised to the newest feed row `seen` holds for it. A session of an older server has no `agents`: no rows.
+ * agent: `step` is null while it is not known yet, `first` and `last` its times, `last` raised to the newest live event `seen` holds for it. A session of an older server has no `agents`: no rows.
  */
 export function placeSession(session, flows, projects, seen = new Map()) {
   const all = list(flows)

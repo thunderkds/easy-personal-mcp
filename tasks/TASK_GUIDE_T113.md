@@ -33,7 +33,7 @@
 3. easy-kit step of an agent, in order: its own stage → the step holding it; else its sub-agent type when exactly one step lists it in `signals.agents` → that step; a type listed on several steps (`qa-expert` on 4 and 5, `common-infrastructure` on 1 and 3) cannot tell them apart and → the session stage's step (never "the first listed"), `null` without a session stage; else the session stage's step; else `null`. A stage no step holds → that stage id (the page's extra node, as today).
 4. Plain (and any non-kit built-in) step of an agent: the step its newest matching call points at (tool name, Bash first word, sub-agent type, Skill), else the session's step on that flow, else `null` — today's `workingAgents` rule, now in Rust, in `workflow.rs`.
 5. Any change to an agent's step, `first_ts` at that step, or a new agent bumps `state_version` once; warm replay / restart yields the same `agents`.
-6. `WorkflowView.jsx` places from `session.agents` only: no `matches`, no flow-signal logic left in the page. It keeps the 5-minute working filter and the "step not known yet" line. *Amended 2026-11-18 (step A report, risk 1):* a snapshot is sent only when placement changes, so a busy agent's `agents[].last_ts` can be old; the page may raise an agent's `last_ts` from the newest feed row it holds for that (session, agent) — for the working filter and the panel time only, never for the step. A snapshot from an older server (no `agents`) shows nothing placed, without an error.
+6. `WorkflowView.jsx` places from `session.agents` only: no `matches`, no flow-signal logic left in the page. It keeps the 5-minute working filter and the "step not known yet" line. *Amended 2026-11-18 (step A report, risk 1):* a snapshot is sent only when placement changes, so a busy agent's `agents[].last_ts` can be old; the page may raise an agent's `last_ts` from the newest feed row it holds for that (session, agent) — for the working filter and the panel time only, never for the step. *Amended 2026-11-27 (Debate, 2 Advocates):* from the newest **live event** of that (session, agent), kept per session apart from the 50-row feed. A snapshot from an older server (no `agents`) shows nothing placed, without an error.
 7. Nothing new leaves the process beyond agent types, step ids and times (NFR-002): `scripts/leak_rust.py` 0 hits.
 8. Test fixture: a session whose main thread ran `code-review` and whose `backend-developer` sub-agent is editing files shows the main session on Stage 4 and the backend-developer on Stage 3.
 
@@ -91,6 +91,9 @@ Option A of `BRAINSTORMING_LOG_WORKFLOWPLACE.md`.
 - 2026-11-18 Owner chose Option A (server places every agent) over C (stage only) and B (page only).
 - 2026-11-18 DEBATE easy-kit sub-agent type listed on several steps (qa-expert 4/5, common-infrastructure 1/3): which step? → one-step types keep their step; multi-step types go to the session stage's step (Advocate 1: C, session stage for all, PRD.md:216; Advocate 2: C, same + fix workflow.rs:540 comment) ⚠ decided for you — please review (reports/question_T113_tie-rule_20261118T184942.html)
 - 2026-11-18 DEBATE busy agent's last_ts between snapshots → page raises it from its newest feed row, never the step (Advocate 1: A in applyLive; Advocate 2: A from feed rows) ⚠ decided for you — please review (reports/question_T113_freshness_20261118T184942.html)
+
+- 2026-11-27 DEBATE (re-run) easy-kit type on several steps → session stage step, never first listed (2 Advocates agree)
+- 2026-11-27 DEBATE (re-run) busy agent freshness → per-agent map from every live event (2 Advocates agree)
 
 ## Completion checklist
 - [x] Implementation done

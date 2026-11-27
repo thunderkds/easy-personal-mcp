@@ -1093,7 +1093,7 @@ mod tests {
                     tail.placement_moves() - versions.1,
                 );
                 versions = (tail.state_version(), tail.placement_moves());
-                if !python_snapshot && moved == placed {
+                if !python_snapshot && placed > 0 && moved == placed {
                     got.retain(|m| m[0] != "snapshot");
                 }
                 total += 1;

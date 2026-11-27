@@ -469,6 +469,22 @@ describe('working nodes and the panel (AC5-AC7)', () => {
     await waitFor(() => expect(node('Stage 3 · Execute')).toHaveAccessibleName('Stage 3 · Execute · 1 working'))
   })
 
+  it('keeps a quiet agent working after its feed row left the 50 shared rows of the session', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    snapshot(session('s1', { stage: '3', agents: [row('backend-developer', '3', 'change', { last_ts: ago(6 * 60_000) })] }))
+    await send(call('s1', { agent: 'backend-developer', ts: ago(60_000) }), ...Array.from({ length: 60 }, () => own('s1', { ts: ago(30_000) })))
+    await waitFor(() => expect(node('Stage 3 · Execute')).toHaveAccessibleName('Stage 3 · Execute · 1 working'))
+  })
+
+  it('counts a successful result, which the feed does not keep, as activity of its agent', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    snapshot(session('s1', { stage: '3', agents: [row('backend-developer', '3', 'change', { last_ts: ago(6 * 60_000) })] }))
+    await send(call('s1', { agent: 'backend-developer', kind: 'tool_result', is_error: false, ts: ago(60_000) }))
+    await waitFor(() => expect(node('Stage 3 · Execute')).toHaveAccessibleName('Stage 3 · Execute · 1 working'))
+  })
+
   it('opens the panel on hover, focus and click, with one row per working agent: project, agent, time', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')

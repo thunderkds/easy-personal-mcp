@@ -37,13 +37,17 @@ With `/verify (yours)`, your pass goes in the `verify` row below: Result `☑ pa
 Mode: auto
 1. Server places every (session, agent); the page only draws — FACT: BRAINSTORMING_LOG_WORKFLOWPLACE.md:67 "Option A — server places every (session, agent). Owner, 2026-11-18."
 2. Stage 5 from a hook-written verify left out of T113 (no confirmed transcript signal; on the guide's Cut list, no AC narrowed) — RULE: CLAUDE.md:186 "Build the vital slice of what was requested and record the rest as a cut list; a cut never narrows an Acceptance Criterion"
-3. A sub-agent type on one easy-kit step is placed there; a type on several (`qa-expert` 4/5, `common-infrastructure` 1/3) goes to the session's stage step, never "the first listed" — DEBATED: B-split (Advocate 1: C — easy-kit `signals.agents` is display-only, every agent on the session stage step, PRD.md:216; Advocate 2: C — same, and fix the stale comment workflow.rs:540-541). Both read `main`, where step A is not yet, and cite the FR-118 sentence T113 replaces; their shared point (an ambiguous type cannot tell Review from Integrate) is taken for multi-step types, and the owner's choice keeps type placement for one-step types: BRAINSTORMING_LOG_WORKFLOWPLACE.md:22 "sub-agents placed by their own type" ⚠ decided for you — please review
+3. A sub-agent type on one easy-kit step is placed there; a type on several (`qa-expert` 4/5, `common-infrastructure` 1/3) goes to the session's stage step, never "the first listed" — DEBATED: session stage step, null without one, code unchanged (Advocate 1: session stage step, never the first listed, tasks/TASK_GUIDE_T113.md:33; Advocate 2: same, BRAINSTORMING_LOG_WORKFLOWPLACE.md:46 says "else the first" and is marked superseded). Re-run 2026-11-27 on the replayed code (the 2026-11-18 Advocates proposed session stage for every type). This differs from the Option A text the owner picked ⚠ decided for you — please review
 4. Step A is a background `backend-developer` (sonnet) in worktree `easy-personal-mcp-wt/T113`; T114's live worktree and its uncommitted KANBAN row are left untouched — RULE: tasks/TASK_GUIDE_T113.md § Files must NOT touch
-5. AC 6 amended: the page raises an agent's `last_ts` to the newest feed row it holds (working filter and panel time only, never the step); no per-call snapshot — DEBATED: A (Advocate 1: A, but in the `applyLive` reducer since feed rows are capped at 50 — web/src/LiveView.jsx:10; Advocate 2: A from feed rows, larger-of, one name map — web/src/LiveView.jsx:124 "last_ts: e.ts,"). Both agree on A; feed rows are tool calls, which is what "working" counts (web/src/WorkflowView.jsx:8); built in step B (`9ceff5d`), name map at web/src/WorkflowView.jsx:24 ⚠ decided for you — please review
+5. AC 6 amended again: the page raises an agent's `last_ts` from the newest live event of that (session, agent), kept per session apart from the 50-row feed (working filter and panel time only, never the step) — DEBATED: per-agent map from every live event (Advocate 1: that map, web/src/LiveView.jsx:153 shows the shared 50-row cap; Advocate 2: the same map). Re-run 2026-11-27; the 2026-11-18 choice (read the feed rows) could show a busy agent as idle ⚠ decided for you — please review
 6. Step A added `agents` to `live_feed.rs` `SESSION_KEYS` and masks the Rust-only `agents` (and a forward-running `state_version`) in the Python-oracle tests — FACT: rust/crates/app/src/live_feed.rs:54 "/// Python's `_SESSION_KEYS` (no cache counts), and `agents` (Rust only, T113: the step of each agent on each flow)."
 7. `LiveView.jsx` kept to minimal lines (T118/T119 in another session rewrite that file; T115 also edits `live.rs`/`live_feed.rs`, so the second to merge resolves conflicts) — RULE: CLAUDE.md:187 "Touch only required code. Match existing style exactly."
 8. Brought up to date for merge as one squashed cherry-pick (`2a5bc16` of `40737ad..84bdeb7`) onto `T113-r2` from `main`; two conflicts (README tab paragraph, `LiveView.jsx` `fromSnapshot`) kept both sides; the 2026-11-18 verify row was reset to the template row because it names old code (it stays in the history of branch `T113`) — RULE: tasks/TASK_REVIEW_T113.md § Auto decisions (owner answers 2026-11-27: "Finish T113", "Cherry-pick, new branch")
-Checks: tests (2026-11-27, branch `T113-r2` at `e06f72c`) `cd rust && cargo test --workspace --no-fail-fast` — 1457 passed, 0 failed, 30 ignored; `cargo clippy --workspace --all-targets -- -D warnings` and with `--features easy-personal-rs/window` — clean; `cargo fmt --check` — clean; leak gate `parity/leak_rust.py` — `0 hits over 42 canaries, 1467 surfaces`; `cd web && npm ci && npm test` — 1683 passed (50 files); `npm run build` — built; `python3 scripts/check_static.py` — ok; reviews: <pending>; real run left to the auto verify. 2026-11-18 run on the old branch: Rust 1280 passed / 1 flake, web 1288
+9. Reviewer F1 (parallel agents of one type placed from the stream with the newest call) fixed: newest own stage and newest matching call over all streams of the name, 2 tests — FACT: tasks/TASK_GUIDE_T113.md:33 "easy-kit step of an agent, in order: its own stage"
+10. Reviewer F2 (time at a node restarted while the step did not change) fixed: a stream keeps `stage_since`, and a row's start is that of the earliest stream now at the step, 1 test — FACT: PRD.md:218 "from the first call of that agent at that node seen by the live service"
+11. Reviewer F4 and F8 fixed; F5 closed by the FR-118 wording that came with decision 5; F6 and F7 stay open; F3 (`ux-evaluate`) goes to the second reviewer — RULE: .claude/skills/code-review/SKILL.md § Severity Scale
+12. These two debates were re-run because this session's trace held no Advocate call for them; they count as the same two questions, not a third and fourth Debate — RULE: docs/claude-md/tracks.md § Debate size by Risk
+Checks: tests (2026-11-27, branch `T113-r2` at `e06f72c`) `cd rust && cargo test --workspace --no-fail-fast` — 1457 passed, 0 failed, 30 ignored; `cargo clippy --workspace --all-targets -- -D warnings` and with `--features easy-personal-rs/window` — clean; `cargo fmt --check` — clean; leak gate `parity/leak_rust.py` — `0 hits over 42 canaries, 1467 surfaces`; `cd web && npm ci && npm test` — 1683 passed (50 files); `npm run build` — built; `python3 scripts/check_static.py` — ok; reviews: first reviewer on `35a94f4` FAIL (P1 F1, 2 P2, 5 P3; security review no finding), fixed; after the fix (2026-11-27) Rust 1460 passed / 0 failed / 30 ignored, web 1685 passed, clippy (both) and fmt clean, leak gate 0 hits over 1466 surfaces, build and check_static ok; own `code-review` and `security-review` calls made; real run left to the auto verify. 2026-11-18 run on the old branch: Rust 1280 passed / 1 flake, web 1288
 Memory: memory/learnings.md — 2026-11-18 T113: stop hook sees every session's tasks (+ index line); memory/decisions.md — 2026-11-27 board cleanup (T113 to be finished)
 Not done: merge (admin: after the auto verify pass); <auto verify: result>; 3 code-review P3 of 2026-11-18 left open; `html-report` pages and the companion score not made; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
 
@@ -52,11 +56,11 @@ Not done: merge (admin: after the auto verify pass); <auto verify: result>; 3 co
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/tests/live_placement.rs` (11 tests: AC 1-5, 8, H1/H2 repros, eviction, meta timeout); `rust/crates/core/src/workflow.rs` unit tests (`place`, `place_why`, tie rule); `web/src/WorkflowView.test.jsx` (server-driven placement, AC 8 page test, no `agents`, last_ts raise) |
-| Verification command run | ☑ pass | 2026-11-18 at `8813601`: `cargo test --workspace --no-fail-fast` 1280 passed / 1 failed / 28 ignored (the failure: `store_check` signal-timing test, fails on `main` c3fd18b too — 2 of 12 there — and 12/12 alone on T113); `live_placement` 11/11; `live_parity` 15/15; `live_feed` 25/25; `npx vitest run` 1288 passed; `npm run build` ok; `check_static: ok`; fmt + clippy clean |
+| Verification command run | ☑ pass | 2026-11-27, `T113-r2` after the review fixes: `cd rust && cargo test --workspace --no-fail-fast` → `exit=0`, `passed 1460 failed 0 ignored 30`; `cd web && npm test` → `Test Files  50 passed (50)`, `Tests  1685 passed (1685)`; `npm run build` → `✓ built in 341ms`; `check_static: ok`; clippy (both feature sets) and `cargo fmt --check` clean; leak gate `leak check: 0 hits over 42 canaries, 1466 surfaces` |
 | Negative cases hold | ☑ pass | Red runs before each fix: AC 8 test failed at `f06ff5a` ("no agents in {...}"), page AC 8 test failed at `8d7ec09` ("Received: Stage 3 · Execute"), tie-rule test failed before `c87e45f` (`common-infrastructure` → `Some("1")`), H2 and H1 repro tests failed before `8813601` |
 | verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | `git diff main...T113` (11 files) + callers: `live_feed.rs` stream, `LiveView.jsx` snapshot path, parity/oracle tests; security-review scoped to the same diff (the built-in diff vs `github/main` was out of scope) |
-| Full smoke suite still green (no regression) | ☑ pass | Same runs as the verification row; the one Rust failure is pre-existing on `main` (signal timing under load) |
+| Full smoke suite still green (no regression) | ☑ pass | 2026-11-27: Rust 1460 / 0 failed, web 1685 passed |
 | **Companion score (easy-verifier)** | ☑ N/A | not run: the `score` skill was not invoked for T113 (optional tool) |
 | **UI: Visual regression (diff or verdict pasted)** | ☑ pass | No drawing change; LLM verdict on `/tmp/claude-1000/-home-hungnguyenhuu-workspace-pets-hungnguyen111-easy-personal-mcp/bbe4b11d-c3e6-4424-b540-25944aa8523c/scratchpad/shots/workflow-1280.png`: same node graph, highlight and panel; Stage 2: 1, Stage 3: 2 (backend-developer 8m, frontend-developer 1m), Stage 4: 1 working |
 | **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ N/A | no CSS or markup change (`app.css` untouched; `git diff main...T113 -- web/src/app.css` empty) |
@@ -115,3 +119,57 @@ session stage: 4 code-review
 
 **WITNESS**: [who ran it and when — derived from `memory/event-trace/T113.jsonl`, never the
 implementing agent alone]
+
+---
+
+## Review findings (independent reviewer, 2026-11-27)
+
+Commit `35a94f4bef7c8dc20c345d5af9bb83db7d790e67`, diff `main...35a94f4` (main = `6010923`). Verdict: **FAIL** (P0 0, P1 1, P2 2, P3 5). No fix applied.
+
+`lane: C2, 12 files, 1654 lines, EXCEEDS (lines 1654 > 500); unpredicted: README.md, rust/README.md, rust/crates/core/tests/live_parity.rs, rust/crates/core/tests/live_placement.rs, tasks/TASK_GUIDE_T113.md` (warn only).
+
+### Replay and agreement with today's main
+
+- `live.rs`, `live_feed.rs`, `workflow.rs`, `WorkflowView.jsx`: the added and removed lines are identical to those of the original `d1ca7fd..84bdeb7`. `LiveView.jsx` differs only by main's `proc` and `queued` comparisons, kept next to the new `agents` one. The README paragraph keeps both sides.
+- main's newer snapshot extras (`name`, `proc`, `queued`, pending cards, reply flags) are added after `SESSION_KEYS` picks the fields; `agents` does not collide with them. The equality check in `fromSnapshot` covers `agents`.
+- No code on main still imports the removed placement functions; only `WorkflowView.test.jsx` imports the kept names, with the new signatures. The other `snapshot()` readers (tray, alerts, answer bridge) do not read `agents`.
+
+### P1
+
+**F1. Parallel agents of one type: the row drops the agent's own stage and newest matching call.** Confidence 100 (reproduced). `rust/crates/core/src/live.rs:1704-1712` picks one lead stream by newest tool call (matching or not), and `:1720-1731` places the whole row from that stream alone. AC 2, AC 3 and AC 4 describe the agent (one row per type), and main's `workingAgents` took the newest matching call over all of that agent's calls.
+- easy-kit: `general-purpose` stream A ran Skill `tdd` and Edit: step `3`. The main session runs `code-review`; a second `general-purpose` stream B makes one MCP call: the row moves to step `4`, although A's own stage is `3`.
+- plain: stream A (`general-purpose`) made an Edit: `change`. Main runs `git status`; stream B makes one MCP call: the row moves to `ship`, the main session's call, although the agent's own newest matching call is still the Edit.
+- Action: for each name, take the newest own stage and the newest kept call over all its streams (stream path breaks a tie), then call `place_why` once. Add both cases to `live_placement.rs` (live and warm replay).
+
+### P2
+
+**F2. "Time taken" restarts while the agent stays on the same node.** Confidence 100 (reproduced). `rust/crates/core/src/live.rs:1624-1629` moves `stage_ts` on every mapped Skill call, also when the step does not change; `:1613-1618` moves the session's `stage_ts` for another skill of the same stage; `:1730-1731` (and `SessionCall` below it) take the `since` of whichever stream now leads. `tdd` at 00:01, Edit at 00:03, `tdd` again at 00:08: `first_ts` goes 00:01 to 00:08. Same for `code-review` then `security-review` (both Stage 4), and by reading for `1` then `1.5` (both node 1). FR-118 and AC 5 say the time runs from the first call at that node. Each reset also sends one more snapshot. Action: keep a separate "since" that moves only when the step changes (leave the FR-083 `stage_ts` rule as it is); test it.
+
+**F3. ux-evaluate: not checked on the replayed branch.** Confidence 100. The diff changes no CSS or markup, but the two screenshots cited in the Evidence table are in an old session folder that no longer exists, and main has changed the Workflow node and pill sizes since. Action: take the 375 and 1280 shots in the auto verify, or record the waiver.
+
+### P3
+
+| ID | File:line | Finding and failure scenario | Conf. | Action |
+|----|-----------|------------------------------|-------|--------|
+| F4 | `rust/crates/app/src/live_feed.rs:1096` | The Python oracle test now drops a snapshot also when `moved == placed == 0`, so a spurious snapshot passes it. Shown by mutation: with a snapshot forced on every step, `the_stream_equals_python_live_stream_for_every_oracle_case` still passes (other `live_feed` tests do fail). | 100 | require `placed > 0` as well |
+| F5 | `rust/crates/core/src/live.rs:1449-1450`, `web/src/WorkflowView.jsx:61` | "Working" now follows the agent's newest record of any kind, not its newest call (FR-118 still says "a call in the last 5 minutes"). A session with only a text answer gets a row and counts as working. A fresh tab and a long-open tab can differ, because the page raises `last_ts` from calls only. | 100 | move `last_ts` on calls only, or reword FR-118 |
+| F6 | `rust/crates/core/src/live.rs:903-907`, `:1471-1474` | A sidechain record inside the main transcript file is named `main session`, and its Skill call sets the main session's own stage (main ran `code-review`, inline sidechain ran `tdd`: main shows `3`; no `sub-agent` row, AC 1/2). The naming half was recorded open on 2026-11-18. Repo fixtures put sidechains in `subagents/` files only. | 100 for the behaviour | record, or key the stream by `(path, is_sidechain)` |
+| F7 | `rust/crates/core/src/live.rs:1501-1506` | All rows are rebuilt for every tool record while the tail lock is held. Release build, 30,000 records in 300 streams, one poll: 126 ms with the block off, 355 ms with one agent type, 6.7 s with 300 distinct types (not a realistic count). | 100 (measured) | none needed now |
+| F8 | `rust/crates/core/src/live.rs:1623`, `:1062`; `rust/crates/core/src/workflow.rs:39`; `PRD.md:217` | Stale wording: `place_agents` does not exist; the `state_version` doc omits agent placement; two places still say signals put "a session" on a step. | 100 | edit the four lines |
+
+Note for T109 (already on the cut list, not counted): a repo assigned to an owner flow gets no `steps`, so all its agents will read "step not known yet" until the server places owner flows.
+
+Entry points (`GET /api/live`, the Workflow tab) are reachable. Startup-reads check of the implementing agents: not checked (their final reports are not in the repo).
+
+### Security review (Risk Medium)
+
+No confirmed finding and no `needs_validation` lead. Boundary checked: local transcript and meta files to the token-guarded `/api/live` page. Rejected leads: agent type text leaking private data (`meta_agent_type` passes it through `safe`, and live events already send it, DDR-0004); script injection through an agent name (React text only); `agents` reaching tray or alerts output (they pick their own fields; leak gate 0 hits). Many streams slowing the tail needs a writer who already owns the transcript folder: no boundary crossed (see F7).
+
+### Checks run by this reviewer
+
+On a copy of `35a94f4` in the session scratchpad, with a temporary `HOME` and a refusing `claude` stub; no ignored test run.
+- `cargo test --workspace --no-fail-fast`: first run 1399 passed, 58 failed, 30 ignored. The failures came from this sandbox (socket paths too long; one test refuses a target folder under `/tmp`). The three failing targets rerun with short temp paths: 484, 18 and 9 passed, 0 failed.
+- `cargo clippy --workspace --all-targets -- -D warnings`: clean. `cargo fmt --check`: clean. The `window` feature build was not run.
+- `parity/leak_rust.py`: `0 hits over 42 canaries, 1466 surfaces`.
+- `npx vitest run`: 50 files, 1683 passed. `npm run build`: built. `scripts/check_static.py`: ok.
+- F1, F2, F5, F6, F7 come from throwaway probe tests in the copy; F4 from a temporary mutation there.

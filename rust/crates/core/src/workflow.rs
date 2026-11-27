@@ -36,7 +36,7 @@ const STAGE_SKILLS: [(&str, &[&str]); 7] = [
     ("5", &["verify", "ship", "delivery-report"]),
 ];
 
-/// What puts a session on a step. `skills` are not stored here: they are the `STAGE_SKILLS` of the step's `stages`.
+/// What puts a session or one of its agents on a step. `skills` are not stored here: they are the `STAGE_SKILLS` of the step's `stages`.
 struct Signals {
     stages: &'static [&'static str],
     agents: &'static [&'static str],
@@ -352,7 +352,7 @@ fn step_of(flow: &Flow, seen: &Seen) -> Option<&'static str> {
 }
 
 /// The step of a stage on easy-kit: the step that holds it, else the stage id itself (the page draws it as an extra node).
-fn kit_step(stage: &'static str) -> &'static str {
+pub(crate) fn kit_step(stage: &'static str) -> &'static str {
     EASY_KIT
         .steps
         .iter()
