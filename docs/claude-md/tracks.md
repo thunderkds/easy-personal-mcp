@@ -9,7 +9,14 @@ Every implementation request goes on one of two tracks:
 - **Minimal track** — small, low-risk work. The Supervisor writes the code itself and runs straight
   through: test first, change, a `/simplify` pass, real run. No process stop. It ends with a **Decision record**.
 - **Extended track** — big, risky or multi-session work. This is the full Stage 0–5 pipeline
-  (`docs/claude-md/pipeline-stages.md`), unchanged.
+  (`docs/claude-md/pipeline-stages.md`), unchanged. Since T341 (DDR-0011) the Supervisor writes the code
+  itself here too, in the task's worktree, test first. One fresh-context reviewer spawn per task
+  (`Reviewer: <ID>`, `pipeline-stages.md` Stage 4) keeps the review independent.
+  **The merge gate requires it**: it refuses the merge of an extended-track task branch, and the narrowed push of one,
+  until a hook-written `ReviewerDone` record shows that reviewer ran on the code being merged
+  (`trace_shows_review`). The `SubagentStop` hook writes that record when the reviewer ends, so the
+  spawn may run in the background. A task is extended track when its guide is at the branch tip, in the main
+  checkout, or in a commit of `main..tip`. A minimal-track task has no guide, so the gate does not check it.
 
 The rule below picks the track, never how small a task feels.
 
@@ -90,6 +97,8 @@ Stage 4 skills. In auto mode, the Debate's read-only `Explore` Advocates are one
 6. **Record.** Append the Decision record to `tasks/MINIMAL_LOG.md`, newest first, with every field of the template: the `## <ID> — <title> · <track>` heading, `Asked:`, `Decisions:`, `Checked:`, `Files:`, `Not done:`. If the file does not exist, create it from `templates/MINIMAL_LOG_template.md`. The same block is the Supervisor's final chat message.
 7. **Board.** Add one board row under Ready for Review in `PROJECT_KANBAN.md`, marked `| Track: minimal | Record: tasks/MINIMAL_LOG.md` at its end. Commit on the task branch without asking: the commit is part of this step.
 
+After the user merges the task and the row is in Done, run `python3 scripts/cleanup_task.py <ID>` from the main checkout. It removes the task's worktree and its merged branch, and refuses unmerged or uncommitted work or a process still running in the worktree (T327).
+
 **The only stop.** When the request itself is unclear (it has more than one reasonable reading), ask one
 clear question and stop. Asking is cheaper than undoing a wrong guess. In auto mode, a Debate settles it
 instead (`## Auto mode`). A question about a fact in the code is not a stop: read the code and go on.
@@ -156,8 +165,8 @@ runs and `post_tool_sensitive_approval.py` moves that entry's files to `.claude/
 (gitignored), only when the permission mode is `default` or `auto`. Approval covers files only, never a
 folder. A later Edit or Write of an approved file in that task gets no prompt from the hook. When a symlink
 makes the file differ from the path as written, the ask names both (`config/prod.json → .env`). With no active
-task, every call asks. `.claude/state`, everything in it, and any file named `sensitive-approvals.json*` are
-always sensitive. To withdraw all approvals, delete the file. Board mode `local` does not read or write any of
+task, every call asks. `.claude/state`, everything in it, any file named `sensitive-approvals.json*`, and
+the list itself (any file named `sensitive-paths.txt`, T316) are always sensitive. To withdraw all approvals, delete the file. Board mode `local` does not read or write any of
 it.
 
 ---
@@ -251,7 +260,7 @@ is logged `RULE`, `FACT` or `SAFER OPTION`, not `DEBATED`. At Risk Medium or Hig
 | 16 | Stage 4 pull moment 3 (board mode `online`): "review against the new version?" | Review against the new version. | `RULE` |
 | 17 | Stage 4 item 7: a finding whose fix needs a choice | Debate. | `DEBATED` ⚠ |
 | 18 | Stage 5 item 1: `/verify` (never in the Supervisor's own session) | The Supervisor starts the headless auto verify run (T182; every task since T203) with `python3 .claude/hooks/stop_auto_verify.py --start <ID>`, and writes its own real-run check under `Checks:` as `auto-checked, not /verify`. The `verify` Evidence row stays unchecked until that run fills it from a real `/verify`, or the user does: a blocked run falls back to `/verify (yours)` (with `[admin]`, after its one retry: `### Admin tag`). | `Checks:` / `Not done:` |
-| 19 | Stage 5 items 3–6: memory update, merge, Done, `ship` | Memory update: the Supervisor runs the diff-driven pass before it stops, and writes the `Memory:` line. Done: after an auto verify pass, the hook moves the row (`### Auto close-out`). Merge, push and `ship`: never in auto mode, except the merge and push that `[admin]` allows (`### Admin tag`). With `[admin]`, the Supervisor also runs `ship` after the merge, as a plan only, never a deploy. The task waits in Ready for Review until the hook moves it. | `Memory:` / `Closed:` / `Not done:` |
+| 19 | Stage 5 items 3–6: memory update, merge, Done, `release-plan` | Memory update: the Supervisor runs the diff-driven pass before it stops, and writes the `Memory:` line. Done: after an auto verify pass, the hook moves the row (`### Auto close-out`). Merge, push and `release-plan`: never in auto mode, except the merge and push that `[admin]` allows (`### Admin tag`). With `[admin]`, the Supervisor also runs `release-plan` after the merge, as a plan only, never a deploy. The task waits in Ready for Review until the hook moves it. | `Memory:` / `Closed:` / `Not done:` |
 | 20 | `AGENTS.md` self-monitoring: "want me to compact before continuing?" | Do not ask. Near the session's context or usage limit, stop at a clean point (see Edge cases). | `Paused:` |
 | 21 | Minimal track: an unclear request (its one stop) | By `### Debate size by Risk`. At Risk Low (the minimal track's own level) the Supervisor decides the reading and logs why. | `RULE` / `SAFER OPTION` ⚠ |
 
@@ -413,7 +422,8 @@ which file holds its report. The auto-mode check above reads the same module, so
 disagree about which tasks are in auto mode.
 
 The hook then starts one new headless session in the task's checkout (the main checkout or its worktree):
-`claude -p "/verify <ID>" --max-budget-usd 2 --output-format json`. The session uses your normal permission
+`claude -p "/verify <ID>" --max-budget-usd 2 --output-format json` (when the branch changes a shell test
+suite, the request also names it and asks for a real run: T368, below). The session uses your normal permission
 settings, never `--dangerously-skip-permissions`. The hook returns at once: the run is detached in its own
 session (`setsid`). `CLAUDE_AUTO_VERIFY_BUDGET_USD` changes the budget, and `CLAUDE_AUTO_VERIFY_TIMEOUT_S`
 the time limit (default 1800). The run writes its output to `.claude/verify-runs/<ID>-<commit>.log`
@@ -483,6 +493,11 @@ this list, the hook writes `☑ pass` with the Notes
 - a `*.md` file in the repository root, except `AGENTS.md`, `CLAUDE.md`, `CLAUDE_LEGACY.md`,
   `PROJECT_KANBAN.md`, `PROJECT_SPEC.md`, `PROJECT_KANBAN_SITE.md` and `PROJECT_SPEC_SITE.md`.
 
+A `tests/**/test_*.sh` suite is never in the list, so a SKIP on it is `blocked`. When the branch
+changes one (added or modified, a regular file with a safe name, not under `tests/lib/`), the hook
+names each such suite in the `/verify` request and asks for PASS or FAIL by its exit code (T368,
+`verify_record.shell_suites_changed`); a branch with no changed suite gets `/verify <ID>` alone.
+
 Everything else has a runtime surface, for example `skills/`, `agents/`, `templates/`,
 `docs/claude-md/`, `AGENTS.md`, `CLAUDE.md`, `.claude/`, `lib/`, `scripts/`, `site/`, code, and a `.py`,
 `.sh` or `.html` file under `tasks/`, `memory/` or `docs/`. An accepted risk: a `test_*.py` file still runs
@@ -499,7 +514,7 @@ ref cannot show a fake commit.
 
 After an auto verify **pass**, the same detached run closes the task out (T189,
 `.claude/hooks/lib/auto_closeout.py`). It moves the task's row from `### Ready for Review` to `### Done`.
-It is not a merge: the branch stays unmerged, and the merge, the push and `ship` stay yours (with `[admin]`, see
+It is not a merge: the branch stays unmerged, and the merge, the push and `release-plan` stay yours (with `[admin]`, see
 `### Admin tag` for the merge and the push). A `fail` or
 `blocked` result leaves the row where it is.
 
@@ -572,10 +587,10 @@ With `[auto]`, these stay the user's:
 - merge;
 - pull;
 - push;
-- `ship`.
+- `release-plan`.
 
 With `[admin]`, the Supervisor may also merge and push, only as `### Admin tag` says; a pull stays the
-user's. With `[admin]`, it also runs `ship`, as a plan only, never a deploy. The memory pass and the move
+user's. With `[admin]`, it also runs `release-plan`, as a plan only, never a deploy. The memory pass and the move
 to Done are automatic: see `### Final report` (`Memory:`) and `### Auto close-out`.
 
 ### Admin tag
@@ -618,11 +633,43 @@ unsettled Debate, and it says so in one line after the track line: `[admin]: I s
 The only hand-backs left under `[admin]` are the `### Stops that stay` list, `Approved by` on a new
 project, the settings changes of row 5, a `git pull`, and the second `blocked` verify (T306).
 
-`ship`: after the merge and the push of `main`, the Supervisor runs `Skill({ skill: "ship" })` and
+`release-plan`: after the merge and the push of `main`, the Supervisor runs `Skill({ skill: "release-plan" })` and
 writes its plan, as a plan only. It never runs a deploy command, and never tags or publishes a release:
-`ship` is a planner, not a deployer. It runs `ship` only for a task in Done (Hard-Stop Gate 5); when the
-hook left `Paused: done not moved`, it skips `ship` and says why. A missing `Deployment target` gives
-`TODO: confirm with operator` in the plan (`ship`'s own rule): that is not a stop.
+`release-plan` is a planner, not a deployer. It runs `release-plan` only for a task in Done (Hard-Stop Gate 5); when the
+hook left `Paused: done not moved`, it skips `release-plan` and says why. A missing `Deployment target` gives
+`TODO: confirm with operator` in the plan (`release-plan`'s own rule): that is not a stop.
+
+**Clean up (T327).** After the merge, when the task is in Done, the Supervisor runs
+`python3 scripts/cleanup_task.py <ID>` itself, from the main checkout: no question to you. It lists the
+processes inside the task's worktree, signals none, removes the worktree and deletes the merged branch.
+While a process runs there it refuses and removes nothing: the Supervisor reports it for you to stop.
+It refuses unmerged or dirty work and then removes nothing; the Supervisor reports the refusal and goes on.
+When the hook left `Paused: done not moved`, the row is not in Done and the command refuses: that is expected.
+
+**Sensitive paths (T371).** While the session tag `[admin]` holds, `pre_tool_sensitive_path.py` does
+not ask you about a sensitive-path call. A call that only reads (`ls`, `cat`, `head`, `tail`, `grep`,
+`wc`, `stat`, `find` with no `-delete`/`-exec`/`-ok`/`-fprint`, with no redirect or environment
+prefix) passes with no log. Any other call goes on to the normal permission flow only after the hook
+appends one line (time, session, agent, task, tool, target, paths, patterns) to
+`<anchors base>/<repo slug>/sensitive-admin-<session>.jsonl`, the folder agents may not write to; the
+task's final report gets one line per call. The log is a record kept by convention, not a tamper-proof
+one: the deny rules that keep agents out of that folder are patterns. A call that touches the guard's
+own files (`.claude/state/**`, the approval file, `.claude/sensitive-paths.txt`) still asks, and so
+does a call whose log line cannot be written. Outside `[admin]` every sensitive call asks.
+
+**The remote (T321).** `origin` unless `EASY_KIT_ADMIN_REMOTE` in `.claude/settings.json` `"env"` names
+another one (set it by hand, then start a new session); every `origin` in the list below then reads as that
+one name, `origin` is refused, and a value that is not a plain remote name (a URL, a path, an option,
+a space, a leading `.`) refuses every push and names the value. A merge is unaffected.
+
+**The default branch (T370).** `main` unless `EASY_KIT_DEFAULT_BRANCH` in `.claude/settings.json` `"env"`
+names another one, for example `"EASY_KIT_DEFAULT_BRANCH": "master"` (set it by hand, then start a new
+session). Every `main` in the list below then reads as that branch: the one branch pushed after the
+merge, the branch the review and the docs-only verify are judged against, and the branch
+`scripts/cleanup_task.py` checks "merged" against. The gate never reads the branch from git: an agent can
+write every local ref, and the remote's HEAD depends on a URL an agent can change. A value that is not a
+plain branch name (an option, a range, `HEAD`, a space) refuses every `[admin]` and `[ticket]` merge and
+push and names the value.
 
 **Merge and push.** The Supervisor may merge the task branch and push it, after the auto verify run
 passed. The merge gate, `.claude/hooks/pre_bash_block_unsafe_merge.py`, reads the tag at the time of the
@@ -678,7 +725,9 @@ command, from this session's transcript. It allows a `git merge` or `git push` o
    remote's real `main` with `git ls-remote origin refs/heads/main` (never the local `origin/main` ref)
    and allows only two shapes: `main` is the branch tip and contains the remote's `main` (a
    fast-forward), or `main` is one merge commit whose parents are the remote's `main` and the branch tip
-   and whose tree equals `git merge-tree --write-tree` of those two. If `ls-remote` fails, times out or
+   and whose tree equals `git merge-tree --write-tree` of those two. On git older than 2.38 the gate computes
+   that tree with a read-only three-way `read-tree` in a temporary index; known limit: it needs one merge base
+   and no file changed on both sides, else the push is blocked. If `ls-remote` fails, times out or
    returns nothing, or `merge-tree` fails or finds a conflict, the push is blocked: a merge that resolves
    a conflict is yours to push. A force push (`-f`, `--force`, `--force-with-lease`, `+<branch>`), a push
    of any other ref, another remote, `--no-verify`, `--all`, `--tags`, a `git pull` and an octopus merge
@@ -701,7 +750,10 @@ command, from this session's transcript. It allows a `git merge` or `git push` o
 With `[admin]`, the Supervisor starts the run itself: as soon as the task is at Ready for Review, it runs
 `--start <ID>` (the full command is in step 4 below) and waits for the verdict. It never runs `/verify` in
 its own session. Only on a pass does it go on to merge and push, without asking. On `blocked` or
-`fail` it merges nothing. A `fail` is never retried: the Supervisor reports why and stops. A task that
+`fail` it merges nothing. A `fail` starts a **fix round** (T368): the Supervisor fixes the cause on the
+task branch, gets a fresh `Reviewer: <ID>` pass on the new commit (the merge gate checks the reviewer
+ran on the code it merges), and starts the run again on that commit. It does at most 2 fix rounds;
+after the second failed one it merges nothing, says why in one line and stops. A task that
 changes only files with no runtime surface (docs, task files, memory, tests: `### Auto verify (Stop hook)`)
 gets a pass when the run answers `skip`, so it needs no typed `/verify`. A `skip` for any other task is
 `blocked`: its `/verify` then falls back to you after the one retry below.
@@ -733,7 +785,7 @@ anything but the unwritten state, and never runs the skill itself. With `[auto]`
 a `blocked` run leaves `/verify (yours)` in the `Not done:` line.
 
 The gate's other checks then still run, as for every merge. With `[auto]` alone, the same gate blocks every merge, push and pull while that request is the latest
-one. A `git rebase` is not part of this rule. A session with no readable transcript has no known request,
+one. A `git rebase` is not part of this rule. `gh pr merge` and a `gh api` call to a merge endpoint (`/merges`, `/pulls/N/merge`) count as merges for the gate too (T320); `[admin]` allows no `gh` command. A session with no readable transcript has no known request,
 so this rule does not apply and the gate works as before.
 
 Known limits:
@@ -912,6 +964,8 @@ for example `Session tag: [admin] — type [stop] to end it.`
 4. After a pass: with `[ticket]`, push the task branch to `origin` (`git push origin <task branch>`).
    With `[admin]`, merge the task branch into `main` and push `main`, as `### Admin tag` says. After
    `blocked` or `fail`, push and merge nothing.
+   After the merge, with the task in Done, run `python3 scripts/cleanup_task.py <ID>` from the main
+   checkout (T327). With `[ticket]` nothing is merged by the loop, so nothing is cleaned.
 5. Write the ticket's own final report. Then go back to step 1.
 
 The session ends when no ticket is ready. The loop pauses only for `### Stops that stay`. Each pause
@@ -926,16 +980,30 @@ request and runs no two tickets at once.
   (`### Admin tag` item 3; the yes may carry no tag, and the row is in Ready for Review except for the
   `main` push), or it is the loop's task. When the Supervisor asks to merge, it names exactly one task
   and asks for `merge <ID> [admin]` or a yes. The loop's task is the branch's task when all of these hold. Its own row is in Ready
-  for Review (for the merge and the task branch push; the `main` push after the merge may follow the
-  close-out). This session changed it since the tag request, and holds no other task In Progress or
-  Ready for Review. This session ran `python3 .claude/hooks/stop_auto_verify.py --start <ID>` for it as
-  its own Bash call, after the tag request; an echoed or quoted mention, or one in a sub-agent's
-  prompt, does not count. The hook wrote its auto verify pass after that call. A run record's file
-  time alone never binds a task.
+  for Review, or in Done by the hook's close-out of that same pass (T354: the close-out moves a
+  `Mode: auto` row at once, so the merge and the task branch push come after it). A Done row binds only
+  when it is the task's one Done row and ends with the close-out's note
+  `Done <date>: auto verify pass (session <id>, commit <sha>)`, and that commit has the hook's pass
+  record from that session, written after this session's `--start` call and held by the branch; a
+  Done row with no note, or a note for other code, binds nothing. The `main` push after the merge may
+  follow the close-out. This session changed it since the tag request, and holds no other task In Progress or
+  Ready for Review. This session ran `python3 .claude/hooks/stop_auto_verify.py --start <ID>` for it,
+  after the tag request; an echoed or quoted mention, or one in a sub-agent's prompt, does not count.
+  The gate sees that call in either of two ways: the transcript shows it as a Bash command of its own,
+  or the hook's run record carries its start stamp (T372). `--start` writes the stamp (`started_by`,
+  this session's `$CLAUDE_CODE_SESSION_ID`, and `started_at`), so a redirect, a `$VAR` or a script
+  around the call does not hide it. A Stop-hook run carries no stamp. The hook wrote its auto verify
+  pass after that call. A run record's file time alone never binds a task.
+  For the loop's task, "the tag request" is the request that turned the tag on. A later request with
+  the same tag (for example a reply that only mentions `[admin]`) does not move it; `[stop]`, another
+  tag or a resume do (T372). The other three bindings read the latest tag request.
 - `[ticket]`: only a plain push of the task branch to `origin`, to the same name, after a passed auto
   verify, for the loop's task only. The gate blocks a merge, a `main` push, a pull, a force push, a
   `+ref`, another destination, `--all`, `--tags`, `--no-verify`, another remote and a hidden git verb
   such as `eval`.
+- The remote (T321): `origin` unless `EASY_KIT_ADMIN_REMOTE` in `.claude/settings.json` `"env"` names
+  another one (for example `"EASY_KIT_ADMIN_REMOTE": "github"`); it is still one remote, and every
+  `origin` above then reads as that name. A value that is not a plain remote name refuses every push.
 
 **Bash without prompts.** No tag approves a tool call, and no hook returns `allow`. To run Bash without
 prompts, apply the opt-in `settings-setup` profile `autonomous`. It sets only
@@ -976,6 +1044,15 @@ Read these before you rely on `[auto]`. T180 left them open, on purpose. T186 re
   no git remote, the Supervisor may add a temporary `refs/remotes/origin/HEAD` so the skill can start. It
   removes the ref afterwards and logs both steps in the final report. Without that ref, the skill cannot
   start, and the auto-mode check pauses a Medium or High risk task (you accepted this on 2026-10-27).
+- **The reviewer record raises the bar; it is not a proof (T341).** The merge gate trusts a `ReviewerDone`
+  trace record only with its chain hash and its anchor intact, so an `echo >>` into the trace does not
+  count. But an agent's own Python can still write a matching record, as for T148 and T182: the anchor
+  directory is denied by permission rules, which are pattern-based. The gate proves that a review ran on
+  that commit, not what it found: the findings stay in `tasks/TASK_REVIEW_<ID>.md`. Any sub-agent spawned
+  with the reviewer prompt leaves the record when it ends, whatever it did. The `SubagentStop` event does
+  not say how the sub-agent ended. A reviewer that ends on an API error fires `StopFailure` instead, so it
+  leaves no record. But a reviewer that is stopped or crashes can still reach `SubagentStop` from the
+  harness's teardown, and then it leaves one.
 - **The hook cannot tell an unsettled Debate (T310).** The Advocates' disagreement is not in the trace. A Supervisor can still decide an unsettled choice and log `DEBATED`. The stop is a rule, not a gate.
 - **Two auto tasks in one session can share evidence.** The auto-mode check counts the Advocate and
   Skill calls in `memory/event-trace/_untagged.jsonl` from the last 6 hours for every task. Advocate

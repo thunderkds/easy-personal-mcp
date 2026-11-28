@@ -86,9 +86,9 @@ TEST_FILE = re.compile(r"test_[A-Za-z0-9_.-]*\.py")
 TEST_FIXTURES = ("tests/fixtures/",)
 TEST_EXCEPT_NAMES = ("conftest.py", "merge_gate_guard.py")
 TEST_EXCEPT_DIRS = ("tests/lib/",)
+SHELL_SUITE = re.compile(r"test_[A-Za-z0-9_.-]*\.sh")  # T368: a suite `/verify` is asked to run
 SAFE_PATH = re.compile(r"[A-Za-z0-9._/-]+")  # used with fullmatch: `$` would let a trailing newline in
 MAX_PATH_BYTES = 200
-BASE_REF = "refs/heads/main"  # the branch a task branch is judged against: `main`, as the admin push rule
 REGULAR_MODES = ("100644", "100755")  # a symlink (120000) or a gitlink (160000) is never docs-only
 RAW_RECORD = re.compile(r"^:(\d{6}) (\d{6}) [0-9a-f]{40} [0-9a-f]{40} ([AMD])$")
 NOTE_PATHS = 12  # the notes name this many paths; the check always covers all of them
@@ -131,15 +131,22 @@ def record_path(root, task_id, sha):
     return os.path.join(record_dir(root), f"{safe_name(task_id, '_untagged')}-{sha}.json")
 
 
-def write_record(root, task_id, sha, verdict, session, log, base=None):
+def write_record(root, task_id, sha, verdict, session, log, base=None, started_by=None,
+                 started_at=None):
     """`base` (T289) is the merge-base a `skip-pass` was judged against; the merge gate repeats the
-    path check between it and `commit`. Other verdicts carry none."""
+    path check between it and `commit`. Other verdicts carry none.
+
+    T372: `started_by` (the session id that ran `--start`) and `started_at` (its ISO time) are the
+    run's start stamp, which the merge gate's session loop reads as that session's own start. Only
+    a `--start` run carries them, and only both together are stored."""
     path = record_path(root, task_id, sha)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"
     data = {"task": task_id, "commit": sha, "verdict": verdict, "session": session, "log": log}
     if base is not None:
         data["base"] = base
+    if started_by and started_at:
+        data["started_by"], data["started_at"] = started_by, started_at
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
     os.replace(tmp, path)
@@ -206,6 +213,63 @@ def _raw_diff(checkout, base, tip):
     return sorted(set(paths))
 
 
+def _safe_path(path):
+    """The name checks `docs_only_path` starts with: a plain relative path of safe characters."""
+    return (isinstance(path, str) and 0 < len(path) <= MAX_PATH_BYTES and bool(SAFE_PATH.fullmatch(path))
+            and not path.startswith("/") and not any(part in ("", ".", "..") for part in path.split("/")))
+
+
+def base_ref():
+    """T370: the branch a task branch is judged against, as the admin push rule: `refs/heads/<the
+    default branch>` (`auto_mode.default_branch`, the setting `EASY_KIT_DEFAULT_BRANCH`, default
+    `main`), or None when the setting is not a plain branch name."""
+    name = auto_mode.default_branch()
+    return f"refs/heads/{name}" if name else None
+
+
+def _base():
+    """`base_ref()`, or OSError: every caller sits in a fail-closed `try`."""
+    ref = base_ref()
+    if ref is None:
+        raise OSError(f"`{auto_mode.DEFAULT_BRANCH_ENV}` is not a plain branch name")
+    return ref
+
+
+def shell_suites_changed(checkout, tip):
+    """T368: the sorted `test_*.sh` suites under `tests/` or `.claude/hooks/tests/` (never `tests/lib/`)
+    that the branch at `tip` adds or modifies since it left `main`, as regular files with safe names,
+    so the `/verify` request can ask for a real run of each (a `.sh` file is never docs-only, T289).
+    [] on any doubt (a bad sha, no `main`, two merge-bases, an unreadable range). Never raises."""
+    try:
+        if not isinstance(tip, str) or not SHA_PATTERN.match(tip):
+            return []
+        bases = _git(checkout, "merge-base", "--all", _base(), tip).split()
+        if len(bases) != 1 or not SHA_PATTERN.match(bases[0]):
+            return []
+        out = _git(checkout, "diff", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff",
+                   "--no-textconv", "--ignore-submodules=none", bases[0], tip)
+        tokens = out.split("\0")
+        if tokens and tokens[-1] == "":
+            tokens.pop()
+        if len(tokens) % 2:
+            return []
+        found = []
+        for meta, path in zip(tokens[0::2], tokens[1::2]):
+            record = RAW_RECORD.match(meta)
+            if not record:
+                continue
+            _old_mode, new_mode, status = record.groups()
+            if status not in ("A", "M") or new_mode not in REGULAR_MODES or not _safe_path(path):
+                continue
+            if not path.startswith(TEST_DIRS) or path.lower().startswith(TEST_EXCEPT_DIRS):
+                continue
+            if SHELL_SUITE.fullmatch(path.rsplit("/", 1)[-1]):
+                found.append(path)
+        return sorted(found)
+    except Exception:
+        return []
+
+
 def docs_only_change(checkout, tip):
     """(base, paths) when every file the branch at `tip` changed since it left `main` is docs-only,
     else None. `base` is the one merge-base of `refs/heads/main` and `tip`, as a full hash; `paths`
@@ -214,7 +278,7 @@ def docs_only_change(checkout, tip):
     try:
         if not isinstance(tip, str) or not SHA_PATTERN.match(tip):
             return None
-        bases = _git(checkout, "merge-base", "--all", BASE_REF, tip).split()
+        bases = _git(checkout, "merge-base", "--all", _base(), tip).split()
         if len(bases) != 1 or not SHA_PATTERN.match(bases[0]):
             return None
         paths = _raw_diff(checkout, bases[0], tip)
@@ -238,7 +302,7 @@ def record_confirms_pass(checkout, record):
                 and SHA_PATTERN.match(base) and SHA_PATTERN.match(sha)):
             return False
         _git(checkout, "merge-base", "--is-ancestor", base, sha)
-        _git(checkout, "merge-base", "--is-ancestor", base, BASE_REF)
+        _git(checkout, "merge-base", "--is-ancestor", base, _base())
         return bool(_raw_diff(checkout, base, sha))
     except Exception:
         return False

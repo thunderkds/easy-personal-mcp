@@ -115,20 +115,20 @@
         ]
       },
       {
-        "description": "Auto mode (T180 D8): block the stop until the final report holds up — report file, Advocates per Risk, Stage 4",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop_auto_mode_check.py"
-          }
-        ]
-      },
-      {
         "description": "Auto verify (T182): for a Mode: auto task at Ready for Review, start one detached headless /verify run per head commit; the run writes the verify row and its record",
         "hooks": [
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop_auto_verify.py"
+          }
+        ]
+      },
+      {
+        "description": "Auto mode (T180 D8): block the stop until the final report holds up — report file, Advocates per Risk, Stage 4",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stop_auto_mode_check.py"
           }
         ]
       }
@@ -141,6 +141,45 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session_start_resume_mark.py"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/agent_ws.py hook-env"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "description": "Reviewer record (T341): when a sub-agent spawned with the reviewer prompt ends, write its ReviewerDone record to the trace; the merge gate counts only that record",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/subagent_stop_reviewer_done.py"
+          }
+        ]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/agent_ws.py hook-create"
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/agent_ws.py hook-remove"
           }
         ]
       }

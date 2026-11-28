@@ -23,7 +23,8 @@ non-kit project. Inside one, input it cannot read is a block: it cannot tell the
 T284: while the session's latest user request carries `[auto]` or `[admin]`, a merge, push or pull
 is blocked, unless `[admin]` allows that one command (see `auto_mode_blocker`). T317: the same holds
 while a session tag (`[admin]`, `[ticket]`) is in force; `[ticket]` allows only a plain push of its
-task branch to `origin` (docs/claude-md/tracks.md `### Session tags`).
+task branch to `origin`, or to the remote `EASY_KIT_ADMIN_REMOTE` names (T321)
+(docs/claude-md/tracks.md `### Session tags`).
 
 T296: in that mode a git word or git verb that is not a plain literal word is a block too
 (`hidden_git_verb`); a `git merge` option's value is never read as the branch (`_merge_sources`);
@@ -39,6 +40,7 @@ import shlex
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 
@@ -80,6 +82,7 @@ try:
     from auto_mode import record_block  # noqa: E402
     import session_work  # noqa: E402
     from task_context import join_line_continuations  # noqa: E402
+    from trace_chain import GENESIS, anchor_path, chain_hash, safe_name  # noqa: E402
 except Exception as exc:  # pragma: no cover - exercised via subprocess test
     print(json.dumps({
         "decision": "block",
@@ -89,8 +92,8 @@ except Exception as exc:  # pragma: no cover - exercised via subprocess test
             "evidence for any task, so this push/merge is blocked. Restore "
             ".claude/hooks/lib/project_root.py, .claude/hooks/lib/guide_sections.py, "
             ".claude/hooks/lib/shell_data.py, .claude/hooks/lib/board/config.py, "
-            ".claude/hooks/lib/board/moments.py, .claude/hooks/lib/verify_record.py and "
-            ".claude/hooks/lib/session_work.py."
+            ".claude/hooks/lib/board/moments.py, .claude/hooks/lib/verify_record.py, "
+            ".claude/hooks/lib/session_work.py and .claude/hooks/lib/trace_chain.py."
         ),
     }))
     sys.exit(0)
@@ -125,12 +128,56 @@ GIT_GLOBAL_OPTION = (
     rf"|-(?![{_GIT_SHORT_WITH_ARG}]|-(?:{_GIT_LONG_WITH_ARG})(?:[=\s]|$))[^\s;&|]*)"
 )
 GIT_VERB_PREFIX = rf"\bgit(?:\s+{GIT_GLOBAL_OPTION})*\s+"
+# T320: GitHub's CLI and API merge without the word `git`: `gh pr merge`, and `gh api` calls to the
+# branch-merge (`/merges`) or pull-request-merge (`/pulls/N/merge`) endpoint. Gated as merges, and so
+# the user's in auto mode (`AUTO_MODE_PATTERNS` is `BLOCKED_PATTERNS`). `gh_merge_hit` adds the forms
+# these patterns cannot read.
+GH_MERGE_PATTERNS = (
+    r"\bgh\b[^;&|\n]*?\bpr\s+merge(?![\w-])",
+    r"\bgh\b[^;&|\n]*?\bapi\b[^;&|\n]*?/(?:merges|pulls/[^/\s]+/merge)\b",
+)
 BLOCKED_PATTERNS = [
     GIT_VERB_PREFIX + r"push\b",
     GIT_VERB_PREFIX + r"merge\b(?!-base\b)",
     GIT_VERB_PREFIX + r"rebase\b",
     GIT_VERB_PREFIX + r"pull\b",
+    *GH_MERGE_PATTERNS,
 ]
+
+# T320 (review round 1): `gh` merge forms the plain patterns do not read. A quoted word with no space
+# in it is unquoted first (`gh pr "merge" 1`, `pulls/3/'merge'`); a `$` or backtick where the `pr`
+# verb goes (`gh pr $cmd`) is a doubt; and on the raw command, per segment that is not a data command
+# (`echo`, `grep`), a GraphQL merge mutation or a write to the ref API (`/git/refs` with a write
+# method or a `-f` field, which makes `gh api` a POST) is a merge too.
+GH_QUOTED_WORD = re.compile(r"""(["'])([^\s"']*)\1""")
+GH_VERB_HIDDEN = re.compile(r"\bgh\s+(?:-\S+\s+)*pr\s+[$`]")
+GH_GRAPHQL_MERGE = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge)\b")
+GH_REF_WRITE = re.compile(r"/git/refs\b.*(?:(?:-X|--method)[=\s]*(?:PATCH|PUT|POST|DELETE)\b|\s-[fF]\s|\s--(?:raw-)?field\b)",
+                          re.I)
+
+
+def gh_merge_hit(command):
+    """True when `command` runs a GitHub merge in a form `GH_MERGE_PATTERNS` alone does not read (T320).
+    An error in the check is a hit: an uncaught exception exits 1, which does not block."""
+    try:
+        return _gh_merge_hit(command)
+    except Exception:
+        return True
+
+
+def _gh_merge_hit(command):
+    command = command.replace("\\\n", "")  # the shell removes a backslash-newline: it joins the words
+    scan = strip_quoted_spans(strip_heredoc_bodies(GH_QUOTED_WORD.sub(r"\2", command)))
+    if any(re.search(p, scan) for p in GH_MERGE_PATTERNS) or GH_VERB_HIDDEN.search(scan):
+        return True
+    for segment in COMMAND_SEPARATOR_PATTERN.split(strip_heredoc_bodies(command)):
+        head = BENIGN_COMMAND_PREFIX.sub("", ENV_ASSIGNMENT_PREFIX.sub("", segment.strip()))
+        if (re.match(r"(?:\S*/)?gh\s", head) and re.search(r"\bapi\b", head)
+                and not DATA_COMMAND_PATTERN.match(head)
+                and (GH_GRAPHQL_MERGE.search(head) or GH_REF_WRITE.search(head))):
+            return True
+    return False
+
 
 # T211 (D3): `git -c alias.p=push p` defines and runs an alias in one command, so the verb never
 # appears. `-c alias.` (or `--config-env alias.`) anywhere in a `git` command gates it as a merge:
@@ -1422,8 +1469,10 @@ def session_owned_in_progress(rows, command, cwd, transcript_path):
 # The gate's other checks then still run. No transcript, or one that cannot be read, means no
 # request is known: the rule does not apply and the gate is exactly as before T284.
 AUTO_MODE_PATTERNS = [p for p in BLOCKED_PATTERNS if not p.endswith(r"rebase\b")]
-ADMIN_MAIN_BRANCH = "main"  # AC 8: the one branch `[admin]` may push besides the task branch
-ADMIN_REMOTE = "origin"     # P2: the one remote `[admin]` may push to
+ADMIN_REMOTE_DEFAULT = "origin"  # P2: the one remote `[admin]` may push to, unless set (T321)
+ADMIN_REMOTE_ENV = "EASY_KIT_ADMIN_REMOTE"  # T321: `.claude/settings.json` `"env"`; the user's choice
+ADMIN_REMOTE_HINT = (f"the one remote is `{ADMIN_REMOTE_ENV}` in `.claude/settings.json` `\"env\"`, "
+                     f"default `{ADMIN_REMOTE_DEFAULT}`")
 # P1: a task ID in the request counts only when no negation stands before it in its clause.
 NEGATION = re.compile(r"\b(?:not|never|no|without|except|skip|leave|don't|dont|hold|wait|later|"
                       r"postpone)\b|n't\b", re.I)
@@ -1451,7 +1500,7 @@ ADMIN_ALLOWED_CONFIG = {
     ("remote", True, "url"): ("the address of a remote; checked below: no helper or option form, one "
                               "URL per remote, and for a push no local target whose hooks could run"),
     ("remote", True, "fetch"): "a refspec that only maps ref names",
-    ("branch", True, "remote"): "a remote name; a bare push checks that it is origin",
+    ("branch", True, "remote"): "a remote name; a bare push checks that it is the admin remote",
     ("branch", True, "merge"): "a ref name; it names no program",
     ("branch", True, "vscode-merge-base"): "a ref name that only an editor reads",
     ("pull", False, "rebase"): "a boolean here (checked below); `git pull` is blocked anyway",
@@ -1534,7 +1583,64 @@ AUTO_MODE_LIMIT = ("With `[auto]`, merge and push stay the user's. `[admin]` all
                    "verify passed (docs/claude-md/tracks.md `### Admin tag`), in the request that "
                    "holds it or, as a session tag, for the task of the session's loop "
                    "(`### Session tags`). `[ticket]` allows only a plain push "
-                   "of its task branch to `origin`, after that same pass (`### Session tags`).")
+                   "of its task branch to `origin`, after that same pass (`### Session tags`). "
+                   "Both push to one remote only: `EASY_KIT_ADMIN_REMOTE` in `.claude/settings.json` "
+                   "`\"env\"` names it, default `origin`.")
+
+
+def _admin_remote():
+    """T321: the one remote `[admin]` and `[ticket]` may push to, read at call time: the setting
+    `EASY_KIT_ADMIN_REMOTE`, or `origin` when it is unset or blank. None for any other value that is
+    not a plain remote name (a URL, a path, an option, a space, `.`): every push is then refused."""
+    value = os.environ.get(ADMIN_REMOTE_ENV, "").strip()
+    if not value:
+        return ADMIN_REMOTE_DEFAULT
+    return value if REMOTE_NAME_PATTERN.fullmatch(value) and value[0] not in "-." else None
+
+
+def _main_branch():
+    """T370: the one branch `[admin]` may push besides the task branch (AC 8), and the branch its
+    merge runs on for the `main` push rule: the setting `EASY_KIT_DEFAULT_BRANCH`, default `main`
+    (`auto_mode.default_branch`); None for a value that is not a plain branch name."""
+    return auto_mode.default_branch()
+
+
+def _default_branch_refusal():
+    """T370: why no `[admin]`/`[ticket]` merge or push may run under the current setting, or None."""
+    if _main_branch() is not None:
+        return None
+    env = auto_mode.DEFAULT_BRANCH_ENV
+    shown = _shown(os.environ.get(env, "").strip(), ADMIN_SHOWN_CHARS)
+    return (f"`{env}` is {shown}, not a plain branch name: `[admin]` and `[ticket]` merge and push "
+            f"nothing until it names one branch (or is unset, for `{auto_mode.DEFAULT_BRANCH}`)")
+
+
+def _admin_remote_refusal():
+    """T321: why no `[admin]`/`[ticket]` push may run under the current setting, or None."""
+    if _admin_remote() is not None:
+        return None
+    shown = _shown(os.environ.get(ADMIN_REMOTE_ENV, "").strip(), ADMIN_SHOWN_CHARS)
+    return (f"`{ADMIN_REMOTE_ENV}` is {shown}, not a plain remote name: `[admin]` and `[ticket]` "
+            f"push nowhere until it names one remote (or is unset, for `{ADMIN_REMOTE_DEFAULT}`)")
+
+
+def _admin_remote_text():
+    """T365: the admin remote for a refusal text: `` `<name>` ``, or, under a value that is not a
+    plain remote name (`_admin_remote` is None), what the setting is, never `None`."""
+    remote = _admin_remote()
+    return f"`{remote}`" if remote else f"the one remote `{ADMIN_REMOTE_ENV}` names (not set to a plain name)"
+
+
+def _missing_remote_refusal(where):
+    """T365: why the push is refused when the repository at `where` has no remote of the admin
+    remote's name, or None (it has one, the setting is bad, or git cannot be read: the later checks
+    refuse those)."""
+    remote = _admin_remote()
+    done = remote and _git(where, "remote", "get-url", remote)
+    if not done or done.returncode == 0 or "no such remote" not in (done.stderr or "").lower():
+        return None
+    return (f"this repository has no remote `{remote}`: `[admin]` and `[ticket]` push only to it "
+            f"({ADMIN_REMOTE_HINT}); add it with `git remote add {remote} <url>` or change the setting")
 
 
 def _config_value(directory, key):
@@ -1549,8 +1655,12 @@ def _config_value(directory, key):
 
 def _admin_push_branch(args, directory):
     """The one branch a `git push <args>` run in `directory` sends to the same branch name on
-    `origin`, or None (a force, an unknown option, another remote or a URL, more than one refspec,
-    another destination; for a bare push, `pushRemote`/`pushDefault`/the branch remote not origin)."""
+    the admin remote (`_admin_remote`), or None (a force, an unknown option, another remote or a URL,
+    more than one refspec, another destination; for a bare push, `pushRemote`/`pushDefault`/the
+    branch remote not that remote, or git's own fallback `origin` when it is not that remote)."""
+    remote = _admin_remote()
+    if remote is None:
+        return None
     positionals = []
     for arg in args:
         if arg.startswith("-"):
@@ -1563,18 +1673,22 @@ def _admin_push_branch(args, directory):
     current = _current_branch(directory)
     if current is None or not _push_config_is_plain(directory, ADMIN_PUSH_CONFIG_KEYS):
         return None
-    fetch_url = _git(directory, "remote", "get-url", ADMIN_REMOTE)
-    push_url = _git(directory, "remote", "get-url", "--push", ADMIN_REMOTE)
+    fetch_url = _git(directory, "remote", "get-url", remote)
+    push_url = _git(directory, "remote", "get-url", "--push", remote)
     if (fetch_url is None or push_url is None or fetch_url.returncode != 0
             or push_url.returncode != 0 or fetch_url.stdout.strip() != push_url.stdout.strip()):
         return None
     if positionals:
-        if positionals[0] != ADMIN_REMOTE:
+        if positionals[0] != remote:
             return None
     else:
-        for key in (f"branch.{current}.pushRemote", "remote.pushDefault", f"branch.{current}.remote"):
-            if _config_value(directory, key) not in ("", ADMIN_REMOTE):
-                return None
+        # git sends a bare push to the first of these that is set, else to `origin` (T321)
+        values = [_config_value(directory, key) for key in
+                  (f"branch.{current}.pushRemote", "remote.pushDefault", f"branch.{current}.remote")]
+        if any(value not in ("", remote) for value in values):
+            return None
+        if next((value for value in values if value), "origin") != remote:
+            return None
     spec = positionals[1] if len(positionals) == 2 else "HEAD"
     if spec.startswith("+"):
         return None
@@ -1587,11 +1701,12 @@ def _admin_push_branch(args, directory):
 
 
 def _origin_url(directory):
-    """The URL of `origin` in `directory`, or None. A local path (absolute, or relative to the
-    repository) is resolved first, so a symlink or `../origin.git` to the same bare repository is the
-    same remote."""
-    done = _git(directory, "remote", "get-url", ADMIN_REMOTE)
-    if done is None or done.returncode != 0:
+    """The URL of the admin remote (`_admin_remote`, `origin` by default) in `directory`, or None. A
+    local path (absolute, or relative to the repository) is resolved first, so a symlink or
+    `../origin.git` to the same bare repository is the same remote."""
+    remote = _admin_remote()
+    done = remote and _git(directory, "remote", "get-url", remote)
+    if not done or done.returncode != 0:
         return None
     url = done.stdout.strip()
     if url and "://" not in url and not re.match(r"^[\w.-]+@[\w.-]+:", url):
@@ -1603,9 +1718,13 @@ def _origin_url(directory):
 
 def _own_origin_refusal(where, cwd):
     """T296 (P3-3): None when the repository a push runs in (`where`) is the one the command started
-    in (`cwd`) or the project's (`ROOT`), or when its `origin` has the URL of either one's `origin`.
-    Otherwise why: `cd <clone> && git push origin <branch>` in a clone whose `origin` is another remote
-    would send the branch there (the `main` push has had the same-repository rule since T284)."""
+    in (`cwd`) or the project's (`ROOT`), or when its admin remote (`_admin_remote`, `origin` by
+    default; T321) has the URL of either one's. Otherwise why: `cd <clone> && git push origin <branch>`
+    in a clone whose `origin` is another remote would send the branch there (the `main` push has had
+    the same-repository rule since T284)."""
+    remote = _admin_remote()
+    if remote is None:
+        return _admin_remote_refusal()
     mine, url = _common_dir(where), _origin_url(where)
     for base in (cwd, ROOT):
         if not isinstance(base, str) or not os.path.isdir(base):
@@ -1615,8 +1734,8 @@ def _own_origin_refusal(where, cwd):
         known = _origin_url(base)
         if url is not None and known is not None and url == known:
             return None
-    return (f"the `origin` of the repository at {where} is another remote than this repository's "
-            "`origin`: `[admin]` pushes only to this repository's own remote")
+    return (f"the `{remote}` of the repository at {where} is another remote than this repository's "
+            f"`{remote}`: `[admin]` pushes only to this repository's own remote")
 
 
 def _session_admin_merges(transcript_path, when, id_regex):
@@ -1629,7 +1748,7 @@ def _session_admin_merges(transcript_path, when, id_regex):
             continue
         for args, where in _git_actions(command, call_cwd) or []:
             # Round 2: only a merge run with `main` checked out counts.
-            if args[0] != "merge" or where is None or _current_branch(where) != ADMIN_MAIN_BRANCH:
+            if args[0] != "merge" or where is None or _current_branch(where) != _main_branch():
                 continue
             names = [n for _, n in _merge_sources(args[1:], where)]
             task_id = _ref_task_id(names[0], id_regex) if len(names) == 1 else None
@@ -1867,15 +1986,20 @@ def _admin_push_target_refusal(where):
     target runs its own `pre-receive`, `update`, `post-receive`… hooks (from its `core.hooksPath`
     too), and `receive.denyCurrentBranch=updateInstead` makes a non-bare target check out the push
     with its own filters. A relative URL is resolved from the worktree top, as git does. The target
-    is only read (`rev-parse`, `config --get`), never run. A network URL is not checked."""
-    done = _git(where, "remote", "get-url", ADMIN_REMOTE)
+    is only read (`rev-parse`, `config --get`), never run. A network URL is not checked. T321: the
+    remote is `_admin_remote()`, `origin` by default."""
+    remote = _admin_remote()
+    if remote is None:
+        return _admin_remote_refusal()
+    done = _git(where, "remote", "get-url", remote)
     if done is None or done.returncode != 0:
-        return None  # `_admin_push_branch` refuses a push with no readable origin URL
+        return None  # `_admin_push_branch` refuses a push with no readable remote URL
     local = _local_push_path(done.stdout.strip())
     if local is None:
         return None
+    what = f"the push target of {remote}"
     if "%" in local:
-        return "the push target of origin is a `file://` URL with an escape the gate does not decode"
+        return f"{what} is a `file://` URL with an escape the gate does not decode"
     top = _git(where, "rev-parse", "--show-toplevel")
     base = top.stdout.strip() if top is not None and top.returncode == 0 else ""
     base = base or _common_dir(where) or ""
@@ -1886,15 +2010,15 @@ def _admin_push_target_refusal(where):
     hooks = found and _git(found, f"--git-dir={found}", "rev-parse", "--path-format=absolute",
                            "--git-path", "hooks")
     if not hooks or hooks.returncode != 0 or not hooks.stdout.strip():
-        return f"cannot read the push target of origin at {shown}"
-    refusal = _admin_hooks_refusal(hooks.stdout.strip(), "the push target of origin")
+        return f"cannot read {what} at {shown}"
+    refusal = _admin_hooks_refusal(hooks.stdout.strip(), what)
     if refusal:
         return refusal
     mode = _git(found, f"--git-dir={found}", "config", "--get", "receive.denyCurrentBranch")
     if mode is None or mode.returncode not in (0, 1):
-        return f"cannot read the config of the push target of origin at {shown}"
+        return f"cannot read the config of {what} at {shown}"
     if mode.stdout.strip().lower() == "updateinstead":
-        return ("the push target of origin sets `receive.denyCurrentBranch=updateInstead`: the push "
+        return (f"{what} sets `receive.denyCurrentBranch=updateInstead`: the push "
                 "would check out files there, with that repository's own filters")
     return None
 
@@ -2165,29 +2289,74 @@ def hidden_git_verb(command, depth=0):
 
 
 def _remote_main(where):
-    """Round 2: the remote's real `main` sha from `git ls-remote origin refs/heads/main` (argv, no
-    shell, a 10 s timeout, no prompt), never the local `refs/remotes/origin/main` the model can move.
-    None on any failure, a timeout or no answer."""
+    """Round 2: the remote's real default-branch sha from `git ls-remote <remote> refs/heads/<branch>`
+    (argv, no shell, a 10 s timeout, no prompt), never the local `refs/remotes/<remote>/<branch>` the
+    model can move. T321: `<remote>` is `_admin_remote()`, `origin` by default; T370: `<branch>` is
+    `_main_branch()`, `main` by default. None on any failure, a timeout, no answer or a bad setting."""
+    remote, branch = _admin_remote(), _main_branch()
+    if remote is None or branch is None:
+        return None
     try:
         done = subprocess.run(
             # Round 3 (N4): the gate's own call never runs a repo-set upload-pack (an explicit
             # `--upload-pack` wins over `remote.origin.uploadpack`; a `-c` override does not, tested)
             # nor a repo-set proxy. Repo-local `core.sshCommand` was already refused above.
-            ["git", "-c", "remote.origin.proxy=", "-C", where, "ls-remote",
-             "--upload-pack=git-upload-pack", ADMIN_REMOTE, f"refs/heads/{ADMIN_MAIN_BRANCH}"],
+            ["git", "-c", f"remote.{remote}.proxy=", "-C", where, "ls-remote",
+             "--upload-pack=git-upload-pack", remote, f"refs/heads/{branch}"],
             capture_output=True, text=True, timeout=LS_REMOTE_TIMEOUT_S,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
     except Exception:
         return None
     words = done.stdout.split() if done.returncode == 0 else []
     return words[0] if len(words) >= 2 and SHA_PATTERN.match(words[0]) and \
-        words[1] == f"refs/heads/{ADMIN_MAIN_BRANCH}" else None
+        words[1] == f"refs/heads/{branch}" else None
 
 
 def _rev(where, ref):
     done = _git(where, "rev-parse", "--verify", "--quiet", ref)
     sha = done.stdout.strip() if done is not None and done.returncode == 0 else ""
     return sha if SHA_PATTERN.match(sha) else None
+
+
+def _git_has_write_tree(where):
+    """T326: True only when `git version` is 2.38 or newer (`git merge-tree --write-tree`). An
+    unreadable version is False: the read-only fallback then decides, and it refuses on any doubt."""
+    done = _git(where, "version")
+    found = re.match(r"git version (\d+)\.(\d+)", done.stdout) if done is not None \
+        and done.returncode == 0 else None
+    return bool(found) and (int(found.group(1)), int(found.group(2))) >= (2, 38)
+
+
+GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE")
+
+
+def _old_git_merge_tree(where, remote, tip):
+    """T326: the tree of the clean three-way merge of `remote` and `tip` on git without
+    `merge-tree --write-tree`, or "" on any doubt. It leaves the repo's index, working tree and refs
+    alone: `read-tree -i -m --aggressive <base> <remote> <tip>` into a temporary index file, then
+    `write-tree` there (which, like `merge-tree --write-tree`, only adds tree objects to the object store). It runs
+    no merge driver or textconv, and it resolves only whole-file cases: a file changed on both
+    sides is an unmerged entry, so `write-tree` fails and the push is refused. Needs exactly one merge
+    base. The temporary directory is always removed."""
+    bases = _git(where, "merge-base", "--all", remote, tip)
+    base = bases.stdout.split() if bases is not None and bases.returncode == 0 else []
+    if len(base) != 1 or not SHA_PATTERN.match(base[0]):
+        return ""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_ENV}
+            env["GIT_INDEX_FILE"] = os.path.join(tmp, "index")
+            for args in (("read-tree", "-i", "-m", "--aggressive", base[0], remote, tip),
+                         ("write-tree",)):
+                done = subprocess.run(["git", "-C", where, *args], capture_output=True, text=True,
+                                      timeout=GIT_WORKTREE_TIMEOUT_S, env=env)
+                if done.returncode != 0:
+                    return ""
+            tree = done.stdout.strip()
+    except Exception:
+        return ""
+    return tree if SHA_PATTERN.match(tree) else ""
 
 
 def _main_push_refusal(where, merged):
@@ -2202,14 +2371,16 @@ def _main_push_refusal(where, merged):
     repo_refusal = _admin_repo_refusal(where)
     if repo_refusal:
         return repo_refusal
+    if _admin_remote() is None:  # T365: say why, never `git ls-remote None`
+        return _admin_remote_refusal()
     remote = _remote_main(where)
     if remote is None:
-        return ("cannot read the remote's real `main`: `git ls-remote origin refs/heads/main` "
-                "failed, timed out or returned nothing")
+        return (f"cannot read the remote's real `{_main_branch()}`: `git ls-remote {_admin_remote()} "
+                f"refs/heads/{_main_branch()}` failed, timed out or returned nothing")
     # Round 3 (N8): always the branch, never a tag of the same name.
     merged = merged if merged.startswith("refs/") else f"refs/heads/{merged}"
     tip = _rev(where, f"{merged}^{{commit}}")
-    main_sha = _rev(where, f"refs/heads/{ADMIN_MAIN_BRANCH}^{{commit}}")
+    main_sha = _rev(where, f"refs/heads/{_main_branch()}^{{commit}}")
     if tip is None or main_sha is None:
         return f"cannot resolve `main` or {merged}"
     if main_sha == tip:
@@ -2220,12 +2391,19 @@ def _main_push_refusal(where, merged):
     if parents is None or parents.returncode != 0 or parents.stdout.split()[1:] != [remote, tip]:
         return (f"`main` carries commits besides the merge of {merged}: it is not one merge commit "
                 "of the remote's `main` and the branch tip")
-    expected = _git(where, "merge-tree", "--write-tree", remote, tip)
-    tree = expected.stdout.split()[0] if expected is not None and expected.returncode == 0 \
-        and expected.stdout.split() else ""
-    if not SHA_PATTERN.match(tree):
-        return ("`git merge-tree --write-tree` failed or found a conflict: push a merge that "
-                "resolves a conflict yourself")
+    if _git_has_write_tree(where):
+        expected = _git(where, "merge-tree", "--write-tree", remote, tip)
+        tree = expected.stdout.split()[0] if expected is not None and expected.returncode == 0 \
+            and expected.stdout.split() else ""
+        if not SHA_PATTERN.match(tree):
+            return ("`git merge-tree --write-tree` failed or found a conflict: push a merge that "
+                    "resolves a conflict yourself")
+    else:
+        tree = _old_git_merge_tree(where, remote, tip)
+        if not SHA_PATTERN.match(tree):
+            return ("the clean merge of the remote's `main` and the branch tip could not be computed "
+                    "(git older than 2.38: one merge base, and no file changed on both sides): push a "
+                    "merge that resolves a conflict yourself")
     if _rev(where, f"{main_sha}^{{tree}}") != tree:
         return f"the merge commit on `main` changes files the merge of {merged} does not"
     return None
@@ -2359,6 +2537,40 @@ def _session_holds(transcript_path, when, task_id):
 START_SCRIPT = ".claude/hooks/stop_auto_verify.py"
 
 
+# T354: the note the auto close-out appends to the end of a row it moves to Done
+# (`lib/auto_closeout.py`: `row + f" | {note}"`).
+CLOSE_OUT_NOTE = re.compile(
+    r"\| Done \d{4}-\d{2}-\d{2}: auto verify pass \(session ([^,()\s]+), commit ([0-9a-f]{40})\)$")
+
+
+def _closed_out_since(task_id, branch, where, when):
+    """T354: True when `task_id` has exactly one row under `### Done`, the row ends with the
+    close-out's note, and the note's commit has a hook run record that passes the
+    `_pass_recorded_since` rule (the record for that commit, from the note's session, written at or
+    after `when` (this session's own `--start` call), confirming pass, held by `branch`). The
+    close-out moves every `Mode: auto` row to Done right after the pass, before the merge, so a loop
+    task is never in Ready for Review when its merge runs. A Done row with no note, or a note for
+    other code or another run, binds nothing. False on any doubt."""
+    try:
+        with open(KANBAN, encoding="utf-8") as f:
+            kanban = f.read()
+        rows = [r for tid, r in auto_mode.board_rows(kanban, ("Done",)) if tid.upper() == task_id]
+        hit = CLOSE_OUT_NOTE.search(rows[0].rstrip()) if len(rows) == 1 else None
+        if hit is None:
+            return False
+        session, sha = hit.groups()
+        record = read_record(ROOT, normalize_task_id(task_id, ROOT), sha)
+        path = record_path(ROOT, normalize_task_id(task_id, ROOT), sha)
+        if (record is None or record.get("commit") != sha or record.get("session") != session
+                or os.path.getmtime(path) < when.timestamp()
+                or not record_confirms_pass(where, record)):
+            return False
+        held = _git(where, "merge-base", "--is-ancestor", sha, f"refs/heads/{branch}^{{commit}}")
+        return held is not None and held.returncode == 0
+    except Exception:
+        return False
+
+
 def _own_start_since(transcript_path, when, task_id):
     """T317 R1: the time of this session's (or a sub-agent's) earliest own `Bash` call dated at or
     after `when` (the tag request) that runs `python3 .claude/hooks/stop_auto_verify.py --start
@@ -2373,6 +2585,37 @@ def _own_start_since(transcript_path, when, task_id):
                     and tokens[2] == "--start" and tokens[3].upper() == task_id):
                 starts.append(at)
     return min(starts) if starts else None
+
+
+def _stamped_start_since(transcript_path, when, task_id, branch, where):
+    """T372: the earliest `started_at` of a hook run record for `task_id` whose start stamp names
+    this session (`started_by` = the transcript's session id), dated at or after `when` (the tag's
+    onset), for a commit `branch` holds; None when there is none. `--start` writes the stamp from
+    `$CLAUDE_CODE_SESSION_ID` whatever shell form ran it (a redirect, `$VAR`, a script), so this
+    finds the start `_own_start_since` cannot read. An echo or a prompt runs no `--start` and leaves
+    no stamp. A stamp dated later than its pass record binds nothing: `_pass_recorded_since` needs
+    the record written at or after the start. Any doubt is None."""
+    try:
+        session = os.path.splitext(os.path.basename(transcript_path))[0]
+        if not auto_mode.SESSION_ID.fullmatch(session):
+            return None
+        normalized = normalize_task_id(task_id, ROOT)
+        empty = "0" * 40
+        prefix = record_path(ROOT, normalized, empty)[:-len(empty + ".json")]
+        starts = []
+        for path in glob.glob(glob.escape(prefix) + "*.json"):
+            sha = os.path.basename(path)[len(os.path.basename(prefix)):-len(".json")]
+            record = read_record(ROOT, normalized, sha) if SHA_PATTERN.match(sha) else None
+            at = auto_mode.parse_ts(record.get("started_at")) if record else None
+            if (at is None or record.get("commit") != sha or record.get("started_by") != session
+                    or at < when):
+                continue
+            held = _git(where, "merge-base", "--is-ancestor", sha, f"refs/heads/{branch}^{{commit}}")
+            if held is not None and held.returncode == 0:
+                starts.append(at)
+        return min(starts) if starts else None
+    except Exception:
+        return None
 
 
 def _ready_for_review(task_id):
@@ -2421,6 +2664,9 @@ def admin_refusal(command, cwd, transcript_path, admin, tag=None):
     the only binding, and only a push of the task branch is allowed: no merge, no `main` push."""
     try:
         when, text = admin
+        branch_refusal = _default_branch_refusal()  # T370: a bad default-branch setting refuses all
+        if branch_refusal:
+            return branch_refusal
         # Round 2: any `git -c <k>=<v>` (or `--config-env`) before the verb can change what a merge
         # or push runs (`core.hooksPath`) or where it goes, so `[admin]` refuses it.
         git_commands = 0
@@ -2473,27 +2719,34 @@ def admin_refusal(command, cwd, transcript_path, admin, tag=None):
             if repo_refusal:
                 return repo_refusal
             if args[0] == "merge" and tag == "ticket":
-                return "`[ticket]` allows no merge: only a plain push of the task branch to `origin`"
+                return ("`[ticket]` allows no merge: only a plain push of the task branch to "
+                        f"{_admin_remote_text()}")
             if args[0] == "merge":
                 names = [name for _, name in _merge_sources(args[1:], where)]
                 if len(names) != 1:
                     return "an `[admin]` merge names exactly one task branch"
                 branch = names[0]
             elif args[0] == "push":
+                remote_refusal = _admin_remote_refusal()  # T321: before every other push check
+                if remote_refusal:
+                    return remote_refusal
+                missing = _missing_remote_refusal(where)  # T365: name it, not the generic text
+                if missing:
+                    return missing
                 target_refusal = _admin_push_target_refusal(where)
                 if target_refusal:
                     return target_refusal
                 branch = _admin_push_branch(args[1:], where)
                 if branch is None:
                     return ("`[admin]` allows only a plain push of the task branch, or of `main` "
-                            "after the task's own merge, to the same branch: no force, no other "
-                            "destination")
+                            "after the task's own merge, to the same branch on "
+                            f"`{_admin_remote()}`: no force, no other destination ({ADMIN_REMOTE_HINT})")
                 own = _own_origin_refusal(where, cwd)
                 if own:
                     return own
-                if branch == ADMIN_MAIN_BRANCH and tag == "ticket":
-                    return "`[ticket]` never pushes `main`: only the task branch, to `origin`"
-                if branch == ADMIN_MAIN_BRANCH:
+                if branch == _main_branch() and tag == "ticket":
+                    return f"`[ticket]` never pushes `main`: only the task branch, to `{_admin_remote()}`"
+                if branch == _main_branch():
                     # AC 8 / 7b: `main` only after this session's own merge of the task branch,
                     # and only when `main` really holds that branch's tip.
                     merges = _session_admin_merges(transcript_path, when, id_regex)
@@ -2507,7 +2760,7 @@ def admin_refusal(command, cwd, transcript_path, admin, tag=None):
                                     "repository")
                         held = _git(where, "merge-base", "--is-ancestor",
                                     f"refs/heads/{merged}^{{commit}}",
-                                    f"refs/heads/{ADMIN_MAIN_BRANCH}^{{commit}}")
+                                    f"refs/heads/{_main_branch()}^{{commit}}")
                         if held is None or held.returncode != 0:
                             return f"`main` does not hold the merged branch {merged}"
                         refusal = _main_push_refusal(where, merged)
@@ -2544,15 +2797,25 @@ def admin_refusal(command, cwd, transcript_path, admin, tag=None):
             # R1: the loop binds only through this session's own `--start` call after the tag
             # request, and a pass record written after that call. R4: for the merge and the task
             # branch push the task's own row is in Ready for Review (the `main` push after the
-            # merge may follow the close-out, so its row may be Done).
+            # merge may follow the close-out, so its row may be Done). T354: or in Done by the
+            # hook's close-out of that same run, which moves a `Mode: auto` row at once.
+            # T372: the window starts at the tag's onset (a repeated same tag keeps it), and the
+            # own start is the transcript's `--start` call or the run record's start stamp.
             _, branch, where = sorted(targets)[0]
-            started = _own_start_since(transcript_path, when, task_id)
+            onset = auto_mode.session_onset(transcript_path)
+            since = onset[1] if onset is not None and onset[0] == tag and onset[1] <= when else when
+            starts = [at for at in (_own_start_since(transcript_path, since, task_id),
+                                    _stamped_start_since(transcript_path, since, task_id, branch,
+                                                         where)) if at is not None]
+            started = min(starts) if starts else None
             bound = (started is not None
-                     and (main_push or _ready_for_review(task_id))
-                     and _session_holds(transcript_path, when, task_id)
+                     and (main_push or _ready_for_review(task_id)
+                          or _closed_out_since(task_id, branch, where, started))
+                     and _session_holds(transcript_path, since, task_id)
                      and _pass_recorded_since(task_id, branch, where, started))
         if not bound:
-            loop = ("the task of this session's loop (its row in Ready for Review, changed by this "
+            loop = ("the task of this session's loop (its row in Ready for Review, or in Done by the "
+                    "hook's close-out of that same pass, changed by this "
                     "session since the tag request, its only task In Progress or Ready for Review, "
                     "its auto verify started by this session's own `python3 "
                     ".claude/hooks/stop_auto_verify.py --start <ID>` call after the request, and "
@@ -2602,6 +2865,227 @@ def auto_mode_blocker(command, cwd, transcript_path):
         return "auto mode (`[auto]`): merge, push and pull stay the user's"
     why = admin_refusal(command, cwd, transcript_path, admin)
     return f"`[admin]` does not allow this command: {why}" if why else None
+
+
+# --- A fresh reviewer ran on the exact code being merged (T341) -----------------------------
+#
+# On the extended track the Supervisor writes the code itself; independence comes from one
+# fresh-context reviewer spawn per task (`docs/claude-md/pipeline-stages.md`, Stage 4). This gate,
+# not prose, holds that: a merge of an extended-track task branch (and the narrowed push of one)
+# is refused until a hook-written trace record proves the reviewer ran on the code being merged.
+#
+#   * The record (option B, AC 12): a `ReviewerDone` record for the task, which the `SubagentStop`
+#     hook `subagent_stop_reviewer_done.py` writes when a sub-agent ends whose spawn prompt's first
+#     three lines are `REVIEWER_PROMPT_PREFIX`, `Task ID: <ID>` and `Commit: <40-hex>` (the hook
+#     reads them from the sub-agent's own transcript). The `Agent` spawn record alone does not
+#     count, whatever its `spawn.status`: every spawn here is recorded `async_launched`, at launch,
+#     before the review ran. A sub-agent that ends on an API error fires `StopFailure`, not
+#     `SubagentStop`, so it leaves no record (T341 spike, Claude Code 2.1.329).
+#   * Hook-written: the line's chain hash, its link to the chained line before it and its anchor
+#     line check out, as `scripts/verify_trace.py` reads them (T148). An `echo >>` has no anchor.
+#   * Any trace file: the record is the task's by its `task_id`, not by its file.
+#   * Fresh: the named commit is an ancestor of the tip, and between the two only the review
+#     file, the board, `tasks/MINIMAL_LOG.md` and `memory/*.md` (not `memory/MEMORY.md`) changed.
+#
+# Scope (AC 6): a task is extended track when its guide is at the tip, in the main checkout, or
+# in a commit of `main..tip`; no guide anywhere (the minimal track) is never checked. No date is
+# trusted, so there is no cutoff. The check runs per merged or pushed branch, never in the
+# board-wide Ready-for-Review loop: a Ready-for-Review row of an already merged task blocks
+# nothing new. Any doubt (git error, unreadable trace, bad hash, missing anchor, unknown commit)
+# is a refusal. Known limit: the anchor raises the bar and is not a proof (T148).
+REVIEWER_PROMPT_PREFIX = "Review alone, from the repo only:"
+REVIEWER_DONE = "ReviewerDone"
+REVIEWED_COMMIT = re.compile(r"[0-9a-f]{40}")
+REVIEW_FREE_MEMORY = re.compile(r"memory/[^/]+\.md")
+REVIEW_FREE_FILES = ("PROJECT_KANBAN.md", MINIMAL_LOG_REL)
+UNRESOLVED_MERGE = re.compile(GIT_VERB_PREFIX + r"merge(?=\s|$)")
+REVIEW_REMEDY = (
+    "{tid} (extended track) has no fresh reviewer record for {branch} at {tip}: spawn "
+    "`Agent({{ subagent_type: \"qa-expert\", description: \"Reviewer: {tid}\", prompt: "
+    "\"{prefix}\\nTask ID: {tid}\\nCommit: {tip}\\n…\" }})` on that commit (it may run in the "
+    "background), with this session's active-task state set to {tid}; the `SubagentStop` hook "
+    "writes the `ReviewerDone` record when the reviewer ends (docs/claude-md/pipeline-stages.md, "
+    "Stage 4)")
+
+
+def reviewer_commit(record, task_id):
+    """The commit a `ReviewerDone` record for `task_id` names, or None when the record is not one
+    (tool name, exact task ID, a full lower-case commit hash)."""
+    if not isinstance(record, dict) or record.get("tool_name") != REVIEWER_DONE:
+        return None
+    commit = record.get("commit")
+    if record.get("task_id") != task_id or not isinstance(commit, str):
+        return None
+    return commit if REVIEWED_COMMIT.fullmatch(commit) else None
+
+
+def _read_anchors(path, name):
+    """`{line_no: {hash, ...}}`, as `scripts/verify_trace.py` `read_anchors` reads them."""
+    anchors = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                parts = raw.split()
+                if len(parts) == 3 and parts[0] == name and parts[1].isdigit():
+                    anchors.setdefault(int(parts[1]), set()).add(parts[2])
+    except (FileNotFoundError, NotADirectoryError):
+        pass
+    return anchors
+
+
+def _reviewed_commits(path, task_id):
+    """The commits named by the hook-written `ReviewerDone` records for `task_id` in one trace file:
+    each line's hash matches its content, its `prev` is the chained line before it (genesis for the
+    first), and its anchor line holds that hash. Raises on an unreadable file or anchor."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if REVIEWER_DONE.encode() not in data:
+        return []
+    stem = os.path.basename(path)[:-len(".jsonl")]
+    anchors = _read_anchors(anchor_path(ROOT, stem), safe_name(stem, "_untagged"))
+    commits, prev = [], GENESIS
+    for number, raw in enumerate(data.split(b"\n"), 1):
+        try:
+            record = json.loads(raw)
+        except Exception:
+            continue
+        if not isinstance(record, dict) or not isinstance(record.get("hash"), str):
+            continue
+        linked = record.get("prev") == prev
+        prev = record["hash"]
+        commit = reviewer_commit(record, task_id)
+        if (commit and linked and "anchor" not in record
+                and chain_hash(record) == record["hash"] and record["hash"] in anchors.get(number, ())):
+            commits.append(commit)
+    return commits
+
+
+def _review_free(path, task_id):
+    return (path in REVIEW_FREE_FILES or path == f"tasks/TASK_REVIEW_{task_id}.md"
+            or (REVIEW_FREE_MEMORY.fullmatch(path) is not None and path != "memory/MEMORY.md"))
+
+
+def _reviewed_code_is_tip(task_id, commit, tip, directory):
+    """True when `commit` is an ancestor of `tip` and only review-free files differ between them."""
+    held = _git(directory, "--no-replace-objects", "merge-base", "--is-ancestor", commit, tip)
+    if held is None or held.returncode != 0:
+        return False
+    diff = _git(directory, "--no-replace-objects", "diff", "--name-only", "--no-renames",
+                "--no-ext-diff", "--no-textconv", "-z", commit, tip)
+    if diff is None or diff.returncode != 0:
+        return False
+    return all(_review_free(path, task_id) for path in diff.stdout.split("\0") if path)
+
+
+def trace_shows_review(task_id, tip, directory):
+    """AC 5, AC 12: True only when some `ReviewerDone` record in `TRACE_DIR/*.jsonl` (the task's own
+    file first) proves a reviewer of `task_id` ended on a commit whose code is `tip`'s. Any doubt is
+    False."""
+    try:
+        own = os.path.join(TRACE_DIR, f"{task_id}.jsonl")
+        paths = sorted(glob.glob(os.path.join(glob.escape(TRACE_DIR), "*.jsonl")))
+        for path in sorted(paths, key=lambda p: p != own):
+            for commit in _reviewed_commits(path, task_id):
+                if _reviewed_code_is_tip(task_id, commit, tip, directory):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
+def review_in_scope(task_id, tip, directory):
+    """AC 6: True when the task is extended track — its guide is at `tip`, in the main checkout,
+    or in a commit of `main..tip` — and on any doubt."""
+    rel = f"tasks/TASK_GUIDE_{task_id}.md"
+    if os.path.isfile(os.path.join(TASKS_DIR, f"TASK_GUIDE_{task_id}.md")):
+        return True
+    at_tip = _git(directory, "--no-replace-objects", "cat-file", "-e", f"{tip}:{rel}")
+    if at_tip is None or at_tip.returncode == 0:
+        return True
+    name = _main_branch()  # T370: the set default branch; a bad setting reads the whole history
+    base = (_git(directory, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}^{{commit}}")
+            if name else None)
+    span = (f"{base.stdout.strip()}..{tip}" if base is not None and base.returncode == 0
+            else tip)
+    history = _git(directory, "--no-replace-objects", "log", "--format=%H", span, "--", rel)
+    if history is None or history.returncode != 0:
+        return True
+    return bool(history.stdout.strip())
+
+
+MERGE_CONTROL_FLAGS = frozenset({"--abort", "--continue", "--quit"})
+UNREAD_MERGE_REASON = ("cannot tell which branch this merge brings in, so its reviewer record "
+                       "cannot be checked (T341) — run `git merge <branch>` on its own")
+
+
+def _per_action_review_targets(actions):
+    """Stage 4 P1: `(targets, doubts)` for a command `branch_targets` does not resolve: two or more
+    git actions, or one merge action whose directory is unknown. Each `git merge` action's sources, and each `git push`
+    action's task-branch refspecs, are read on their own, so `git checkout main && git merge <b>`
+    and `git merge <b> && git push` are checked like `git merge <b>`. A merge that names no source
+    (other than `--abort`, `--continue`, `--quit`) or whose directory is unknown is a doubt (AC 5).
+    A source that names no task is not a task branch and is not checked."""
+    id_regex = re.compile(task_id_pattern(ROOT, bounded=True), re.IGNORECASE)
+    sources, doubts = [], []
+    for args, where in actions:
+        if args[0] == "merge":
+            merged = _merge_sources(args[1:], where)
+            if (not merged and not MERGE_CONTROL_FLAGS.intersection(args[1:])) or (
+                    merged and where is None):
+                doubts.append(UNREAD_MERGE_REASON)
+                continue
+            sources.extend(merged)
+        elif args[0] == "push":
+            pushed = []
+            _push_task_id(args[1:], where, id_regex, pushed)  # collects each task-named refspec
+            sources.extend(pushed)
+    targets = []
+    for directory, branch in sources:
+        task_id = _ref_task_id(branch, id_regex)
+        if task_id and (task_id, branch, directory) not in targets:
+            targets.append((task_id, branch, directory))
+    return targets, doubts
+
+
+def review_blockers(command, cwd, scannable, narrowed_push):
+    """The block lines for each extended-track task branch `command` merges, or pushes when the
+    push is narrowed to that task (T197) or chained with another git action (Stage 4 P1), with no
+    fresh reviewer record. Never raises."""
+    try:
+        actions = _git_actions(command, cwd)
+        if actions is None:
+            # The harness always sends an absolute `cwd`; then a merge the resolver cannot read is
+            # a doubt. An event with no `cwd` (a hand-built test event) leaves nothing to resolve.
+            if (isinstance(cwd, str) and os.path.isabs(cwd)
+                    and UNRESOLVED_MERGE.search(scannable)):
+                return ["cannot tell which branch this merge brings in, so its reviewer record "
+                        "cannot be checked (T341) — run `git merge <branch>` on its own"]
+            return []
+        chained = len(actions) > 1 and any(args[0] in ("merge", "push") for args, _ in actions)
+        if not any(args[0] == "merge" for args, _ in actions) and not narrowed_push and not chained:
+            return []
+        targets, _ = branch_targets(command, cwd)
+        found = []
+        # Second Stage 4 P1: one merge action (or a narrowed push) that `branch_targets` leaves
+        # unresolved, e.g. after `cd <dir> ;` or `cd <dir> ||` (directory unknown), is read the same
+        # way, so its unknown directory is a doubt, not a pass.
+        single = len(actions) == 1 and (actions[0][0][0] == "merge" or narrowed_push)
+        if not targets and (chained or single):
+            targets, found = _per_action_review_targets(actions)
+            found = list(dict.fromkeys(found))
+        for task_id, branch, where in targets:
+            tid = task_id.upper()
+            done = _git(where, "rev-parse", "--verify", "--quiet", f"{branch}^{{commit}}")
+            tip = done.stdout.strip() if done is not None and done.returncode == 0 else ""
+            if not SHA_PATTERN.match(tip):
+                found.append(f"{tid}: cannot resolve {branch} to a commit, so its reviewer "
+                             "record cannot be checked (T341)")
+            elif review_in_scope(tid, tip, where) and not trace_shows_review(tid, tip, where):
+                found.append(REVIEW_REMEDY.format(tid=tid, branch=branch, tip=tip,
+                                                  prefix=REVIEWER_PROMPT_PREFIX))
+        return found
+    except Exception as exc:
+        return [f"the reviewer check failed ({type(exc).__name__}) (T341)"]
 
 
 # --- What to actually do about an unattributed Bash call (T095 defect B) ----
@@ -2699,7 +3183,7 @@ def main():
     # "not a push" and wave one through.
     scannable = strip_quoted_spans(strip_heredoc_bodies(command))
     auto_pattern = (any(re.search(p, scannable) for p in AUTO_MODE_PATTERNS)
-                    or defines_git_alias(scannable))
+                    or defines_git_alias(scannable) or gh_merge_hit(command))
     if not auto_pattern:
         # T284 round 3 (N5), T296: in auto mode a git word or verb the patterns cannot read is a block on
         # doubt. It runs whenever the auto-mode patterns do not match (a `rebase` earlier in the command
@@ -2796,7 +3280,9 @@ def main():
     # would meet no check at all (Stage 4 finding 4; D3 as revised). An unresolved
     # push, and every such task, keep the whole board (D2).
     scoped = pushed_task_ids(command, event.get("cwd"))
-    if scoped is not None and scoped in {tid.upper() for tid in [*in_progress, *ready_review]}:
+    narrowed_push = (scoped is not None
+                     and scoped in {tid.upper() for tid in [*in_progress, *ready_review]})
+    if narrowed_push:
         in_progress = [tid for tid in in_progress if tid.upper() == scoped]
         ready_review = [tid for tid in ready_review if tid.upper() == scoped]
 
@@ -2865,6 +3351,9 @@ def main():
                 f"Tasks in Ready for Review with an Evidence row marked fail: "
                 f"{', '.join(failed_rows)}"
             )
+
+    # T341: per merged (or narrowed pushed) branch, never in the board-wide loop above.
+    blockers.extend(review_blockers(command, event.get("cwd"), scannable, narrowed_push))
 
     if blockers:
         result = {

@@ -192,6 +192,27 @@ TICKET_TAG = "[ticket]"
 STOP_TAG = "[stop]"
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
 
+# T370: the project's default branch is the setting `EASY_KIT_DEFAULT_BRANCH` (`.claude/settings.json`
+# `"env"`, the user's choice, like `EASY_KIT_ADMIN_REMOTE`), default `main`. Never a git ref: an agent
+# can write every local ref (`git remote set-head`, a new branch named `main`), and the remote's HEAD
+# depends on a URL an agent can change. One reader for the merge gate, `verify_record` and
+# `scripts/cleanup_task.py`.
+DEFAULT_BRANCH_ENV = "EASY_KIT_DEFAULT_BRANCH"
+DEFAULT_BRANCH = "main"
+BRANCH_NAME = re.compile(r"[A-Za-z0-9._/-]+")
+
+
+def default_branch():
+    """T370: the default branch, read at call time: the setting, or `main` when it is unset or
+    blank. None for any value that is not a plain branch name (an option, a range, `HEAD`, a space,
+    a `.lock` or `/` end): every caller then refuses."""
+    value = os.environ.get(DEFAULT_BRANCH_ENV, "").strip()
+    if not value:
+        return DEFAULT_BRANCH
+    bad = (not BRANCH_NAME.fullmatch(value) or value[0] in "-./" or value.endswith(("/", ".", ".lock"))
+           or ".." in value or "//" in value or "/." in value or value == "HEAD")
+    return None if bad else value
+
 
 def resume_mark_path(session_id):
     """T317 R2: `<$CLAUDE_TRACE_ANCHOR_DIR or ~/.claude/harness-anchors>/<repo slug>/resume-at-<id>`,
@@ -261,6 +282,21 @@ def request_session_tag(text):
 def session_request(source):
     """`(tag, timestamp, text)` of the typed request that set the session tag now in force, with
     `tag` "admin" or "ticket"; None when no session tag holds or on any doubt."""
+    found = _session_scan(source)
+    return found[0] if found else None
+
+
+def session_onset(source):
+    """T372: `(tag, timestamp)` of the request that turned the session tag now in force on: a later
+    request with the same tag keeps it, and `[stop]`, another tag or a resume reset it. None when no
+    session tag holds or on any doubt. The merge gate's session loop reads its window from here;
+    every other binding keeps `session_request` (the latest tag request)."""
+    found = _session_scan(source)
+    return (found[0][0], found[1]) if found else None
+
+
+def _session_scan(source):
+    """`(session_request's tuple, onset time)`, or None. One pass for both readers."""
     try:
         found = _session_entries(source)
         if found is None:
@@ -269,7 +305,7 @@ def session_request(source):
         ok, resumed = _resume_mark(sid)
         if not ok:
             return None
-        current = None
+        current = onset = None
         for entry in entries:
             text = request_text(entry)
             origin = entry.get("origin") if isinstance(entry, dict) else None
@@ -280,10 +316,12 @@ def session_request(source):
                 continue  # typed before the resume (or undated while a mark exists)
             tag = request_session_tag(text)
             if tag in ("ticket", "admin"):
+                if current is None or current[0] != tag:
+                    onset = ts
                 current = (tag, ts, text) if ts is not None else None
             elif tag is not None:
                 current = None  # `[stop]`, or G3: a later different tag ends the session tag
-        return current
+        return (current, onset) if current is not None and onset is not None else None
     except Exception:
         return None
 
