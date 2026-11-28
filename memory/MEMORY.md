@@ -200,3 +200,5 @@
 - [Reviewer builds fill /tmp](learnings.md#2026-11-27--reviewer-scratch-builds-fill-tmp-derive-since-when-values-from-a-stated-model-before-coding) — delete scratch `target`s; model derived values first
 - [T109: editor now, placement later](decisions.md#2026-11-27--t109-the-flow-editor-ships-now-agent-placement-on-the-owners-own-flows-is-later-t139) — own flows show no agent positions until T139 (owner)
 - [Tests leak worktrees into the repo](learnings.md#2026-11-27--a-test-run-with-tmpdir-inside-the-repo-leaves-worktrees-and-easy-branches-in-it) — TMPDIR inside a checkout makes real `easy/*` branches; keep it outside
+- [T063 retires Python](decisions.md#2026-11-28--t063-the-python-app-is-retired-on-branch-t063-one-old-kit-test-stays-red-t140) — branch ready; AC 6 red kit test = T140, owner yes before merge; owner re-points connectors
+- [security-review reads main](learnings.md#2026-11-28--security-review-diffs-the-main-checkout-a-doc-fix-after-a-review-costs-another-reviewer) — point it at the task diff; batch fixes before a new reviewer

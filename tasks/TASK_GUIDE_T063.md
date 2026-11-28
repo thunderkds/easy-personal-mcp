@@ -113,3 +113,4 @@ The Verification Command; the leak gate from a fresh venv; clippy (both feature 
 
 ## Questions Log
 - 2026-11-27 Go-ahead → owner: "Yes, retire Python" (AskUserQuestion)
+- 2026-11-28 DEBATE the kit test that fails on `main` (AC 6) → merge with AC 6 recorded as not met, T140, owner's yes before the merge (Advocate 1: that, owner agrees first; Advocate 2: that, owner yes before the merge; Advocate 3: that, owner accepts it) ⚠ decided for you — please review

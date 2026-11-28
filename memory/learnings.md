@@ -732,3 +732,7 @@ Merged 2026-11-05 (FR-079). Owner question answered: saved reports are a permane
 **Learning**: the worktree tests (`t090-t103r`, `t103`) make a "plain" folder under TMPDIR; when TMPDIR sits inside a checkout (a verify run with `rust/target/verify-tmp`), git treats that folder as part of the repo, so the run creates real `easy/<date>-<time>-<hex>` branches and worktree entries. After the folder is removed, `git worktree prune` and `git branch -d` clear them. Keep TMPDIR outside any repo.
 **Files**: `rust/crates/app/tests/`
 
+## 2026-11-28 — `security-review` diffs the main checkout; a doc fix after a review costs another reviewer
+**Learning**: (1) The built-in `security-review` skill takes its diff from the current checkout (`main` against its remote, 19 MB here), not the task worktree: point the pass at `main...<commit>` of the task. (2) Any fix after the reviewed commit outside the task's review file, the board and `memory/` needs a fresh reviewer: T063 took four passes for text; batch every finding, and check each new sentence against the code before the next spawn. (3) The Supervisor's shell may set `CLAUDE_CONFIG_DIR`: owner instructions that run `claude` for the default account must unset it.
+**Files**: `skills/code-review/SKILL.md`, `README.md`, `.claude/hooks/pre_bash_block_unsafe_merge.py`
+

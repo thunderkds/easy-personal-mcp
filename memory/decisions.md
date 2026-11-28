@@ -439,3 +439,8 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 **Merged**: 2026-11-27, `e6909f2`. On an own flow the cards are numbered by their position and each edge shows one gate pill ("N gates" when it has several).
 **Files**: `web/src/FlowEditor.jsx`, `web/src/WorkflowView.jsx`, `rust/crates/app/src/flows.rs`, `rust/crates/core/src/workflow.rs`
 
+## 2026-11-28 — T063: the Python app is retired on branch `T063`; one old kit test stays red (T140)
+**Decision**: the branch removes the Python app (five commits, then review fixes; reversible by reverting its merge). The leak gate and the kept tests run from `rust/parity/requirements.txt`; the parity goldens are frozen. AC 6 is recorded as not met, not waived: `tests/test_kit_local_edits.py` already fails on `main` (kit update `42414a5`); follow-up T140; the merge needs the owner's yes (Debate, 3 Advocates agreed). Connectors added with Python still start Python's launcher until the owner follows README "If you used the Python app"; `doctor` cannot tell the two launchers apart.
+**Why**: owner 2026-11-27 "Yes, retire Python".
+**Files**: `rust/parity/gate_support.py`, `rust/parity/leak_rust.py`, `rust/crates/core/data/rules.yaml`, `web/vite.config.js`, `skills/verify/SKILL.md`, `README.md`, `tests/test_kit_local_edits.py`
+
