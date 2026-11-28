@@ -736,3 +736,7 @@ Merged 2026-11-05 (FR-079). Owner question answered: saved reports are a permane
 **Learning**: (1) The built-in `security-review` skill takes its diff from the current checkout (`main` against its remote, 19 MB here), not the task worktree: point the pass at `main...<commit>` of the task. (2) Any fix after the reviewed commit outside the task's review file, the board and `memory/` needs a fresh reviewer: T063 took four passes for text; batch every finding, and check each new sentence against the code before the next spawn. (3) The Supervisor's shell may set `CLAUDE_CONFIG_DIR`: owner instructions that run `claude` for the default account must unset it.
 **Files**: `skills/code-review/SKILL.md`, `README.md`, `.claude/hooks/pre_bash_block_unsafe_merge.py`
 
+## 2026-11-28 — a temp `EASY_PERSONAL_HOME` is not isolation; a red test on `main` fails every auto verify that runs it
+**Learning**: (1) `serve` and the window self-test ingest at start-up from the real agent folders even with a temp `EASY_PERSONAL_HOME`; set `EASY_PERSONAL_AGENT_ROOT` (and check the other source variables) to temp folders. The T063 recipe and a Supervisor drive on 2026-11-28 missed this. (2) A test that is already red on `main` makes the auto verify of any branch that runs the kept tests FAIL, so the merge gate stays closed: fix it before the task that depends on it.
+**Files**: `skills/verify/SKILL.md`, `tests/test_kit_local_edits.py`
+
