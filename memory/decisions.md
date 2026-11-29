@@ -444,3 +444,10 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 **Why**: owner 2026-11-27 "Yes, retire Python".
 **Files**: `rust/parity/gate_support.py`, `rust/parity/leak_rust.py`, `rust/crates/core/data/rules.yaml`, `web/vite.config.js`, `skills/verify/SKILL.md`, `README.md`, `tests/test_kit_local_edits.py`
 
+
+## 2026-11-29 — T141 Stop hold rule
+
+**Files**: rust/crates/app/src/answer_bridge.rs, web/src/ReplyBox.jsx, web/src/Composer.jsx
+
+A `Stop` hook is held only for a session marked *Reply from the app* or attended (panel open in a visible, focused page; watch call counts 60 s). Replaces T111's 90 s base for every session while any app page was open, which made terminals wait (PRD question 49, owner "A"). Given up: replying to a session neither marked nor attended when its turn ended.
+Test lesson: removing the new gate still passed a timing assert, because the hold ended at the first 200 ms poll; assert that no hold was ever registered (the bridge version counter).
