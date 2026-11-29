@@ -204,3 +204,4 @@
 - [T063 retires Python](decisions.md#2026-11-28--t063-the-python-app-is-retired-on-branch-t063-one-old-kit-test-stays-red-t140) — branch ready; AC 6 red kit test = T140, owner yes before merge; owner re-points connectors
 - [security-review reads main](learnings.md#2026-11-28--security-review-diffs-the-main-checkout-a-doc-fix-after-a-review-costs-another-reviewer) — point it at the task diff; batch fixes before a new reviewer
 - [Verify isolation, red test](learnings.md#2026-11-28--a-temp-easy_personal_home-is-not-isolation-a-red-test-on-main-fails-every-auto-verify-that-runs-it) — `serve` reads real agent folders; T063 not merged until T140
+- [Evidence heading clash, stale origin/main](learnings.md#2026-11-29--a--evidence-subheading-in-a-review-file-hides-the-evidence-table-the-remotes-tracking-ref-is-under-github) — no second `Evidence` heading; check the remote under `github/`
