@@ -5,7 +5,7 @@ import { markReply, releaseReply, sendReply, watchReply } from './api.js'
 // box, Send and Hand back, and the time the hold has left. The text is React text, held in state only: never HTML, never `localStorage`.
 export const MAX_CHARS = 8000 // the server's limit, counted as typed (characters, not bytes)
 const COUNT_FROM = 7000 // the count shows from here
-export const WATCH_MS = 20_000 // how often "the owner is looking" is sent while the row is open or the box has focus
+export const WATCH_MS = 20_000 // how often "the owner is looking" is sent while the owner attends the session's panel
 export const GONE = 'This session is no longer waiting'
 export const MARKED_NOTE = 'marked: it waits for you at its next turn end'
 const FAILED_SEND = 'Could not send the reply. Try again.'
@@ -21,31 +21,55 @@ const left = (until, now) => {
   return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`
 }
 
-/** `reply`: the snapshot's `pending_reply` `{id, until, last}`. `open`: the row is open. */
-export default function ReplyBox({ sessionId, reply, open, text: held, onText }) {
+/** The owner can be looking: the page is shown and its window has the focus. */
+const attended = () => document.visibilityState === 'visible' && document.hasFocus()
+
+/**
+ * T141 (FR-121, FR-122): while `on` (the panel of a session the app may hold) and the page is visible and focused, says so to
+ * the server: at once, then every 20 s. The server holds a turn end only for a session attended this way, or marked.
+ */
+export function useAttending(sessionId, on) {
+  useEffect(() => {
+    if (!on) return undefined
+    let timer = null
+    const call = () => watchReply(sessionId).catch(() => {}) // a failed call only lets the hold run out on its own
+    const stop = () => {
+      clearInterval(timer)
+      timer = null
+    }
+    const check = () => {
+      if (!attended()) return stop()
+      if (timer !== null) return undefined
+      call()
+      timer = setInterval(() => (attended() ? call() : stop()), WATCH_MS)
+      return undefined
+    }
+    const events = [[window, 'focus'], [window, 'blur'], [document, 'visibilitychange']]
+    for (const [target, type] of events) target.addEventListener(type, check)
+    check()
+    return () => {
+      stop()
+      for (const [target, type] of events) target.removeEventListener(type, check)
+    }
+  }, [sessionId, on])
+}
+
+/** `reply`: the snapshot's `pending_reply` `{id, until, last}`. */
+export default function ReplyBox({ sessionId, reply, text: held, onText }) {
   const [own, setOwn] = useState('')
   const text = held ?? own // T121: the composer may hold the text, so a change of state keeps it
   const setText = onText ?? setOwn
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
-  const [focused, setFocused] = useState(false)
   const [now, setNow] = useState(Date.now())
   const out = useRef(false) // one request at a time
   const count = chars(text)
   const tooLong = count > MAX_CHARS
-  const watching = (open || focused) && !sent
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  useEffect(() => {
-    if (!watching) return undefined
-    const call = () => watchReply(sessionId).catch(() => {}) // a failed call only lets the hold run out on its own
-    call()
-    const timer = setInterval(call, WATCH_MS)
-    return () => clearInterval(timer)
-  }, [watching, sessionId])
   const run = async (request, fallback, done) => {
     if (out.current) return
     out.current = true
@@ -81,8 +105,6 @@ export default function ReplyBox({ sessionId, reply, open, text: held, onText })
           value={text}
           disabled={sent}
           onChange={(e) => setText(e.target.value)}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { // 229: Safari ends a composition with keyCode 229 and isComposing false
               e.preventDefault()

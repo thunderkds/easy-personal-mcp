@@ -30,8 +30,9 @@
 //! **Reply to an idle session (T111, FR-121).** The third hook entry (`Stop`, timeout 660 s) runs `hook ask` at the end of every
 //! turn. The client hands it back at once (exit 0, no output) unless `stop_hook_active` is `false`; the app holds it only for
 //! a session the live snapshot lists as typed work (not an `sdk` session, so not an app session) while a Live stream is open
-//! and the session has no waiting prompt. A **hold** is a [`Hold`] in the [`Bridge`] with a deadline the page can move
-//! ([`HoldRule`]: 90 s; a watch call keeps it 60 s past the call; a marked session up to 10 min; never past 10 min) and that
+//! the session has no waiting prompt, and the session is marked or attended (a watch call 60 s old or less). A **hold** is a
+//! [`Hold`] in the [`Bridge`] with a deadline the page can move
+//! ([`HoldRule`]: until 60 s after the last watch call; a marked session up to 10 min; never past 10 min) and that
 //! a reply, a release, the last stream closing for 2 s, the hook process going away or the app stopping ends. A reply is
 //! `{"decision":"block","reason":"<text>"}` on the hook's stdout, which makes Claude Code start a new turn on the text. The
 //! last assistant text (`pending_reply.last`) and the reply text follow the text rule above.
@@ -100,6 +101,8 @@ const LAST_MAX: usize = 4000;
 const REPLY_MAX: usize = 8000;
 /// Holds at once (kept apart from [`MAX_PENDING`] so a crowd of idle sessions cannot starve a prompt).
 const MAX_HOLDS: usize = 16;
+/// T141 (FR-121): the sessions whose watch call is remembered at once.
+const MAX_WATCHED: usize = 64;
 
 /// How long the app waits for a hook thread to say whether it wrote a line to its socket (a write times out after
 /// [`REQUEST_WAIT`]).
@@ -119,12 +122,11 @@ fn deliver(to: &Sender<Delivery>, line: String) -> bool {
     to.send(Delivery { line, ack }).is_ok() && written.recv_timeout(ACK_WAIT).unwrap_or(false)
 }
 
-/// FR-121, PRD question 42 (hybrid, owner 2026-11-18): how long a `Stop` hook is held.
+/// FR-121, PRD question 49 (owner 2026-11-29): a `Stop` hook is held only for a session that is marked or attended, and
+/// for how long.
 #[derive(Clone, Copy)]
 struct HoldRule {
-    /// Every watched session: 90 s.
-    base: Duration,
-    /// A watch call keeps the hold at least this long past the call: 60 s.
+    /// A watch call attends the session, and keeps its hold, this long past the call: 60 s.
     watch: Duration,
     /// Never longer than this after the hold began, and what a marked session gets: 10 min.
     max: Duration,
@@ -134,19 +136,18 @@ struct HoldRule {
 
 impl HoldRule {
     const DEFAULT: HoldRule = HoldRule {
-        base: Duration::from_secs(90),
         watch: Duration::from_secs(60),
         max: Duration::from_secs(600),
         stream_grace: Duration::from_secs(2),
     };
 
-    /// When a hold that began at `began`, last kept alive by a watch call until `watched`, ends.
+    /// When a hold that began at `began`, of a session attended until `watched`, ends. `began` or earlier: it is over.
     fn end(&self, began: Instant, watched: Option<Instant>, marked: bool) -> Instant {
         let cap = began + self.max;
         if marked {
             return cap;
         }
-        (began + self.base).max(watched.unwrap_or(began)).min(cap)
+        watched.map_or(began, |until| until.clamp(began, cap))
     }
 }
 
@@ -533,8 +534,6 @@ struct Hold {
     /// `pending_reply.last`: the cleaned, capped last assistant text.
     last: String,
     began: Instant,
-    /// The newest watch call's keep-alive time.
-    watched: Option<Instant>,
     reply: Sender<Delivery>,
 }
 
@@ -544,6 +543,9 @@ struct Held {
     holds: Vec<Hold>,
     /// FR-121: sessions the owner marked *Reply from the app*; in memory, dropped at app exit.
     marked: HashSet<String>,
+    /// T141 (FR-121): until when each session a page attends counts as attended (its newest watch call plus
+    /// [`HoldRule::watch`]); in memory, at most [`MAX_WATCHED`], dropped at app exit.
+    watched: HashMap<String, Instant>,
     /// T112: the ids of the accounts whose hook status is `on` (the `Stop` entry too), and when it was last read.
     reply_accounts: HashSet<i64>,
     reply_checked: Option<Instant>,
@@ -715,6 +717,7 @@ impl Bridge {
         let mut state = self.lock();
         state.closed = true;
         state.marked.clear();
+        state.watched.clear();
         state.queued.clear();
         if !state.pending.is_empty() || !state.holds.is_empty() {
             state.pending.clear();
@@ -723,11 +726,24 @@ impl Bridge {
         }
     }
 
+    /// Is `session_id` marked, or attended now? Only then is its `Stop` held.
+    fn wanted(&self, session_id: &str) -> bool {
+        let state = self.lock();
+        state.marked.contains(session_id)
+            || state
+                .watched
+                .get(session_id)
+                .is_some_and(|until| *until > Instant::now())
+    }
+
     /// FR-121: registers a `Stop` hold for `session_id`. `None`: the bridge is closed or full, no stream is open, the session
-    /// is not listed as typed work within the grace, or it has a waiting prompt (FR-114): the hook is handed back. A newer
+    /// is neither marked nor attended, is not listed as typed work within the grace, or it has a waiting prompt (FR-114): the hook is handed back. A newer
     /// hold of the same session replaces the older one (that hook is handed back).
     fn add_hold(&self, session_id: &str, last: String) -> Option<(String, Receiver<Delivery>)> {
-        if self.subscribers.load(Ordering::SeqCst) == 0 || !self.listed_soon(session_id, true) {
+        if self.subscribers.load(Ordering::SeqCst) == 0
+            || !self.wanted(session_id)
+            || !self.listed_soon(session_id, true)
+        {
             return None;
         }
         let mut bytes = [0u8; 16];
@@ -747,7 +763,6 @@ impl Bridge {
             session_id: session_id.to_string(),
             last,
             began: Instant::now(),
-            watched: None,
             reply,
         });
         state.version += 1;
@@ -759,25 +774,31 @@ impl Bridge {
         let state = self.lock();
         state.holds.iter().find(|h| h.id == id).is_none_or(|h| {
             let marked = state.marked.contains(&h.session_id);
-            self.rule.end(h.began, h.watched, marked) <= Instant::now()
+            let watched = state.watched.get(&h.session_id).copied();
+            self.rule.end(h.began, watched, marked) <= Instant::now()
         })
     }
 
-    /// FR-121: a page looks at `session_id`: its hold (if any) is kept at least [`HoldRule::watch`] past now, up to the cap.
+    /// FR-121: a page attends `session_id`: it counts as attended for [`HoldRule::watch`] from now, held or not, and its
+    /// hold (if any) is kept that long, up to the cap. Expired records go first; a new one past the cap is not kept.
     pub(crate) fn watch(&self, session_id: &str) {
         let mut state = self.lock();
         let marked = state.marked.contains(session_id);
-        let keep = Instant::now() + self.rule.watch;
-        let mut moved = false;
-        for hold in state
-            .holds
-            .iter_mut()
-            .filter(|h| h.session_id == session_id)
-        {
-            let before = self.rule.end(hold.began, hold.watched, marked);
-            hold.watched = Some(keep);
-            moved |= self.rule.end(hold.began, hold.watched, marked) != before;
+        let before = state.watched.get(session_id).copied();
+        let now = Instant::now();
+        let keep = now + self.rule.watch;
+        state.watched.retain(|_, until| *until > now);
+        if state.watched.len() >= MAX_WATCHED && !state.watched.contains_key(session_id) {
+            return;
         }
+        state.watched.insert(session_id.to_string(), keep);
+        let moved = state
+            .holds
+            .iter()
+            .filter(|h| h.session_id == session_id)
+            .any(|h| {
+                self.rule.end(h.began, before, marked) != self.rule.end(h.began, Some(keep), marked)
+            });
         if moved {
             state.version += 1;
         }
@@ -865,7 +886,7 @@ impl Bridge {
                 let marked = state.marked.contains(&h.session_id);
                 let left = self
                     .rule
-                    .end(h.began, h.watched, marked)
+                    .end(h.began, state.watched.get(&h.session_id).copied(), marked)
                     .saturating_duration_since(now);
                 let until = epoch + i64::try_from(left.as_millis().div_ceil(1000)).unwrap_or(0);
                 (
@@ -1664,8 +1685,8 @@ pub(crate) async fn reply_release(State(api): State<Api>, req: Request) -> Respo
     }
 }
 
-/// `POST /api/reply/watch` `{session_id, confirmed: true}`: a page looks at the session; its hold (if any) is kept at least
-/// 60 s past this call. 200 either way.
+/// `POST /api/reply/watch` `{session_id, confirmed: true}`: a page attends the session; for 60 s past this call its `Stop`
+/// is held, and a hold it has is kept. 200 either way.
 pub(crate) async fn reply_watch(State(api): State<Api>, req: Request) -> Response {
     let (id, body) = match key_body(req, "session_id").await {
         Ok(parts) => parts,
@@ -2797,23 +2818,21 @@ mod tests {
                "permission_mode": "default", "prompt_id": "p", "background_tasks": [], "session_crons": [], "effort": {}})
     }
 
-    /// A rule shortened a hundredfold-ish: 90 s -> 300 ms, 60 s -> 500 ms, 10 min -> 1.5 s, 2 s -> 400 ms.
+    /// A rule shortened a hundredfold-ish: 60 s -> 500 ms, 10 min -> 1.5 s, 2 s -> 400 ms.
     const FAST: HoldRule = HoldRule {
-        base: Duration::from_millis(300),
         watch: Duration::from_millis(500),
         max: Duration::from_millis(1500),
         stream_grace: Duration::from_millis(400),
     };
 
-    /// AC 3, 4, 5: the hold rule in one place. The numbers are the owner's (PRD question 42, hybrid): 90 s for a watched
-    /// session; a watch call keeps it 60 s more; a marked session up to 10 min; never more than 10 min; 2 s without a stream.
+    /// FR-121: the hold rule in one place (PRD question 49): nothing without a watch or a mark; a watch call keeps it until
+    /// 60 s after the call; a marked session up to 10 min; never more than 10 min; 2 s without a stream.
     #[test]
     fn the_hold_rule_is_a_function_of_the_start_the_watch_and_the_mark() {
         let rule = HoldRule::DEFAULT;
         assert_eq!(
-            (rule.base, rule.watch, rule.max, rule.stream_grace),
+            (rule.watch, rule.max, rule.stream_grace),
             (
-                Duration::from_secs(90),
                 Duration::from_secs(60),
                 Duration::from_secs(600),
                 Duration::from_secs(2)
@@ -2821,20 +2840,20 @@ mod tests {
         );
         let t0 = Instant::now();
         let at = |s: u64| t0 + Duration::from_secs(s);
-        assert_eq!(rule.end(t0, None, false), at(90), "no watch, no mark");
+        assert_eq!(rule.end(t0, None, false), t0, "no watch, no mark");
         assert_eq!(
-            rule.end(t0, Some(at(70)), false),
-            at(90),
-            "an early watch does not shorten it"
+            rule.end(at(100), Some(at(70)), false),
+            at(100),
+            "an old watch"
         );
         assert_eq!(
-            rule.end(t0, Some(at(110)), false),
-            at(110),
-            "a watch at 50 s keeps it 60 s past the call"
+            rule.end(t0, Some(at(40)), false),
+            at(40),
+            "a watch 20 s ago"
         );
-        // the page calls every 20 s: the hold follows the last call, 60 s past it, and stops at 10 min after the start
-        let mut watched = None;
-        for call in (0..=700).step_by(20) {
+        // the page calls every 20 s: the hold follows the last call and stops at 10 min after the start
+        let mut watched = Some(at(60));
+        for call in (20..=700).step_by(20) {
             let end = rule.end(t0, watched, false);
             if end <= at(call) {
                 assert!(call >= 600, "ended at {call} s while watched");
@@ -2857,6 +2876,71 @@ mod tests {
             at(600),
             "never more than 10 min"
         );
+    }
+
+    /// T141 AC 1, 2: a `Stop` of a session nobody attends and nobody marked is handed back at once, even with a stream open;
+    /// a watch call made before the `Stop` holds it until `watch` after that call; an older call does not.
+    #[test]
+    fn only_an_attended_or_marked_session_is_held() {
+        let world = World::with_rule("attended", FAST);
+        let began = Instant::now();
+        let hook = world.hook(&stop_input("s1", false, "x"));
+        assert_eq!(hook.join().unwrap(), None);
+        assert!(
+            began.elapsed() < MS(250),
+            "unattended: {:?}",
+            began.elapsed()
+        );
+
+        assert_eq!(
+            world.bridge.view_all().0,
+            0,
+            "never registered: no page saw a hold"
+        );
+
+        world.bridge.watch("s1");
+        let watched = Instant::now();
+        thread::sleep(MS(200));
+        let hook = world.hook(&stop_input("s1", false, "x"));
+        world.holding(1);
+        assert_eq!(hook.join().unwrap(), None);
+        let after = watched.elapsed();
+        assert!(after >= MS(480) && after < MS(900), "{after:?}");
+
+        world.bridge.watch("s2");
+        thread::sleep(MS(600));
+        let began = Instant::now();
+        let hook = world.hook(&stop_input("s2", false, "x"));
+        assert_eq!(hook.join().unwrap(), None);
+        assert!(
+            began.elapsed() < MS(250),
+            "an old watch: {:?}",
+            began.elapsed()
+        );
+        // a watch of one session does not hold another
+        world.bridge.watch("s3");
+        let hook = world.hook(&stop_input("s4", false, "x"));
+        assert_eq!(hook.join().unwrap(), None);
+        assert_eq!(world.bridge.view_all().2.len(), 0);
+    }
+
+    /// T141 AC 4: the watch records are capped, expire and are dropped with the app.
+    #[test]
+    fn the_watch_records_are_capped_expire_and_go_with_the_app() {
+        let world = World::with_rule("records", FAST);
+        for n in 0..MAX_WATCHED + 6 {
+            world.bridge.watch(&format!("s{n}"));
+        }
+        assert_eq!(world.bridge.lock().watched.len(), MAX_WATCHED);
+        thread::sleep(MS(600));
+        world.bridge.watch("later");
+        assert_eq!(
+            world.bridge.lock().watched.len(),
+            1,
+            "expired ones are gone"
+        );
+        world.bridge.close();
+        assert!(world.bridge.lock().watched.is_empty());
     }
 
     /// AC 2: the client hands a `Stop` input back before it connects to anything when `stop_hook_active` is not `false`.
@@ -2904,11 +2988,12 @@ mod tests {
     }
 
     /// AC 3: a hold gets `pending_reply {id, until, marked, last}` (`last` cleaned, layout kept, cut at 4,000 characters, and
-    /// nothing else), and with no watch and no mark it ends at the base time with exit 0 and nothing printed.
+    /// nothing else), and with no further watch call and no mark it ends at the watch's time with exit 0 and nothing printed.
     #[test]
-    fn a_hold_shows_pending_reply_and_ends_at_the_base_time_with_no_output() {
+    fn a_hold_shows_pending_reply_and_ends_after_the_watch_with_no_output() {
         let world = World::with_rule("hold", FAST);
         let last = format!("Done.\n\u{200b}Which one?\t{}", "z".repeat(5000));
+        world.bridge.watch("s1");
         let began = Instant::now();
         let hook = world.hook(&stop_input("s1", false, &last));
         let replies = world.holding(1);
@@ -2930,7 +3015,7 @@ mod tests {
         assert_eq!(world.bridge.view().1.len(), 0, "not a pending_answer");
         assert_eq!(hook.join().unwrap(), None);
         let held = began.elapsed();
-        assert!(held >= MS(280) && held < MS(1500), "{held:?}");
+        assert!(held >= MS(450) && held < MS(1500), "{held:?}");
         assert_eq!(world.bridge.view_all().2.len(), 0, "gone from the view");
     }
 
@@ -2939,14 +3024,20 @@ mod tests {
     #[test]
     fn a_watch_keeps_the_hold_alive_but_never_past_the_cap() {
         let world = World::with_rule("watch", FAST);
+        world.bridge.watch("s1");
         let began = Instant::now();
         let hook = world.hook(&stop_input("s1", false, "x"));
         world.holding(1);
+        thread::sleep(MS(300));
         world.bridge.watch("s1");
         assert_eq!(hook.join().unwrap(), None);
         let held = began.elapsed();
-        assert!(held >= MS(480) && held < MS(1400), "one watch: {held:?}");
+        assert!(
+            held >= MS(750) && held < MS(1400),
+            "one more watch: {held:?}"
+        );
 
+        world.bridge.watch("s2");
         let began = Instant::now();
         let hook = world.hook(&stop_input("s2", false, "x"));
         world.holding(1);
@@ -2973,10 +3064,10 @@ mod tests {
         assert_eq!(world.bridge.view_all().2.len(), 0);
     }
 
-    /// AC 5: a mark makes the hold last up to the cap with no watch call (and shows as `marked`); unmark returns to the base
-    /// time; a mark on a session the live list does not show is refused; marks are dropped with the bridge's `close`.
+    /// AC 5: a mark makes the hold last up to the cap with no watch call (and shows as `marked`); unmarking an unattended hold
+    /// ends it; a mark on a session the live list does not show is refused; marks are dropped with the bridge's `close`.
     #[test]
-    fn a_mark_holds_to_the_cap_and_an_unmark_returns_to_the_base_time() {
+    fn a_mark_holds_to_the_cap_and_an_unmark_ends_an_unattended_hold() {
         let world = World::with_rule("mark", FAST);
         assert!(world.bridge.mark("s1", true), "listed (any session here)");
         let began = Instant::now();
@@ -2986,21 +3077,20 @@ mod tests {
         let held = began.elapsed();
         assert!(held >= MS(1450) && held < MS(2400), "marked: {held:?}");
 
-        // unmarked while it holds, after the base time: it ends at the next look
+        // unmarked while it holds, with no watch: it ends at the next look
         let hook = world.hook(&stop_input("s1", false, "x"));
         world.holding(1);
         thread::sleep(MS(450));
         let at = Instant::now();
         assert!(world.bridge.mark("s1", false));
         assert_eq!(hook.join().unwrap(), None);
-        assert!(at.elapsed() < MS(700), "{:?}", at.elapsed());
+        assert!(at.elapsed() < MS(500), "{:?}", at.elapsed());
 
-        // the next hold of an unmarked session is the base rule again
+        // the next `Stop` of the unmarked, unattended session is not held
         let began = Instant::now();
         let hook = world.hook(&stop_input("s1", false, "x"));
-        assert_eq!(world.holding(1)["s1"]["marked"], false);
         assert_eq!(hook.join().unwrap(), None);
-        assert!(began.elapsed() < MS(1000), "{:?}", began.elapsed());
+        assert!(began.elapsed() < MS(250), "{:?}", began.elapsed());
 
         // a session that is not listed cannot be marked (the route's 404); unmarking is always allowed
         *world.bridge.listing.lock().unwrap() = Listing::Nothing;
@@ -3020,6 +3110,8 @@ mod tests {
     #[test]
     fn a_reply_reaches_the_holding_hook_as_the_documented_block_json() {
         let world = World::new("reply", WAIT);
+        world.bridge.watch("s1");
+        world.bridge.watch("s2");
         let hook = world.hook(&stop_input("s1", false, "done"));
         let id = world.holding(1)["s1"]["id"].as_str().unwrap().to_string();
         assert!(
@@ -3097,6 +3189,7 @@ mod tests {
     #[test]
     fn a_hold_ends_at_app_exit_and_when_the_hook_process_is_killed() {
         let mut world = World::new("exit-hold", WAIT);
+        world.bridge.watch("s1");
         let hook = world.hook(&stop_input("s1", false, "x"));
         world.holding(1);
         drop(world.socket.take());
@@ -3104,6 +3197,7 @@ mod tests {
         assert_eq!(world.bridge.view_all().2.len(), 0);
 
         let world = World::new("killed", WAIT);
+        world.bridge.watch("s1");
         let mut stream = UnixStream::connect(world.dir.0.join(SOCKET)).unwrap();
         stream
             .write_all(format!("{}\n", stop_input("s1", false, "x")).as_bytes())
@@ -3124,6 +3218,8 @@ mod tests {
     #[test]
     fn holds_never_cross_and_a_session_with_a_waiting_prompt_is_not_held() {
         let world = World::new("cross-hold", WAIT);
+        world.bridge.watch("sess-a");
+        world.bridge.watch("sess-b");
         let a = world.hook(&stop_input("sess-a", false, "A"));
         let b = world.hook(&stop_input("sess-b", false, "B"));
         let view = world.holding(2);
@@ -3164,6 +3260,7 @@ mod tests {
 
         // a waiting prompt of the same session: the Stop is not held
         let world = World::new("prompt-first", WAIT);
+        world.bridge.watch("sess-c");
         let prompt = world.hook(&bash_input("sess-c", "ls"));
         world.waiting(1);
         let began = Instant::now();
@@ -3182,6 +3279,7 @@ mod tests {
         let dir = Temp::new("nostream-stop");
         let bridge = Arc::new(Bridge::default());
         let _socket = Socket::listen(&dir.0, Arc::clone(&bridge)).unwrap();
+        bridge.watch("s1");
         let began = Instant::now();
         let raw = stop_input("s1", false, "x").to_string().into_bytes();
         assert_eq!(ask_at(&dir.0, &raw, own_uid()), None);
@@ -3233,6 +3331,18 @@ mod tests {
             HoldRule::DEFAULT,
             Listing::Tail(Arc::clone(&shared), clock),
         );
+        // unattended: no listing grace is spent
+        let quick = Instant::now();
+        let hook = world.hook(&stop_input("nobody", false, "x"));
+        assert_eq!(hook.join().unwrap(), None);
+        assert!(
+            quick.elapsed() < Duration::from_millis(800),
+            "{:?}",
+            quick.elapsed()
+        );
+        world.bridge.watch("headless");
+        world.bridge.watch("nobody");
+        world.bridge.watch("typed");
         let began = Instant::now();
         for sid in ["headless", "nobody"] {
             let hook = world.hook(&stop_input(sid, false, "x"));
@@ -3260,6 +3370,7 @@ mod tests {
     #[test]
     fn a_reply_or_an_answer_to_a_hook_that_went_away_is_refused() {
         let world = World::new("lost", WAIT);
+        world.bridge.watch("s1");
         let mut stream = UnixStream::connect(world.dir.0.join(SOCKET)).unwrap();
         stream
             .write_all(format!("{}\n", stop_input("s1", false, "x")).as_bytes())
@@ -3284,6 +3395,10 @@ mod tests {
     #[test]
     fn the_seventeenth_hold_is_handed_back_and_a_prompt_is_still_accepted() {
         let world = World::new("max-holds", WAIT);
+        for n in 0..MAX_HOLDS {
+            world.bridge.watch(&format!("s{n}"));
+        }
+        world.bridge.watch("s-extra");
         let hooks: Vec<_> = (0..MAX_HOLDS)
             .map(|n| world.hook(&stop_input(&format!("s{n}"), false, "x")))
             .collect();

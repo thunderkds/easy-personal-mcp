@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { queueReply, sendAppMessage } from './api.js'
 import { MAX_BYTES, SIZE_HINT, byteLength } from './NewSession.jsx'
-import ReplyBox, { MAX_CHARS, ReplyMark } from './ReplyBox.jsx'
+import ReplyBox, { MAX_CHARS, ReplyMark, useAttending } from './ReplyBox.jsx'
 
 // The one composer of the session panel (T118, FR-128): its action follows the session. An app session sends (FR-110); a terminal session that
 // holds a reply replies (FR-122, the existing ReplyBox); a busy terminal session with the bridge on queues (FR-125); with the bridge off it says
@@ -201,8 +201,8 @@ export function QueueBox({ sessionId, queued, text: held, onText }) {
   )
 }
 
-/** A row of a bridge-enabled terminal session that is not at your turn can be marked *Reply from the app* (FR-122). */
-const markable = (s) => s.replyBridge && !s.pending && (s.replyMarked || !s.attention.some((a) => a.state === 'your_turn'))
+/** A bridge-enabled terminal session with no waiting prompt: it can be attended and marked *Reply from the app* (FR-122). */
+const holdable = (s) => Boolean(s.replyBridge && !s.pending)
 
 /**
  * One composer for either kind. `s` is the live session, `app` the app session's view (or null), `onChange` takes the app session's answer.
@@ -230,16 +230,17 @@ export default function Composer({ s, app, onChange, onOpenSettings }) {
     const box = wrap.current?.querySelector('textarea:not(:disabled)')
     ;(box ?? wrap.current)?.focus()
   }, [now])
+  useAttending(s.session_id, !app && !s.appOnly && holdable(s))
   const box = { text, onText: setText }
   let body = null
   if (app) body = <MessageBox session={app} onChange={onChange} {...box} />
   else if (s.appOnly) return null
   else {
-    const mark = markable(s) ? <ReplyMark sessionId={s.session_id} marked={s.replyMarked} hold={s.reply !== null} /> : null
+    const mark = holdable(s) ? <ReplyMark sessionId={s.session_id} marked={s.replyMarked} hold={s.reply !== null} /> : null
     if (s.reply)
       body = (
         <>
-          <ReplyBox key={s.reply.id} sessionId={s.session_id} reply={s.reply} open {...box} />
+          <ReplyBox key={s.reply.id} sessionId={s.session_id} reply={s.reply} {...box} />
           {mark}
         </>
       )
