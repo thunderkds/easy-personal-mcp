@@ -14,6 +14,7 @@ Memory: `memory/decisions.md` — "2026-11-29 — T141 Stop hold rule"; `memory/
 Not done: merge (admin: after the auto verify pass); auto verify: not started; html-report and delivery-report pages not rendered; companion score not run; AC 5 not tried in the real desktop window (only the web engine on a virtual display, and headless Chrome); minimize not tried
 Paused: auto-mode check failed — Risk High, but no decision was DEBATED with 3 Advocates (a Debate was found before the task's first change in this session; rerun it after the first change) [report bb897ac5a573]
 Paused: done not moved — the verify result is not confirmed by its run record (the merge gate's rule); Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; report incomplete: auto verify slot
+Paused: `main` not pushed — the remote `main` has 6 commits (PRD only) that local `main` lacks, and a git pull is the owner's. Branch `T141` pushed; merged into local `main` (`bae6cec`) on 2026-11-29
 
 ## Debate notes
 
