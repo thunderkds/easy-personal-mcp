@@ -13,6 +13,7 @@ Checks: tests `cargo test --workspace` — 1480 passed, 0 failed; `npm test` —
 Memory: `memory/decisions.md` — "2026-11-29 — T141 Stop hold rule"; `memory/MEMORY.md` — its index line
 Not done: merge (admin: after the auto verify pass); auto verify: not started; html-report and delivery-report pages not rendered; companion score not run; AC 5 not tried in the real desktop window (only the web engine on a virtual display, and headless Chrome); minimize not tried
 Paused: auto-mode check failed — Risk High, but no decision was DEBATED with 3 Advocates (a Debate was found before the task's first change in this session; rerun it after the first change) [report bb897ac5a573]
+Paused: done not moved — the verify result is not confirmed by its run record (the merge gate's rule); Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; report incomplete: auto verify slot
 
 ## Debate notes
 
@@ -77,7 +78,7 @@ Lower-trust actor considered: a web page or process without the dashboard token.
 - `lane: C2, 8 files, 463 lines, FITS; unpredicted: rust/crates/app/src/live_feed.rs, rust/parity/leak_rust.py` (both are test set-up lines).
 - The worktree's copy of this file has an uncommitted `Paused: auto-mode check failed ...` line that this reviewer did not write and did not touch.
 
-### Evidence
+### What the reviewer ran
 Run on a `git archive` export of `ef64b64` (except where said), temp `HOME`, `EASY_PERSONAL_HOME` and agent root, short `TMPDIR` under `/tmp` (socket path limit), `sccache` off.
 | Check | Result |
 |---|---|
@@ -105,7 +106,7 @@ Run on a `git archive` export of `ef64b64` (except where said), temp `HOME`, `EA
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/app/src/answer_bridge.rs` (hold rule, `only_an_attended_or_marked_session_is_held`, `the_watch_records_are_capped_expire_and_go_with_the_app`), `rust/crates/app/tests/answer_bridge.rs`, `web/src/ReplyBox.test.jsx` (AC5 watch call, toggle). The "no waiting prompt" half of AC 6 is untested (reviewer P2, T142) |
 | Verification command run | ☑ pass | commit ef64b64, 2026-11-29: `cargo fmt --check`, clippy `-D warnings` (workspace and `--features window`) clean; `cargo test --workspace` → passed 1480 failed 0; `python3 parity/leak_rust.py` → `0 hits over 42 canaries, 1492 surfaces`; `npm test` → `Tests 1708 passed (1708)`; `check_static: ok` |
 | Negative cases hold | ☑ pass | web tests before the code: `4 failed \| 22 passed (26)`; with `\|\| !self.wanted(session_id)` removed: `only_an_attended_or_marked_session_is_held ... FAILED` ("never registered: no page saw a hold"). Reviewer mutants: Rust 7 of 10 killed, web 4 of 9 |
-| verify | ☐ pass / ☐ fail | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
+| verify | ☑ pass | auto-run by hook, session 2a34996d-3275-44fe-8fd2-4aa8b2ef20bf, commit 7aa84e10a9b31056fea9f498fb079e5830b3759e, log .claude/verify-runs/T141-7aa84e10a9b3.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | reviewer: `main...ef64b64`, 8 files; the security scan read the same diff and its guards |
 | Full smoke suite still green (no regression) | ☑ pass | the two suites above |
 | **Companion score (easy-verifier)** | ☑ N/A | not run |
@@ -134,3 +135,13 @@ AFTER reply -> {"decision":"block","reason":"go on"}
 
 **WITNESS**: Supervisor, 2026-11-29; the independent reviewer repeated the unattended (24 ms), attended, hidden and closed cases.
 
+
+## Close-out note
+
+Written by the Supervisor on 2026-11-29, after the auto verify pass on `7aa84e1`.
+
+The close-out left the row in Ready for Review (`Paused: done not moved`). Two faults in this file, both the Supervisor's:
+- The reviewer's notes had a `### Evidence` subheading above the real `## Evidence` table. The section reader takes the first match, so it saw no tests row, no UI rows and no `verify` row. The subheading is now `### What the reviewer ran`. No evidence row was changed.
+- The `Not done:` line says `auto verify: not started` in typed text, so the hook did not fill that slot. It is stale: the `verify` row holds the run's result.
+
+The row is not moved by hand. `release-plan` and the worktree cleanup need the task in Done, so neither ran.
