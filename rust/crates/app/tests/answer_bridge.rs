@@ -1067,6 +1067,13 @@ fn replies(snapshot: &Value) -> usize {
         .count()
 }
 
+/// A page attends `sid` (T141: a `Stop` is held only for an attended or marked session).
+fn attend(serve: &Serve, sid: &str) {
+    let body = json!({"session_id": sid, "confirmed": true});
+    let answer = serve.request("POST", "/api/reply/watch", Some(&body), true);
+    assert_eq!(answer.0, 200);
+}
+
 /// The output of a hook child that is done.
 fn finished(mut hook: Child) -> (Option<i32>, Vec<u8>, Vec<u8>) {
     wait_for("the hook to end", || hook.try_wait().unwrap().is_some());
@@ -1136,7 +1143,9 @@ fn a_stop_hook_is_handed_back_for_no_page_an_active_turn_an_sdk_session_or_an_un
     quiet(stop_input("not-listed", false, "x"));
     let snapshot = live.next_snapshot(|_| true);
     assert_eq!(replies(&snapshot), 0, "nothing was held");
-    // and the typed session is held while the page is connected
+    quiet(stop_input("typed", false, "x")); // a page is connected, but nobody attends or marked the session
+    // and the typed session is held while a page attends it
+    attend(&serve, "typed");
     let hook = spawn_hook(&home, &stop_input("typed", false, "x"));
     live.next_snapshot(|d| replies(d) == 1);
     let (code, _, _) = serve.sigint();
@@ -1159,6 +1168,7 @@ fn a_reply_from_the_app_reaches_the_held_stop_hook_and_leaks_nowhere() {
     let mut live = serve.watch();
     wait_for("the socket", || home.0.join("answer.sock").exists());
     let last = "PLANTED-LAST Shall I go on?\nsecond line \u{200b}end";
+    attend(&serve, "idle");
     let hook = spawn_hook(&home, &stop_input("idle", false, last));
     let snapshot = live.next_snapshot(|d| replies(d) == 1);
     let held = reply_of(&snapshot, "idle").unwrap();
@@ -1173,8 +1183,8 @@ fn a_reply_from_the_app_reaches_the_held_stop_hook_and_leaks_nowhere() {
     let now = jiff::Timestamp::now().as_second();
     let until = held["until"].as_i64().unwrap();
     assert!(
-        (now - 1..=now + 91).contains(&until) && until >= now + 85,
-        "a 90 s hold: until {until}, now {now}"
+        (now + 55..=now + 61).contains(&until),
+        "a 60 s hold: until {until}, now {now}"
     );
     let id = held["id"].as_str().unwrap().to_string();
 
@@ -1351,6 +1361,7 @@ fn a_held_stop_hook_ends_when_the_last_stream_closes_and_at_app_exit() {
     let mut serve = Serve::start(&home);
     wait_for("the socket", || home.0.join("answer.sock").exists());
     let mut live = serve.watch();
+    attend(&serve, "idle");
     let hook = spawn_hook(&home, &stop_input("idle", false, "x"));
     live.next_snapshot(|d| replies(d) == 1);
     let closed = Instant::now();

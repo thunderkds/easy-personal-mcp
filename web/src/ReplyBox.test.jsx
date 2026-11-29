@@ -60,7 +60,7 @@ afterEach(() => {
 describe('AC1: the box of a session with pending_reply', () => {
   it('shows the last text as plain text, a message box, Send, Hand back and the time left', () => {
     stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply({ last: 'Done. <b>bold</b>\nNext?' })} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply({ last: 'Done. <b>bold</b>\nNext?' })} />)
     expect(screen.getByText(/Done\. <b>bold<\/b>/)).toBeInTheDocument()
     expect(document.querySelector('.reply-last b')).toBeNull()
     expect(box()).toBeInTheDocument()
@@ -72,7 +72,7 @@ describe('AC1: the box of a session with pending_reply', () => {
   it('counts down each second', () => {
     vi.useFakeTimers()
     stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply({ until: Date.now() / 1000 + 65 })} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply({ until: Date.now() / 1000 + 65 })} />)
     expect(screen.getByText('waits 1m 5s more')).toBeInTheDocument()
     act(() => vi.advanceTimersByTime(1000))
     expect(screen.getByText('waits 1m 4s more')).toBeInTheDocument()
@@ -93,7 +93,7 @@ describe('AC1: the box of a session with pending_reply', () => {
 describe('AC2: keys and limits', () => {
   it('Enter sends, Shift+Enter does not, IME composition (keyCode 229) does not', async () => {
     const calls = stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     type('go on')
     fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true })
     fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 })
@@ -104,7 +104,7 @@ describe('AC2: keys and limits', () => {
 
   it('Send is disabled for an empty or blank box and for more than 8,000 characters, and the count shows near the limit', () => {
     stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     const send = screen.getByRole('button', { name: 'Send' })
     expect(send).toBeDisabled()
     type('   ')
@@ -120,7 +120,7 @@ describe('AC2: keys and limits', () => {
 
   it('counts characters as typed: 8,000 emoji are within the limit', () => {
     stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     type('😀'.repeat(MAX_CHARS))
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
   })
@@ -129,7 +129,7 @@ describe('AC2: keys and limits', () => {
 describe('AC3: Send', () => {
   it('posts {id, text, confirmed: true} with the token in the header only, then says "sent"', async () => {
     const calls = stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply({ id: 'r9' })} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply({ id: 'r9' })} />)
     type('  keep going\nplease ')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByText('sent')).toBeInTheDocument()
@@ -142,7 +142,7 @@ describe('AC3: Send', () => {
 
   it('409 says the session is no longer waiting and keeps the text', async () => {
     stubFetch({ routes: { '/api/reply': 409 } })
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     type('hello')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(GONE)
@@ -152,7 +152,7 @@ describe('AC3: Send', () => {
 
   it('a 400 and a 500 both show the server line, and both keep the text', async () => {
     stubFetch({ routes: { '/api/reply': 400 } })
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     type('hello')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('the reply is empty or too long')
@@ -171,7 +171,7 @@ describe('AC3: Send', () => {
       bodies.push(JSON.parse(init.body))
       return new Promise((resolve) => (release = () => resolve({ ok: true, status: 200, json: async () => ({ ok: true }) })))
     }))
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     type('first')
     fireEvent.click(screen.getByRole('button', { name: 'Send' }))
     await waitFor(() => expect(release).toBeTypeOf('function'))
@@ -200,7 +200,7 @@ describe('AC3: Send', () => {
 describe('AC4: Hand back to terminal', () => {
   it('posts /api/reply/release {id, confirmed}', async () => {
     const calls = stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply({ id: 'r9' })} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply({ id: 'r9' })} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hand back to terminal' }))
     await waitFor(() => expect(posted(calls, '/api/reply/release')).toHaveLength(1))
     expect(posted(calls, '/api/reply/release')[0].body).toEqual({ id: 'r9', confirmed: true })
@@ -208,7 +208,7 @@ describe('AC4: Hand back to terminal', () => {
 
   it('a 409 (it ended) says the session is no longer waiting', async () => {
     stubFetch({ routes: { '/api/reply/release': 409 } })
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
+    render(<ReplyBox sessionId="s1" reply={reply()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Hand back to terminal' }))
     expect(await screen.findByRole('alert')).toHaveTextContent(GONE)
   })
@@ -216,71 +216,87 @@ describe('AC4: Hand back to terminal', () => {
 
 describe('AC5: the watch call', () => {
   const watches = (calls) => posted(calls, '/api/reply/watch')
-
-  it('is sent every 20 s while the row is open, and stops when it closes', async () => {
+  let focus
+  let visibility
+  const page = ({ focused = true, state = 'visible' } = {}) => {
+    focus.mockReturnValue(focused)
+    visibility.mockReturnValue(state)
+  }
+  beforeEach(() => {
+    focus = vi.spyOn(document, 'hasFocus')
+    visibility = vi.spyOn(document, 'visibilityState', 'get')
+    page()
+  })
+  afterEach(() => {
+    focus.mockRestore()
+    visibility.mockRestore()
+  })
+  const open = async (session) => {
     vi.useFakeTimers()
     const calls = stubFetch()
-    const { rerender } = render(<ReplyBox sessionId="s1" reply={reply()} open />)
+    render(<LiveView />)
+    stream().emit('snapshot', snapshotOf([session]))
+    expect(watches(calls)).toHaveLength(0) // nothing is watched until the panel is open
+    openRow()
     await act(async () => {})
-    const first = watches(calls).length
-    expect(first).toBeGreaterThanOrEqual(1)
+    return calls
+  }
+  const tick = (ms) => act(async () => vi.advanceTimersByTime(ms))
+  const emit = (target, type) => act(async () => { target.dispatchEvent(new Event(type)) })
+  const idle = (over = {}) => holdSession('s1', { pending_reply: undefined, reply_bridge: true, ...over })
+  const held = () => holdSession('s1', { reply_bridge: true })
+
+  it('is sent at once and every 20 s while the panel is open, and stops when it closes', async () => {
+    const calls = await open(held())
+    expect(watches(calls)).toHaveLength(1)
     expect(watches(calls)[0].body).toEqual({ session_id: 's1', confirmed: true })
-    await act(async () => vi.advanceTimersByTime(20_000))
-    expect(watches(calls)).toHaveLength(first + 1)
-    await act(async () => vi.advanceTimersByTime(40_000))
-    expect(watches(calls)).toHaveLength(first + 3)
-    rerender(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
-    await act(async () => vi.advanceTimersByTime(60_000))
-    expect(watches(calls)).toHaveLength(first + 3)
-  })
-
-  it('is sent while the box has focus, and stops on blur when the row is closed', async () => {
-    vi.useFakeTimers()
-    const calls = stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply()} open={false} />)
-    await act(async () => vi.advanceTimersByTime(60_000))
-    expect(watches(calls)).toHaveLength(0)
-    fireEvent.focus(box())
-    await act(async () => vi.advanceTimersByTime(20_000))
-    const n = watches(calls).length
-    expect(n).toBeGreaterThanOrEqual(1)
-    fireEvent.blur(box())
-    await act(async () => vi.advanceTimersByTime(60_000))
-    expect(watches(calls)).toHaveLength(n)
-  })
-
-  it('keeps going on blur while the row is open', async () => {
-    vi.useFakeTimers()
-    const calls = stubFetch()
-    render(<ReplyBox sessionId="s1" reply={reply()} open />)
-    await act(async () => {})
-    fireEvent.focus(box())
-    fireEvent.blur(box())
-    const n = watches(calls).length
-    await act(async () => vi.advanceTimersByTime(20_000))
-    expect(watches(calls).length).toBeGreaterThan(n)
-  })
-
-  it('a session without pending_reply never gets a watch call', async () => {
-    vi.useFakeTimers()
-    const calls = stubFetch()
-    render(<LiveView />)
-    stream().emit('snapshot', snapshotOf([holdSession('s1', { pending_reply: undefined })]))
-    openRow()
+    await tick(20_000)
+    await tick(40_000)
+    expect(watches(calls)).toHaveLength(4)
     fireEvent.click(document.querySelector('.live-row'))
-    await act(async () => vi.advanceTimersByTime(60_000))
-    expect(watches(calls)).toHaveLength(0)
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(4)
   })
 
-  it('opening a row of the Live view starts it', async () => {
-    const calls = stubFetch()
-    render(<LiveView />)
-    stream().emit('snapshot', snapshotOf([holdSession('s1')]))
-    expect(watches(calls)).toHaveLength(0) // the box is in the panel: nothing is watched until the panel is open
-    openRow()
-    await waitFor(() => expect(watches(calls)).toHaveLength(1))
-    fireEvent.click(document.querySelector('.live-row')) // closing the panel ends the box and its watch
-    expect(screen.queryByRole('textbox', { name: /reply/i })).toBeNull()
+  it('is sent for a bridged session that holds no reply', async () => {
+    const calls = await open(idle())
+    expect(watches(calls)).toHaveLength(1)
+    await tick(20_000)
+    expect(watches(calls)).toHaveLength(2)
+  })
+
+  it('is not sent while the page has no focus; focus sends one at once and blur stops it', async () => {
+    page({ focused: false })
+    const calls = await open(idle())
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(0)
+    page()
+    await emit(window, 'focus')
+    expect(watches(calls)).toHaveLength(1)
+    page({ focused: false })
+    await emit(window, 'blur')
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(1)
+  })
+
+  it('is not sent while the page is hidden; becoming visible sends one at once', async () => {
+    page({ state: 'hidden' })
+    const calls = await open(idle())
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(0)
+    page()
+    await emit(document, 'visibilitychange')
+    expect(watches(calls)).toHaveLength(1)
+    page({ state: 'hidden' })
+    await emit(document, 'visibilitychange')
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(1)
+  })
+
+  it('is not sent for a session whose account has no bridge', async () => {
+    const calls = await open(idle({ reply_bridge: undefined }))
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(0)
   })
 })
 
@@ -343,13 +359,12 @@ describe('AC6: Reply from the app', () => {
     expect(screen.getByRole('button', { name: 'Reply from the app' })).toBeInTheDocument()
   })
 
-  it('no toggle for a session at your turn, even with the flag', async () => {
+  it('a session at your turn shows the toggle too, so an idle session can be marked', async () => {
     stubFetch()
     render(<LiveView />)
     stream().emit('snapshot', snapshotOf([idle({ attention: [{ state: 'your_turn', count: 1 }] })]))
     openRow()
-    await act(async () => {})
-    expect(screen.queryByRole('button', { name: 'Reply from the app' })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Reply from the app' })).toBeInTheDocument()
   })
 
   it('a refused mark (404) shows the server line', async () => {

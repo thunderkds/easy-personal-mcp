@@ -1736,6 +1736,10 @@ def bridge(run: Run, checks: list[str], canaries: Canaries) -> None:
             deadline = time.monotonic() + 15
             while b"\n\n" not in drain().split(b"\r\n\r\n", 1)[-1] and time.monotonic() < deadline:
                 pass
+            # T141 (FR-121): a `Stop` is held only for a session a page attends, or a marked one
+            attend = json.dumps({"session_id": "bridge-stop", "confirmed": True}).encode()
+            status, blob = request(port, "POST", "/api/reply/watch", base, attend)
+            run.add(f"bridge api POST /api/reply/watch (attend) -> {status}", blob)
             for sid, payload in hook_input.items():
                 argv = [run.timeout, "-k", "5", "130", str(run.binary), "hook", "ask"]
                 hooks_procs[sid] = subprocess.Popen(argv, env=run.env, cwd=run.nowhere, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

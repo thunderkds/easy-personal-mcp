@@ -1656,6 +1656,7 @@ mod tests {
 
         let stop = json!({"hook_event_name": "Stop", "session_id": "s1", "stop_hook_active": false,
                           "last_assistant_message": "PLANTED-T111-LAST text\nsecond line"});
+        bridge.watch("s1"); // a page attends it (T141)
         let reply = hook_of(&bridge, &stop);
         for _ in 0..200 {
             if !bridge.view_all().2.is_empty() {
