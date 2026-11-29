@@ -1,5 +1,5 @@
 # PROJECT_KANBAN.md
-**Last updated**: 2026-11-28
+**Last updated**: 2026-11-29
 
 > Board cache, pulled from the board by `python3 scripts/board_sync.py pull`. Do not edit it by hand:
 > the board is the source of truth, and the next pull overwrites this file.
@@ -13,6 +13,7 @@
 - [ ] **T139** — Workflow tab: place agents on the owner's own flows in the live service, and use the repo's flow for the time at a step (T109 follow-up) | Supervisor | C2 | Risk: Medium | P2 | deferred by the owner 2026-11-27 ("Editor now, placement later"); Depends on T109; notes in `tasks/TASK_REVIEW_T109.md`; no guide yet
 
 ### In Progress
+- [ ] **T141** — Hold a `Stop` hook only for a marked or attended session | Supervisor | C2 | Risk: High | P1 | guide `tasks/TASK_GUIDE_T141.md`; started 2026-11-29 ([admin]): worktree `easy-personal-mcp-wt/T141`, branch `T141` from `main`
 - [ ] **T063** — Retire Python 6: remove the Python app (`src/easy_personal`, app tests, `pyproject.toml`, `uv.lock`), freeze goldens, change `scripts/check_static.py`; the repo's config and the kit stay | Common-Infrastructure | C2 | Risk: High | P3 | OWNER GATE: go-ahead after the T062 week; Depends on T062; plan `rust/docs/PYTHON_RETIREMENT_PLAN.md`; one commit, reversible by revert; GUIDE MUST INCLUDE (from T062, 2026-11-15): `connector sync` matches the launcher by file name only (`rust/crates/core/src/sync.rs` `points_at_launcher`), so connector entries made before the cutover keep running `~/.local/bin/easy-personal-launch` (Python). Before Python is removed, re-point every entry at the Rust launcher (remove and re-add, or `connector move` out and back), or every connector breaks | 2026-11-27: owner chose to leave it in Todo; no guide yet | 2026-11-27: owner go-ahead ("Yes, retire Python"); moved here from the Rust board; guide `tasks/TASK_GUIDE_T063.md` | Started 2026-11-27: branch `T063` | Stage 4 2026-11-28 (`[admin]`): four reviewer passes to `bb8b304`, 0 open P0/P1, security-review no findings; AC 6 not met (T140); AC 11 operator step after merge; Ready for Review | auto verify 2026-11-28 FAIL on `4648a88`: only the T140 kit test; not merged, waits for T140 or the owner
 
 ### Ready for Review
