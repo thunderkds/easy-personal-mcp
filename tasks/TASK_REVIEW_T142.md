@@ -40,7 +40,7 @@ AC 6 confirmed by the reviewer: Rust hunks are two doc comments and lines inside
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/ReplyBox.test.jsx` (AC5 block: waiting prompt, one-interval guard, focus lost with no event); `rust/crates/app/src/answer_bridge.rs` `mod tests` (expired watch, version on watch, known id at the cap) |
 | Verification command run | ☑ pass | `cargo fmt --check` clean; clippy `-D warnings` clean; `cargo test --workspace --no-fail-fast` → `passed 1495 failed 1 ignored 30` (`edge_store_python_values`, decision 4); `npm test` → `Tests 1712 passed (1712)` |
 | Negative cases hold | ☑ pass | each of the 6 named mutants fails its new test (table above) |
-| verify | | |
+| verify | ☑ pass | auto-run by hook, session f1ff046c-1234-4746-b952-d884e271ac36, commit 3ac6117172522b57e39c32d8004e8afc1d5426d8, log .claude/verify-runs/T142-3ac611717252.log — pass |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | `main...T142`, 3 files; mutants in `Composer.jsx`, `ReplyBox.jsx`, `answer_bridge.rs` only |
 | Full smoke suite still green (no regression) | ☑ pass | the two suites above |
 | **Companion score (easy-verifier)** | ☑ N/A | not run (optional tool) |
