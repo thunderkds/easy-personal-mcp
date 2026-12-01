@@ -946,6 +946,11 @@ fn at_node_since<'a, N: PartialEq + 'a>(
         .min()
 }
 
+/// T138: a stream's stay has never been at a node other than `node` (no own node before it).
+fn fresh<N: PartialEq>(stay: &Stay<N>, node: Option<&N>) -> bool {
+    stay.left.is_empty() && (stay.node.is_none() || stay.node.as_ref() == node)
+}
+
 /// T113: one `agents` row of a snapshot session: all streams of one agent name, placed on every built-in flow.
 #[derive(Debug, Clone)]
 struct AgentRow {
@@ -1647,11 +1652,32 @@ fn agent_of(stream: &mut Stream, path: &str, tried: &mut bool, now: i64) -> Opti
         let since = *stream.meta_since.get_or_insert(now);
         if let Some(agent) = meta_agent_type(path) {
             stream.agent = Some(agent);
+            retype_call(stream);
         } else if now - since >= META_WAIT_S * SECOND {
             stream.agent = Some(SUB_AGENT.to_owned());
         }
     }
     Some(stream.agent.clone().unwrap_or_else(|| SUB_AGENT.to_owned()))
+}
+
+/// T138 (R2): once a stream's type is known, its kept call and its stay are what they would have been under that name, so
+/// a node computed under `sub-agent` does not split the stay (a warm replay reads the type first). The stay's older calls
+/// are taken to share the kept call's node: only their times are kept.
+fn retype_call(stream: &mut Stream) {
+    let Some(call) = &stream.call else {
+        return;
+    };
+    let agent = stream.name();
+    if crate::workflow::call_matters(agent, &call.tool, call.label.as_deref()) {
+        stream.call_stay.node = Some(crate::workflow::call_steps(
+            agent,
+            &call.tool,
+            call.label.as_deref(),
+        ));
+    } else {
+        stream.call = None;
+        stream.call_stay = Stay::default();
+    }
 }
 
 /// The stage of a Skill call's label and the bare skill name (a plugin prefix cut), when the skill is in the FR-083 map.
@@ -1791,7 +1817,7 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
                 let placed = place_why(flow, &me, session.stage, newest.as_ref());
                 steps.push((flow, placed.map(|p| p.0)));
                 if flow == home {
-                    let cause = placed.and_then(|(_, why)| match why {
+                    let since = |why| match why {
                         Why::OwnStage => me.stage.and_then(|stage| stage_since(&every, stage)),
                         Why::Type => None,
                         Why::SessionStage => session
@@ -1800,7 +1826,29 @@ fn agent_rows(session: &Session) -> Vec<AgentRow> {
                             .or(Some(session.stage_ts.as_str())),
                         Why::OwnCall => call_at.and_then(|at| call_since(&every, at)),
                         Why::SessionCall => newest_at.and_then(|at| call_since(&all, at)),
-                    });
+                    };
+                    let mut cause = placed.and_then(|(_, why)| since(why));
+                    // T138 (R1): an own stage or call that confirms the step the row already stood on without it keeps
+                    // that earlier start, unless a stream of the name stood on another own node before
+                    if let Some((step, why @ (Why::OwnStage | Why::OwnCall))) = placed {
+                        let only_here = if why == Why::OwnStage {
+                            let node = me.stage.map(kit_step);
+                            every
+                                .iter()
+                                .all(|&i| fresh(&streams[i].1.stage_stay, node.as_ref()))
+                        } else {
+                            let node = call_at.and_then(|at| streams[at].1.call_stay.node.as_ref());
+                            every.iter().all(|&i| fresh(&streams[i].1.call_stay, node))
+                        };
+                        let bare = seen_of(name, None, None);
+                        if let Some((low, low_why)) =
+                            place_why(flow, &bare, session.stage, newest.as_ref())
+                            && only_here
+                            && low == step
+                        {
+                            cause = cause.min(since(low_why)); // `None` (from the first record) is the earliest
+                        }
+                    }
                     raw = raw.max(cause.unwrap_or(""));
                 }
             }
