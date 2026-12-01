@@ -25,11 +25,13 @@ use easy_personal_core::clock::now_micros;
 use easy_personal_core::live::{ACTIVE_WINDOW_S, LiveTail, OPEN_CALL_MINUTES};
 use easy_personal_core::prices::PriceTable;
 use easy_personal_core::store::store_path;
+use easy_personal_core::workflow;
 use futures_core::Stream;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::Future;
+use std::os::unix::fs::MetadataExt;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -89,6 +91,40 @@ const EVENT_KEYS: [&str; 14] = [
     "cost_usd",
 ];
 
+/// T139 (FR-119): how often the feed looks whether `flows.json` changed.
+const FLOWS_EVERY: Duration = Duration::from_secs(1);
+
+/// T139: the owner's `flows.json` as the feed last handed it to the tail. Every [`FLOWS_EVERY`] the file's size, time and
+/// inode are read (no follow); on a change it is read again (`workflow::own_flows`, which refuses a symlink, a big or invalid
+/// file) and handed over, so a write by either serving process or by hand is used without a restart. A refused or
+/// missing file hands no flow: the sessions fall back to the built-ins.
+#[derive(Default)]
+pub(crate) struct OwnFlows {
+    checked: Option<Instant>,
+    seen: Option<Option<(u64, i64, i64, u64)>>,
+}
+
+impl OwnFlows {
+    pub(crate) fn refresh(&mut self, tail: &mut LiveTail, dir: &std::path::Path, at: Instant) {
+        if self
+            .checked
+            .is_some_and(|c| at.duration_since(c) < FLOWS_EVERY)
+        {
+            return;
+        }
+        self.checked = Some(at);
+        let key = std::fs::symlink_metadata(dir.join(workflow::OWN_FILE))
+            .ok()
+            .map(|m| (m.len(), m.mtime(), m.mtime_nsec(), m.ino()));
+        if self.seen == Some(key) {
+            return;
+        }
+        self.seen = Some(key);
+        let (flows, projects, _) = workflow::own_flows(dir);
+        tail.set_own_flows(&flows, &projects);
+    }
+}
+
 /// The tail the thread polls and the streams read.
 pub(crate) type SharedTail = Arc<Mutex<LiveTail>>;
 
@@ -105,8 +141,12 @@ impl LiveFeed {
     /// `EASY_PERSONAL_HOME` / `HOME` (read on each step, like the routes), with no transcript override.
     pub fn system() -> Result<LiveFeed, String> {
         let prices = PriceTable::shipped().map_err(|_| "the shipped price table cannot be read")?;
-        LiveFeed::start(prices, now_micros, |tail, now| {
+        let mut flows = OwnFlows::default();
+        LiveFeed::start(prices, now_micros, move |tail, now| {
             if let Ok(path) = store_path() {
+                if let Some(dir) = path.parent() {
+                    flows.refresh(tail, dir, Instant::now());
+                }
                 tail.poll_store(&path, None, now);
             }
         })
@@ -903,6 +943,43 @@ mod tests {
                 (event, id, data)
             })
             .collect()
+    }
+
+    /// T139 AC 3: the feed hands `flows.json` to the tail, looks again only after [`FLOWS_EVERY`], and a removed file
+    /// takes the session back to the built-ins.
+    #[test]
+    fn the_feed_hands_the_own_flows_and_reloads_them_when_the_file_changes() {
+        let tmp = Temp::new("own-flows");
+        let (mut tail, roots) = primed(&tmp);
+        let home = tmp.0.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let flow = json!({"id": "mine", "name": "Mine", "gates": [], "steps": [
+            {"id": "look", "name": "Look", "parts": [], "agents": [],
+             "signals": {"stages": [], "skills": [], "agents": [], "tools": ["Read"], "commands": []}}]});
+        let file = workflow::put_flow(&workflow::empty_file(), "mine", &flow).unwrap();
+        let file = workflow::set_projects(&file, &json!({"demo": "mine"})).unwrap();
+        std::fs::write(
+            home.join(workflow::OWN_FILE),
+            serde_json::to_vec(&file).unwrap(),
+        )
+        .unwrap();
+        let t0 = Instant::now();
+        let mut flows = OwnFlows::default();
+        flows.refresh(&mut tail, &home, t0);
+        append(
+            &tmp,
+            "{\"type\":\"assistant\",\"sessionId\":\"s1\",\"timestamp\":\"2026-01-20T00:00:05Z\",\"cwd\":\"/work/demo\",\"message\":{\"id\":\"m1\",\"model\":\"x\",\"content\":[{\"type\":\"tool_use\",\"id\":\"b1\",\"name\":\"Read\",\"input\":{}}]}}\n",
+        );
+        tail.poll_once(&roots, NOW, None);
+        let steps =
+            |tail: &LiveTail| tail.snapshot(NOW)["sessions"][0]["agents"][0]["steps"].clone();
+        assert_eq!(steps(&tail)["mine"], "look", "{}", steps(&tail));
+        std::fs::remove_file(home.join(workflow::OWN_FILE)).unwrap();
+        flows.refresh(&mut tail, &home, t0 + FLOWS_EVERY / 2);
+        assert_eq!(steps(&tail)["mine"], "look", "not looked at again yet");
+        flows.refresh(&mut tail, &home, t0 + FLOWS_EVERY);
+        assert!(steps(&tail).get("mine").is_none(), "{}", steps(&tail));
+        assert_eq!(steps(&tail)["plain"], "understand", "back on the built-ins");
     }
 
     /// Fix round item 2: a 1 MB `cwd` must not make a 1 MB `project` in what the stream sends.

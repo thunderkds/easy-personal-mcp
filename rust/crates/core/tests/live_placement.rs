@@ -427,6 +427,11 @@ fn a_change_of_placement_moves_the_version_once() {
 
 /// A store whose cursors are at the end of each file (the files of `tmp`), and a tail that replays them into state.
 fn restarted(tmp: &Temp, files: &[&str]) -> LiveTail {
+    restarted_with(tmp, files, |_| {})
+}
+
+/// [`restarted`], with `setup` done on the tail before its first step (T139: the feed hands the own flows first).
+fn restarted_with(tmp: &Temp, files: &[&str], setup: impl FnOnce(&mut LiveTail)) -> LiveTail {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
@@ -447,6 +452,7 @@ fn restarted(tmp: &Temp, files: &[&str]) -> LiveTail {
         .unwrap();
     }
     let mut tail = LiveTail::new(PriceTable::shipped().unwrap());
+    setup(&mut tail);
     tail.poll_once(&tmp.roots(), NOW, Some(&conn));
     assert_eq!(tail.last_id(), 0, "replayed into state only");
     tail
@@ -916,4 +922,206 @@ fn an_own_cause_after_another_own_node_does_not_take_the_fallback_s_start() {
         since_and_replay(&live, &tmp, &[&plan], "Plan"),
         json!("2026-01-20T00:00:40.000000Z")
     );
+}
+
+// -- T139: the owner's own flows (FR-119) ----------------------------------------------------------------------------
+
+/// `flows.json`'s shape: repo `demo` (the sessions' `cwd`) on the own flow `mine`.
+fn mine() -> (Vec<Value>, serde_json::Map<String, Value>) {
+    let sig = |v: Value| {
+        let mut all =
+            json!({"stages": [], "skills": [], "agents": [], "tools": [], "commands": []});
+        for (k, x) in v.as_object().unwrap() {
+            all[k] = x.clone();
+        }
+        all
+    };
+    let flow = json!({"id": "mine", "name": "Mine", "gates": [], "steps": [
+        {"id": "build", "name": "Build", "parts": [], "agents": [], "signals": sig(json!({"tools": ["Edit"]}))},
+        {"id": "check", "name": "Check", "parts": [], "agents": [], "signals": sig(json!({"agents": ["qa-expert"], "skills": ["lint"]}))},
+        {"id": "ship", "name": "Ship", "parts": [], "agents": [], "signals": sig(json!({"commands": ["git"], "stages": ["4"]}))},
+    ]});
+    let projects = json!({"demo": "mine"}).as_object().unwrap().clone();
+    (vec![flow], projects)
+}
+
+fn own(live: &mut LiveTail) {
+    let (flows, projects) = mine();
+    live.set_own_flows(&flows, &projects);
+}
+
+/// T139 AC 1, AC 2: a session of a repo on an own flow gets a step of that flow from its calls, and its time counts from
+/// the first call at that step of the repo's flow (not from its first record, which no step of the flow matches).
+#[test]
+fn an_agent_of_an_assigned_repo_is_placed_on_its_own_flow_and_dated_there() {
+    let tmp = Temp::new("own-call");
+    let mut live = primed(&tmp);
+    own(&mut live);
+    tmp.append(MAIN, &call(false, 5, "r", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(
+        step(&got, "main session", "mine"),
+        Value::Null,
+        "no step yet: {got}"
+    );
+    assert_eq!(
+        step(&got, "main session", "plain"),
+        "understand",
+        "built-ins unchanged"
+    );
+    tmp.append(MAIN, &call(false, 6, "e", "Edit", json!({})));
+    tmp.append(MAIN, &call(false, 7, "e2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "mine"), "build", "{got}");
+    assert_eq!(
+        got["main session"]["first_ts"],
+        "2026-01-20T00:00:06.000000Z"
+    );
+    tmp.append(
+        MAIN,
+        &call(false, 8, "g", "Bash", json!({"command": "git status"})),
+    );
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "mine"), "ship", "{got}");
+    assert_eq!(
+        got["main session"]["first_ts"],
+        "2026-01-20T00:00:08.000000Z"
+    );
+    assert_eq!(step(&got, "main session", "plain"), "ship");
+    let keys: Vec<String> = got["main session"]["steps"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(
+        keys,
+        ["easy-kit", "mine", "plain"],
+        "the built-ins and the repo's flow (a map: sorted)"
+    );
+}
+
+/// T139 AC 1: the FR-118 order on an own flow: own stage, own call, a type one step lists, the session's stage, the
+/// session's newest call.
+#[test]
+fn an_own_flow_places_by_stage_then_call_then_type_then_the_session() {
+    let tmp = Temp::new("own-order");
+    let mut live = primed(&tmp);
+    own(&mut live);
+    meta(&tmp, "qa-expert");
+    tmp.append(SUB, &text(true, 5, "q"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "qa-expert", "mine"),
+        "check",
+        "its type"
+    );
+    tmp.append(SUB, &call(true, 6, "e", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "qa-expert", "mine"),
+        "build",
+        "its own call"
+    );
+    tmp.append(SUB, &skill(true, 7, "c", "code-review"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "qa-expert", "mine"),
+        "ship",
+        "its own stage (4)"
+    );
+    // the main session: no own stage, call or type -> the session's stage
+    tmp.append(MAIN, &text(false, 8, "m"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "main session", "mine"),
+        "ship",
+        "the session's stage"
+    );
+    // a session with no stage: the session's newest matching call
+    let tmp = Temp::new("own-newest");
+    let mut live = primed(&tmp);
+    own(&mut live);
+    meta(&tmp, "backend-developer");
+    tmp.append(SUB, &call(true, 5, "e", "Edit", json!({})));
+    tmp.append(MAIN, &text(false, 6, "m"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "main session", "mine"),
+        "build",
+        "the session's newest call"
+    );
+    tmp.append(MAIN, &skill(false, 7, "l", "plugin:lint"));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        step(&agents(&live), "main session", "mine"),
+        "check",
+        "a Skill name, plugin prefix cut"
+    );
+}
+
+/// T139 AC 3, AC 6: a flow given while the session runs is used at once; deleting it (or a refused file, which hands
+/// none) takes the session back to the built-ins; each change moves `state_version` once.
+#[test]
+fn a_change_of_the_own_flows_is_used_live_and_a_deleted_flow_falls_back() {
+    let tmp = Temp::new("own-change");
+    let mut live = primed(&tmp);
+    tmp.append(MAIN, &call(false, 5, "e", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let built_in = rows(&live);
+    assert_eq!(step(&agents(&live), "main session", "mine"), Value::Null);
+    let v = live.state_version();
+    own(&mut live);
+    assert_eq!(live.state_version(), v + 1, "one move for the new flow");
+    let got = agents(&live);
+    assert_eq!(
+        step(&got, "main session", "mine"),
+        Value::Null,
+        "the Edit came before the flow: {got}"
+    );
+    tmp.append(MAIN, &call(false, 7, "e2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "mine"), "build", "{got}");
+    assert_eq!(
+        got["main session"]["first_ts"],
+        "2026-01-20T00:00:07.000000Z"
+    );
+    own(&mut live);
+    assert_eq!(
+        live.state_version(),
+        v + 2,
+        "the same flows again move nothing"
+    );
+    // the repo re-assigned to nothing (the flow deleted): the built-in rows come back
+    live.set_own_flows(&[], &serde_json::Map::new());
+    assert_eq!(live.state_version(), v + 3);
+    let back = rows(&live);
+    assert_eq!(back[0]["steps"], built_in[0]["steps"], "{back}");
+    assert_eq!(back[0]["first_ts"], built_in[0]["first_ts"], "{back}");
+}
+
+/// T139: a warm replay (the feed hands the flows before its first step) gives what following live gave.
+#[test]
+fn a_warm_replay_places_on_the_own_flow_as_following_live() {
+    let tmp = Temp::new("own-warm");
+    let mut live = primed(&tmp);
+    own(&mut live);
+    meta(&tmp, "qa-expert");
+    tmp.append(MAIN, &call(false, 5, "r", "Read", json!({})));
+    tmp.append(SUB, &call(true, 6, "e", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(
+        MAIN,
+        &call(false, 8, "g", "Bash", json!({"command": "git log"})),
+    );
+    tmp.append(SUB, &call(true, 9, "e2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    let cold = restarted_with(&tmp, &[MAIN, SUB], own);
+    assert_eq!(rows(&cold), rows(&live));
+    assert_eq!(step(&agents(&cold), "main session", "mine"), "ship");
+    assert_eq!(step(&agents(&cold), "qa-expert", "mine"), "build");
 }
