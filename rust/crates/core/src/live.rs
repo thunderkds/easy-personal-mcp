@@ -958,7 +958,8 @@ fn fresh<N: PartialEq>(stay: &Stay<N>, node: Option<&N>) -> bool {
     stay.left.is_empty() && (stay.node.is_none() || stay.node.as_ref() == node)
 }
 
-/// T113: one `agents` row of a snapshot session: all streams of one agent name, placed on every built-in flow.
+/// T113: one `agents` row of a snapshot session: all streams of one agent name, placed on every built-in flow (and, T139,
+/// on the own flow of the session's repo).
 #[derive(Debug, Clone)]
 struct AgentRow {
     agent: String,
