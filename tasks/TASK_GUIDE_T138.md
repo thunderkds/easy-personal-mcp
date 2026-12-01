@@ -9,61 +9,68 @@
 > Read relevant files from `docs/legacy/` before making any code changes. (This repo has no `docs/legacy/`; its sources of truth are `PROJECT_SPEC.md`, `rust/PROJECT_SPEC.md`, `PRD.md` and `docs/ddr/`.)
 
 ## Mandatory Startup (Do Not Skip)
-1. `PRD.md` FR-118 (line 218)
-2. `tasks/TASK_REVIEW_T113.md` § Fourth review (R1-R5) and § Auto decisions 13-17
-3. `rust/crates/core/src/live.rs` (`Stay`, `at_node_since`, `agent_of`, `keep_call`, `agent_rows`), `rust/crates/core/src/workflow.rs` (`place_why`)
+1. `PRD.md` FR-118 ("the time it has taken: from the first call of that agent at that node")
+2. `tasks/TASK_REVIEW_T113.md` § Fourth review (R1 with its three exact inputs, R2-R5) and § Auto decisions item 17
+3. `memory/decisions.md` 2026-11-27 "T113 merged ... time at a node is a known gap (T138)"
+4. `rust/crates/core/src/live.rs`: `Stay`, `at_node_since`, `stage_stay`, the `Why` causes and the `first_ts` of an agent row (around lines 870-960 and 1717-1830 on `main` `4ba2d6d`)
+5. `rust/crates/core/tests/live_placement.rs`, `rust/crates/core/tests/live_parity.rs`
 
 ## Requirement (Pillar 1 — Adapt the requirement)
-Follow-up of T113, waived by the owner 2026-11-27 ("Merge, fix timing later"): fix R1 (P1) and R2-R5 of the fourth review.
+Owner 2026-11-27, at the T113 merge: "Merge, fix timing later". T113 fourth review R1 (P1, waived for that merge): the time at a node restarts when the thing that places the row changes but the node does not.
 
 **Restated intent**:
-> An agent's time at a step on the Workflow tab starts when its row reaches that step and does not restart while the row stays there, even when what places the row changes (its type or the session's stage or call, then its own call). A live tail and a warm replay say the same.
+> An agent row's "time on this step" starts at the first call of that agent at the node shown, and restarts only when the node shown changes, whichever cause (type, session stage, own stage) places the row. Live tail and a warm restart give the same time.
 
-**Out of scope**: F6, F7, older `ux-evaluate` B-c, B-f, B-h; any page change; the owner's own flows.
+**Out of scope**: placement on the owner's own flows (T139); which step an agent is placed on (FR-118's rule stays); a stored history of stage changes (PRD § Not in scope); the page drawing.
 
-**Requirement Refs**: FR-118 ("from the first call of that agent at that node seen by the live service")
+**Requirement Refs**: FR-118
 
 ### Requirement Fidelity Gate (sign off BEFORE implementation)
-- [x] Restated intent confirmed to match the user's request — auto (Supervisor)
+- [x] Restated intent confirmed to match the user's request — auto (Supervisor), from the owner's waiver and R1
 - [x] Domain terms align with `PROJECT_SPEC.md` glossary
 - [x] Every Acceptance Criterion below traces to a line in the Requirement
 - [x] All Requirement Refs exist in `PRD.md` and are covered
 
 ## Dependencies & Reachability
-**Depends on**: T113 (Done)
-**Entry point**: `/api/live` snapshot `agents[].first_ts`
+**Depends on**: T113
+**Entry point**: `GET /api/live` snapshot, `agents[].first_ts`
 
 ## Acceptance Criteria
 
 | # | Criterion (testable) | Traces to requirement |
 |---|----------------------|-----------------------|
-| 1 | R1: the three cases of the fourth review (type then own stage, session stage then own stage, main session after a sub-agent's stage then its own) and a plain case (session call then own call) keep the first start; live and warm replay agree | "does not restart while the row stays there" |
-| 2 | R2: a sub-agent whose type (`Explore`) arrives after its first call gives the same start live and after a warm replay | "A live tail and a warm replay say the same" |
-| 3 | R3: a test covers the time of `SessionStage` (since the stage reached the step) and `SessionCall` (since another agent's call reached the node) | FR-118 |
-| 4 | R4, R5 and the limits of the chosen fix are recorded in `TASK_REVIEW_T138.md`; all earlier `live_placement` tests still pass | "Out of scope" |
+| 1 | The three R1 inputs keep their first start: Stage 3 row `first_ts` 00:01 after the `tdd` Skill at 10:00; Stage 4 row 00:05 after the `code-review` Skill at 08:00; main-session Stage 4 row 00:05 after `security-review` at 08:00. Tests in `live_placement.rs`, live and restart | "restarts only when the node shown changes" |
+| 2 | A change of node still restarts the time (the existing T113 cases stay green) | "restarts only when the node shown changes" |
+| 3 | R2: a sub-agent whose `agentType` meta file arrives after its first call gives the same time live and after restart (input in R2), or the case is recorded in FR-118 as an accepted limit with the owner's yes | "Live tail and a warm restart give the same time" |
+| 4 | R3: one test each for the time of the `Why::SessionStage` and `Why::SessionCall` fallbacks, one of them on easy-kit; each fails on the R3 mutant | "whichever cause places the row" |
+| 5 | Unchanged: a row's step, the 5-minute working filter, one `state_version` move per row or step change and none without one | "Out of scope" |
+
+R4 and R5 (P3) need no change; record them in the review record as known limits unless the fix closes them anyway.
 
 ## Approach
-Debated (2 Advocates, both A): stateless. In `agent_rows`, when the row's home step comes from its own cause (`OwnStage`/`OwnCall`), its streams never stood on another own node, and placing it without the own cause gives the same step, the start is the earlier of the two causes' starts. R2: when `agent_of` learns a type from the meta file, the stream's `call_stay` node is recomputed for its kept call under the new name (cleared if the call no longer matters).
+Keep the start per (stream, node) in stream state, not per cause: when the newly chosen cause gives the same node the row already stood on, keep the earlier start. Stream state, so a warm replay builds the same value. Write the R1 tests first (red on `main`), then the fix, then R2 and R3.
 
 ## Files to change (predicted)
 | File | Change |
 |------|--------|
-| `rust/crates/core/src/live.rs` | fallback start in `agent_rows`; re-map in `agent_of` |
-| `rust/crates/core/tests/live_placement.rs` | R1, R2, R3 tests |
+| `rust/crates/core/src/live.rs` | start per node kept across a change of cause |
+| `rust/crates/core/tests/live_placement.rs` | R1 cases, R3 cases, live and restart |
+| `rust/crates/core/tests/live_parity.rs` | R2 case, if fixed |
+| `PRD.md` | FR-118 only if R2 becomes an accepted limit |
 
 ## Files must NOT touch
 | File | Reason |
 |------|--------|
-| `web/**` | no page change |
-| `src/easy_personal/**` | being removed by T063 |
-| any real `~/.claude*` file | DDR-0001 |
+| any real `~/.claude*` file, `.claude/settings*.json`, `.claude/hooks/` | DDR-0001; kernel-owned |
+| `rust/crates/core/src/workflow.rs` placement rule (`place`) | which step is chosen stays as FR-118 says |
+| `web/src/WorkflowView.jsx` | the page shows `first_ts` as sent |
 
 ## Evaluation & Acceptance
 ### Success Criteria
 | # | Given | Expect | How it's checked |
 |---|-------|--------|------------------|
-| 1 | R1 cases | `first_ts` of the first record / session arrival | `live_placement` test |
-| 2 | late `Explore` meta | live = restart | `live_placement` test |
+| 1 | each R1 input | `first_ts` unchanged at the last record | automated test, red on `main` first |
+| 2 | each case, live then restart | equal rows | automated test |
 
 ### Verification Command
 ```bash
@@ -75,9 +82,8 @@ Debated (2 Advocates, both A): stateless. In `agent_rows`, when the row's home s
 - [ ] Lint passes
 - [ ] Tests pass
 - [ ] Smoke test confirmed
-- [ ] `docs/` updated (none expected)
+- [ ] `docs/` updated (PRD only if needed)
 - [ ] `memory/` updated (Supervisor)
 - [ ] TASK_GUIDE marked complete
 
 ## Questions Log
-- 2026-12-01 DEBATE R1 fix → A stateless fallback (Advocate 1: A; Advocate 2: A); R2 → A re-map on type (Advocate 1: A; Advocate 2: A)
