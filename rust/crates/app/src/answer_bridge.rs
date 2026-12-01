@@ -29,7 +29,7 @@
 //!
 //! **Reply to an idle session (T111, FR-121).** The third hook entry (`Stop`, timeout 660 s) runs `hook ask` at the end of every
 //! turn. The client hands it back at once (exit 0, no output) unless `stop_hook_active` is `false`; the app holds it only for
-//! a session the live snapshot lists as typed work (not an `sdk` session, so not an app session) while a Live stream is open
+//! a session the live snapshot lists as typed work (not an `sdk` session, so not an app session) while a Live stream is open and
 //! the session has no waiting prompt, and the session is marked or attended (a watch call 60 s old or less). A **hold** is a
 //! [`Hold`] in the [`Bridge`] with a deadline the page can move
 //! ([`HoldRule`]: until 60 s after the last watch call; a marked session up to 10 min; never past 10 min) and that
@@ -1831,7 +1831,7 @@ mod tests {
             World::build(tag, wait, HoldRule::DEFAULT, Listing::Any)
         }
 
-        /// A world whose `Stop` holds follow a shortened rule (the 90 s / 60 s / 10 min / 2 s of FR-121 in milliseconds).
+        /// A world whose `Stop` holds follow a shortened rule (the 60 s / 10 min / 2 s of FR-121 in milliseconds).
         fn with_rule(tag: &str, rule: HoldRule) -> World {
             World::build(tag, WAIT, rule, Listing::Any)
         }
@@ -2907,6 +2907,16 @@ mod tests {
         let after = watched.elapsed();
         assert!(after >= MS(480) && after < MS(900), "{after:?}");
 
+        // T142: a watch of a held session moves its deadline, so the version moves and the page's countdown follows
+        world.bridge.watch("s1");
+        let hook = world.hook(&stop_input("s1", false, "x"));
+        world.holding(1);
+        let before = world.bridge.version();
+        thread::sleep(MS(50));
+        world.bridge.watch("s1");
+        assert!(world.bridge.version() > before, "a watch moved the hold");
+        assert_eq!(hook.join().unwrap(), None);
+
         world.bridge.watch("s2");
         thread::sleep(MS(600));
         let began = Instant::now();
@@ -2932,6 +2942,14 @@ mod tests {
             world.bridge.watch(&format!("s{n}"));
         }
         assert_eq!(world.bridge.lock().watched.len(), MAX_WATCHED);
+        // T142: a full table still extends a session it already holds a record for
+        let old = world.bridge.lock().watched["s0"];
+        thread::sleep(MS(20));
+        world.bridge.watch("s0");
+        assert!(
+            world.bridge.lock().watched["s0"] > old,
+            "a known session is extended"
+        );
         thread::sleep(MS(600));
         world.bridge.watch("later");
         assert_eq!(
@@ -3354,6 +3372,20 @@ mod tests {
             began.elapsed()
         );
         assert_eq!(world.bridge.view_all().2.len(), 0);
+        // T142: an expired watch record is not "attended", so an unlisted session spends no listing grace either
+        world
+            .bridge
+            .lock()
+            .watched
+            .insert("nobody".into(), Instant::now());
+        let quick = Instant::now();
+        let hook = world.hook(&stop_input("nobody", false, "x"));
+        assert_eq!(hook.join().unwrap(), None);
+        assert!(
+            quick.elapsed() < Duration::from_millis(800),
+            "expired watch: {:?}",
+            quick.elapsed()
+        );
         let typed = world.hook(&stop_input("typed", false, "x"));
         world.holding(1);
         assert!(world.bridge.mark("typed", true));
