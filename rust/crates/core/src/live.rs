@@ -1856,6 +1856,12 @@ fn reown(session: &mut Session, flow: Option<&OwnFlow>) {
                     stay.left = stay.at.pop().expect("one more");
                     stay.at = vec![newest];
                 }
+                // never fresh (T138's fallback start): what the stream did before this call is not known on the new flow
+                if stay.left.is_empty()
+                    && let Some(first) = stay.at.first()
+                {
+                    stay.left = first.clone();
+                }
                 stay.node = Some(step);
             }
             None => {
