@@ -873,6 +873,8 @@ struct Stream {
     stage: Option<&'static str>,
     /// T113: this stream's trailing stay on the easy-kit step of its stage (its Skill calls).
     stage_stay: Stay<&'static str>,
+    /// T139: the same calls (time, stage), oldest first, so the stay on an own flow's steps is built for any flow.
+    stage_log: Vec<(String, &'static str)>,
     /// T113: the oldest and the newest record time of this stream.
     first_ts: String,
     last_ts: String,
@@ -1018,8 +1020,8 @@ struct Session {
     stage_ts: String,
     /// T113: the `agents` rows as last counted into `state_version` (their `last_ts` blank: time passing moves nothing).
     placed: Vec<AgentRow>,
-    /// T139: the id of the own flow the streams' `own_call`s were kept for.
-    own_flow: Option<String>,
+    /// T139: the own flow the streams' `own_call`s were kept for.
+    own_flow: Option<OwnFlow>,
 }
 
 impl Session {
@@ -1144,7 +1146,9 @@ impl LiveTail {
         let mut moved = 0;
         for session in self.sessions.values_mut() {
             let flow = flow_of(&self.own, &self.assigned, session.project.as_deref());
-            reown(session, flow);
+            if flow != session.own_flow.as_ref() {
+                reown(session, flow);
+            }
             let mut rows = agent_rows(session, flow);
             rows.iter_mut().for_each(|r| r.last_ts.clear());
             if !same_rows(&rows, &session.placed) {
@@ -1554,7 +1558,8 @@ impl LiveTail {
                 session.entrypoint = item.entrypoint.clone();
             }
             let flow = flow_of(&self.own, &self.assigned, session.project.as_deref());
-            if flow.map(|f| &f.id) != session.own_flow.as_ref() {
+            let reowned = flow != session.own_flow.as_ref();
+            if reowned {
                 reown(session, flow);
             }
             let version_before = self.state_version;
@@ -1618,6 +1623,7 @@ impl LiveTail {
             // may make a stream current or not ([`current`]).
             if new_stream
                 || retyped
+                || reowned
                 || session.streams.len() > 1
                 || item.events.iter().any(|e| e.kind == Kind::ToolUse)
                 || session.placed.iter().any(|r| r.clamped)
@@ -1766,6 +1772,7 @@ fn set_stream_stage(stream: &mut Stream, skill: Option<&Label>, ts: &str) {
         && stream.stage_stay.add(crate::workflow::kit_step(stage), ts)
     {
         stream.stage = Some(stage);
+        stream.stage_log.push((ts.to_owned(), stage));
     }
 }
 
@@ -1831,22 +1838,41 @@ fn keep_own_call(stream: &mut Stream, flow: &OwnFlow, event: &ItemEvent, ts: &st
     }
 }
 
-/// T139: the session's streams kept their own calls for another flow (or none): each kept call is put on the step the
-/// new flow gives it, its stay's times kept (as T138's retype does); a call the flow does not match is dropped.
+/// T139: the session's streams kept their own calls for another flow (or none, or an older version of it): each kept
+/// call is put on the step the new flow gives it, and its stay keeps only that call's time (the older calls may sit on
+/// another step of the new flow), so after an edit a row's time can start later than a restart would date it, never
+/// earlier. A call the flow does not match is dropped. Stages need nothing: their stay is built from `stage_log`.
 fn reown(session: &mut Session, flow: Option<&OwnFlow>) {
-    session.own_flow = flow.map(|f| f.id.clone());
+    session.own_flow = flow.cloned();
     for stream in session.streams.values_mut() {
         let step = flow
             .zip(stream.own_call.as_ref())
             .and_then(|(f, c)| f.call_step(&c.tool, c.label.as_deref()).map(str::to_owned));
         match step {
-            Some(step) => stream.own_stay.node = Some(step),
+            Some(step) => {
+                let stay = &mut stream.own_stay;
+                if stay.at.len() > 1 {
+                    let newest = stay.at.pop().expect("two or more");
+                    stay.left = stay.at.pop().expect("one more");
+                    stay.at = vec![newest];
+                }
+                stay.node = Some(step);
+            }
             None => {
                 stream.own_call = None;
                 stream.own_stay = Stay::default();
             }
         }
     }
+}
+
+/// T139: a stream's stay on the steps of an own flow by its stage calls (`None`: a stage no step of the flow holds).
+fn own_stage_stay(stream: &Stream, flow: &OwnFlow) -> Stay<Option<String>> {
+    let mut stay = Stay::default();
+    for (ts, stage) in &stream.stage_log {
+        stay.add(flow.stage_step(stage).map(str::to_owned), ts);
+    }
+    stay
 }
 
 /// T113: one row for each agent name of the session, a function of the streams' state alone (so a warm replay and the
@@ -1897,6 +1923,17 @@ fn agent_rows(session: &Session, own: Option<&OwnFlow>) -> Vec<AgentRow> {
         let node = streams[at].1.call_stay.node.as_ref()?;
         at_node_since(of.iter().map(|&i| &streams[i].1.call_stay), node)
     };
+    // T139: the stage stays on the own flow's steps, one per stream, and since when `of` has been on a stage's own step
+    let own_stays: Vec<Stay<Option<String>>> = own.map_or_else(Vec::new, |flow| {
+        streams
+            .iter()
+            .map(|(_, s)| own_stage_stay(s, flow))
+            .collect()
+    });
+    let own_stage_since = |of: &[usize], stage: &'static str| {
+        let node = own?.stage_step(stage)?.to_owned();
+        at_node_since(of.iter().map(|&i| &own_stays[i]), &Some(node))
+    };
     let own_call_since = |of: &[usize], at: usize| {
         let node = streams[at].1.own_stay.node.as_ref()?;
         at_node_since(of.iter().map(|&i| &streams[i].1.own_stay), node)
@@ -1942,8 +1979,15 @@ fn agent_rows(session: &Session, own: Option<&OwnFlow>) -> Vec<AgentRow> {
             let me = seen_of(name, stage_at, call_at);
             // when what put the row on its step happened, on the built-ins or (`on_own`) on the own flow
             let since = |why, on_own: bool| match why {
+                Why::OwnStage if on_own => {
+                    me.stage.and_then(|stage| own_stage_since(&every, stage))
+                }
                 Why::OwnStage => me.stage.and_then(|stage| stage_since(&every, stage)),
                 Why::Type => None,
+                Why::SessionStage if on_own => session
+                    .stage
+                    .and_then(|stage| own_stage_since(&all, stage))
+                    .or(Some(session.stage_ts.as_str())),
                 Why::SessionStage => session
                     .stage
                     .and_then(|stage| stage_since(&all, stage))
@@ -1959,7 +2003,13 @@ fn agent_rows(session: &Session, own: Option<&OwnFlow>) -> Vec<AgentRow> {
                 // T138 (R1): an own stage or call that confirms the step the row already stood on without it keeps that
                 // earlier start, unless a stream of the name stood on another own node before
                 if let Some((step, why @ (Why::OwnStage | Why::OwnCall))) = placed {
-                    let only_here = if why == Why::OwnStage {
+                    let only_here = if why == Why::OwnStage && on_own {
+                        let node = me
+                            .stage
+                            .and_then(|stage| own?.stage_step(stage))
+                            .map(str::to_owned);
+                        every.iter().all(|&i| fresh(&own_stays[i], Some(&node)))
+                    } else if why == Why::OwnStage {
                         let node = me.stage.map(kit_step);
                         every
                             .iter()

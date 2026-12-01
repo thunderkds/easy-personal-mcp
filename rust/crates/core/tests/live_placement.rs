@@ -1125,3 +1125,129 @@ fn a_warm_replay_places_on_the_own_flow_as_following_live() {
     assert_eq!(step(&agents(&cold), "main session", "mine"), "ship");
     assert_eq!(step(&agents(&cold), "qa-expert", "mine"), "build");
 }
+
+/// One own flow `pf` with these steps, repo `demo` on it.
+fn pf(steps: Value) -> (Vec<Value>, serde_json::Map<String, Value>) {
+    let flow = json!({"id": "pf", "name": "P", "gates": [], "steps": steps});
+    (
+        vec![flow],
+        json!({"demo": "pf"}).as_object().unwrap().clone(),
+    )
+}
+
+/// An own step signalled by these stages and tools.
+fn own_step(id: &str, stages: Value, tools: Value) -> Value {
+    json!({"id": id, "name": id, "parts": [], "agents": [],
+           "signals": {"stages": stages, "skills": [], "agents": [], "tools": tools, "commands": []}})
+}
+
+/// T139 review F1: two stages that share one easy-kit step (`1`, `1.5`) but sit on two own steps: the time at the second
+/// counts from the call that reached it, not from the first.
+#[test]
+fn two_stages_of_one_kit_step_on_two_own_steps_are_dated_apart() {
+    let tmp = Temp::new("own-f1");
+    let mut live = primed(&tmp);
+    let (f, p) = pf(json!([
+        own_step("a", json!(["1"]), json!([])),
+        own_step("b", json!(["1.5"]), json!([]))
+    ]));
+    live.set_own_flows(&f, &p);
+    tmp.append(MAIN, &skill(false, 5, "k1", "map-codebase"));
+    tmp.append(MAIN, &skill(false, 8, "k2", "craft-agent"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "pf"), "b");
+    assert_eq!(
+        got["main session"]["first_ts"], "2026-01-20T00:00:08.000000Z",
+        "{got}"
+    );
+}
+
+/// T139 review F2: one own step holding two stages of two easy-kit steps: moving between them is no move on the own flow.
+#[test]
+fn two_stages_on_one_own_step_keep_the_first_time() {
+    let tmp = Temp::new("own-f2");
+    let mut live = primed(&tmp);
+    let (f, p) = pf(json!([
+        own_step("x", json!(["2", "3"]), json!([])),
+        own_step("y", json!(["4"]), json!([]))
+    ]));
+    live.set_own_flows(&f, &p);
+    tmp.append(MAIN, &skill(false, 5, "k1", "to-issues"));
+    tmp.append(MAIN, &skill(false, 8, "k2", "tdd"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "pf"), "x");
+    assert_eq!(
+        got["main session"]["first_ts"], "2026-01-20T00:00:05.000000Z",
+        "{got}"
+    );
+    // the session's stage, for an agent with none of its own, is dated on the own flow too
+    meta(&tmp, "backend-developer");
+    tmp.append(SUB, &text(true, 9, "t"));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert_eq!(step(&got, "backend-developer", "pf"), "x");
+    assert_eq!(
+        got["backend-developer"]["first_ts"], "2026-01-20T00:00:09.000000Z",
+        "its first record, after the session reached x"
+    );
+}
+
+/// T139 review F3: an edit that splits a step never dates the row before a call of the new step; the start counts from
+/// the newest kept call, as a restart with the new flow does.
+#[test]
+fn an_edit_that_splits_a_step_does_not_date_the_row_from_a_call_of_the_other_step() {
+    let tmp = Temp::new("own-f3");
+    let mut live = primed(&tmp);
+    let (f, p) = pf(json!([own_step("a", json!([]), json!(["Read", "Edit"]))]));
+    live.set_own_flows(&f, &p);
+    tmp.append(MAIN, &call(false, 5, "r", "Read", json!({})));
+    tmp.append(MAIN, &call(false, 7, "e", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        agents(&live)["main session"]["first_ts"],
+        "2026-01-20T00:00:05.000000Z"
+    );
+    let (f, p) = pf(json!([
+        own_step("a", json!([]), json!(["Read"])),
+        own_step("b", json!([]), json!(["Edit"]))
+    ]));
+    live.set_own_flows(&f, &p);
+    let got = agents(&live);
+    assert_eq!(step(&got, "main session", "pf"), "b");
+    assert_eq!(
+        got["main session"]["first_ts"], "2026-01-20T00:00:07.000000Z",
+        "{got}"
+    );
+    let warm = restarted_with(&tmp, &[MAIN], |t| t.set_own_flows(&f, &p));
+    assert_eq!(
+        rows(&warm),
+        rows(&live),
+        "live and a restart with the new flow agree"
+    );
+}
+
+/// T139 review F4: a record that moves a one-stream session into an assigned repo (no call) moves `state_version`.
+#[test]
+fn a_record_that_brings_the_session_onto_an_own_flow_moves_the_version() {
+    let tmp = Temp::new("own-f4");
+    let mut live = primed(&tmp);
+    own(&mut live);
+    tmp.append(
+        MAIN,
+        &call(false, 5, "e", "Edit", json!({})).replace("/work/demo", "/work/other"),
+    );
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "main session", "mine"), Value::Null);
+    let v = live.state_version();
+    tmp.append(MAIN, &text(false, 6, "t"));
+    poll(&mut live, &tmp);
+    assert_eq!(live.snapshot(NOW)["sessions"][0]["project"], "demo");
+    assert!(live.state_version() > v, "the rows changed with the flow");
+    assert_eq!(
+        rows(&live)[0]["steps"]["mine"],
+        Value::Null,
+        "no own call yet"
+    );
+}

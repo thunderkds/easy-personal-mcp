@@ -529,7 +529,8 @@ impl OwnFlow {
             .map(|s| s.id.as_str())
     }
 
-    fn stage_step(&self, stage: &str) -> Option<&str> {
+    /// The first step whose `signals.stages` holds this FR-083 stage.
+    pub fn stage_step(&self, stage: &str) -> Option<&str> {
         self.steps
             .iter()
             .find(|s| s.stages.iter().any(|x| x == stage))
