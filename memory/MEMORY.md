@@ -206,5 +206,4 @@
 - [security-review reads main](learnings.md#2026-11-28--security-review-diffs-the-main-checkout-a-doc-fix-after-a-review-costs-another-reviewer) — point it at the task diff; batch fixes before a new reviewer
 - [Verify isolation, red test](learnings.md#2026-11-28--a-temp-easy_personal_home-is-not-isolation-a-red-test-on-main-fails-every-auto-verify-that-runs-it) — `serve` reads real agent folders; T063 not merged until T140
 - [Evidence heading clash, stale origin/main](learnings.md#2026-11-29--a--evidence-subheading-in-a-review-file-hides-the-evidence-table-the-remotes-tracking-ref-is-under-github) — no second `Evidence` heading; check the remote under `github/`
-
 - [stop_auto_mode_check picks old MINIMAL_LOG T082](learnings.md#2026-12-01--stop_auto_mode_check-checks-the-newest-mode-auto-record-of-tasksminimal_logmd-whatever-the-task) — keep the hook's `Paused:` line; never work T082 for it
