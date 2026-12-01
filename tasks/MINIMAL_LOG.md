@@ -20,6 +20,7 @@ Mode: auto
 **Files:** `web/vitest.config.js`, `web/src/test/setup.js`, `tasks/MINIMAL_LOG.md`
 **Not done:** merge (the other supervisor / the owner decides); the board row (the other supervisor owns the board)
 **Memory:** nothing new — the "flake vs base under load" lesson is already in `memory/learnings.md` (Rust P3 wave 3 learnings). Lines `Mode: auto` and `Memory:` added 2026-11-16 by a later session; T082 itself was merged 2026-11-15 (`bea87cd`).
+Paused: auto-mode check failed — no test run in memory/event-trace/T082.jsonl — write /home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T138/.claude/hooks/.state/active_task.d/$CLAUDE_CODE_SESSION_ID with the task ID (minimal-track step 1): `mkdir -p /home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T138/.claude/hooks/.state/active_task.d && printf '%s\n%s\n' "T082" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T138/.claude/hooks/.state/active_task.d/$CLAUDE_CODE_SESSION_ID`, then rerun the task's tests so the trace records them under the task, then stop [report b499304ed893]
 
 ## T081 — Load-flaky `live_feed` panic test: wait for the third step, not a fixed 550 ms sleep · minimal
 **Asked:** "continue" (second supervisor session, `[admin]`; task agreed with the other supervisor `rust-57`: "take the live_feed `a_step_that_panics_is_skipped_and_the_thread_goes_on` load flake as a T079-style minimal fix (test code only, next free T-number, own branch)")

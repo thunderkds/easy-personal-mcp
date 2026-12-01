@@ -753,3 +753,167 @@ fn a_stream_quiet_for_five_minutes_no_longer_places_the_row() {
     let got = agents(&live);
     assert_eq!(step(&got, "general-purpose", "easy-kit"), "3", "{got}");
 }
+
+/// The `first_ts` of one agent's row, and that a warm replay of the same files says the same rows.
+fn since_and_replay(live: &LiveTail, tmp: &Temp, files: &[&str], agent: &str) -> Value {
+    let again = restarted(tmp, files);
+    assert_eq!(rows(&again), rows(live), "a warm replay differs");
+    agents(live)[agent]["first_ts"].clone()
+}
+
+/// T138 (R1): a row that stood on a step by its type, the session's stage or the session's newest call keeps its start
+/// when its own Skill call or matching call later puts it on the same step; live and after a restart.
+#[test]
+fn the_time_at_a_step_stays_when_the_agent_s_own_call_confirms_it() {
+    let at = |sec: u32| json!(format!("2026-01-20T00:00:{sec:02}.000000Z"));
+    // main `tdd`; a `backend-developer` (type on Stage 3) reads, edits, then calls `tdd` itself
+    let tmp = Temp::new("r1-type");
+    let mut live = primed(&tmp);
+    let dev = sub(&tmp, "a1", "backend-developer");
+    tmp.append(MAIN, &skill(false, 0, "m", "tdd"));
+    tmp.append(&dev, &call(true, 1, "d1", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(&dev, &call(true, 30, "d2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(agents(&live)["backend-developer"]["first_ts"], at(1));
+    tmp.append(&dev, &skill(true, 50, "d3", "tdd"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "backend-developer", "easy-kit"), "3");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[MAIN, &dev], "backend-developer"),
+        at(1)
+    );
+
+    // main `code-review`; a `general-purpose` (no step of its own) reads twice, then calls `code-review`
+    let tmp = Temp::new("r1-session-stage");
+    let mut live = primed(&tmp);
+    let gp = sub(&tmp, "a1", "general-purpose");
+    tmp.append(MAIN, &skill(false, 1, "m", "code-review"));
+    tmp.append(&gp, &call(true, 5, "g1", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(&gp, &call(true, 20, "g2", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(&gp, &skill(true, 40, "g3", "code-review"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "general-purpose", "easy-kit"), "4");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[MAIN, &gp], "general-purpose"),
+        at(5)
+    );
+
+    // the main session follows a sub-agent's `code-review`, then calls `security-review` (Stage 4 too) itself
+    let tmp = Temp::new("r1-main");
+    let mut live = primed(&tmp);
+    let gp = sub(&tmp, "a1", "general-purpose");
+    tmp.append(MAIN, &call(false, 1, "m1", "Read", json!({})));
+    tmp.append(&gp, &skill(true, 5, "g1", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &call(false, 20, "m2", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 40, "m3", "security-review"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "main session", "easy-kit"), "4");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[MAIN, &gp], "main session"),
+        at(5)
+    );
+
+    // plain: a `helper` with no matching call follows the main session's Edit, then edits itself
+    let tmp = Temp::new("r1-plain");
+    let mut live = primed(&tmp);
+    let h = sub(&tmp, "a1", "helper");
+    tmp.append(&h, &text(true, 1, "h1"));
+    tmp.append(MAIN, &call(false, 5, "m1", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(&h, &call(true, 20, "h2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "helper", "plain"), "change");
+    assert_eq!(since_and_replay(&live, &tmp, &[MAIN, &h], "helper"), at(5));
+}
+
+/// T138 (R3): the time of the two session fallbacks: since the session's stage reached the step (not its newest Skill call
+/// there), and since the session's newest call of another agent reached the node.
+#[test]
+fn the_session_fallbacks_date_the_step_from_when_the_session_reached_it() {
+    let at = |sec: u32| json!(format!("2026-01-20T00:00:{sec:02}.000000Z"));
+    let tmp = Temp::new("r3-stage");
+    let mut live = primed(&tmp);
+    let gp = sub(&tmp, "a1", "general-purpose");
+    tmp.append(&gp, &call(true, 2, "g1", "Read", json!({})));
+    tmp.append(MAIN, &skill(false, 5, "m1", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &skill(false, 20, "m2", "security-review"));
+    tmp.append(&gp, &call(true, 21, "g2", "Read", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "general-purpose", "easy-kit"), "4");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[MAIN, &gp], "general-purpose"),
+        at(5)
+    );
+
+    let tmp = Temp::new("r3-call");
+    let mut live = primed(&tmp);
+    let h = sub(&tmp, "a1", "helper");
+    tmp.append(&h, &text(true, 1, "h1"));
+    tmp.append(MAIN, &call(false, 5, "m1", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(MAIN, &call(false, 20, "m2", "Edit", json!({})));
+    tmp.append(&h, &text(true, 21, "h2"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "helper", "plain"), "change");
+    assert_eq!(since_and_replay(&live, &tmp, &[MAIN, &h], "helper"), at(5));
+}
+
+/// T138 (R2): a sub-agent whose type arrives after its first call: a node computed under `sub-agent` does not split its stay
+/// once the type is known, so the live tail and a warm replay give the same start.
+#[test]
+fn a_late_type_does_not_split_the_time_at_a_node() {
+    let tmp = Temp::new("r2");
+    let mut live = primed(&tmp);
+    tmp.append(
+        SUB,
+        &call(true, 1, "z1", "Bash", json!({"command": "git log"})),
+    );
+    poll(&mut live, &tmp);
+    meta(&tmp, "Explore");
+    poll(&mut live, &tmp);
+    tmp.append(SUB, &call(true, 20, "z2", "Read", json!({})));
+    poll(&mut live, &tmp);
+    let got = agents(&live);
+    assert!(got.get("Explore").is_some(), "{got}");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[SUB], "Explore"),
+        json!("2026-01-20T00:00:01.000000Z")
+    );
+}
+
+/// T138 (review G1): a row that stood on another own node first starts its time at the new node anew, even when the
+/// fallback placement (its type) would give the same node: no start before the row reached the step.
+#[test]
+fn an_own_cause_after_another_own_node_does_not_take_the_fallback_s_start() {
+    let tmp = Temp::new("g1-kit");
+    let mut live = primed(&tmp);
+    let dev = sub(&tmp, "a1", "backend-developer");
+    tmp.append(&dev, &call(true, 1, "d1", "Read", json!({})));
+    tmp.append(&dev, &skill(true, 5, "d2", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(&dev, &skill(true, 40, "d3", "tdd"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "backend-developer", "easy-kit"), "3");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[&dev], "backend-developer"),
+        json!("2026-01-20T00:00:40.000000Z")
+    );
+
+    let tmp = Temp::new("g1-plain");
+    let mut live = primed(&tmp);
+    let plan = sub(&tmp, "a1", "Plan");
+    tmp.append(&plan, &call(true, 1, "p1", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(&plan, &call(true, 40, "p2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[&plan], "Plan"),
+        json!("2026-01-20T00:00:40.000000Z")
+    );
+}
