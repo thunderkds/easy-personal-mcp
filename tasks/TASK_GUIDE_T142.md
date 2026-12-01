@@ -75,12 +75,12 @@ Write each test first and prove it red by applying the reviewer's mutant by hand
 ```
 
 ## Completion checklist
-- [ ] Implementation done
-- [ ] Lint passes
-- [ ] Tests pass
+- [x] Implementation done
+- [x] Lint passes
+- [x] Tests pass
 - [ ] Smoke test confirmed
-- [ ] `docs/` updated (none expected)
-- [ ] `memory/` updated (Supervisor)
+- [x] `docs/` updated (none expected)
+- [x] `memory/` updated (Supervisor): nothing new
 - [ ] TASK_GUIDE marked complete
 
 ## Questions Log

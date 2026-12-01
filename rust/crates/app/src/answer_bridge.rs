@@ -3377,7 +3377,7 @@ mod tests {
             .bridge
             .lock()
             .watched
-            .insert("nobody".into(), Instant::now());
+            .insert("nobody".into(), Instant::now() - MS(1));
         let quick = Instant::now();
         let hook = world.hook(&stop_input("nobody", false, "x"));
         assert_eq!(hook.join().unwrap(), None);
