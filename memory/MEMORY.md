@@ -198,6 +198,7 @@
 - [Rebase blocked while In Progress; Rust board never auto-closes](learnings.md#2026-11-27--the-gate-blocks-a-rebase-while-a-task-is-in-progress-rust-board-rows-never-close-by-themselves) — cherry-pick onto `<ID>-r2` (owner); keep live tasks on the root board
 - [Board cleanup 2026-11-27](decisions.md#2026-11-27--board-cleanup-and-the-owners-choices-admin-t100-merged-t113t109t063-to-be-done-old-tasks-closed-by-verdict) — owner: finish T113, T109, T063; T090/T096/T101 Done by verdict
 - [T113 merged: server places agents](decisions.md#2026-11-27--t113-merged-the-live-service-places-each-session-agent-a-row-follows-its-current-streams-time-at-a-node-is-a-known-gap-t138) — current streams decide a row; time-at-step gap = T138 (owner deferred)
+- [T138: own call keeps the step's start](decisions.md#2026-12-01--t138-an-agents-own-call-keeps-the-start-of-the-step-it-already-stood-on) — stateless fallback start; limits: session moves off, late type not re-split
 - [Reviewer builds fill /tmp](learnings.md#2026-11-27--reviewer-scratch-builds-fill-tmp-derive-since-when-values-from-a-stated-model-before-coding) — delete scratch `target`s; model derived values first
 - [T109: editor now, placement later](decisions.md#2026-11-27--t109-the-flow-editor-ships-now-agent-placement-on-the-owners-own-flows-is-later-t139) — own flows show no agent positions until T139 (owner)
 - [Tests leak worktrees into the repo](learnings.md#2026-11-27--a-test-run-with-tmpdir-inside-the-repo-leaves-worktrees-and-easy-branches-in-it) — TMPDIR inside a checkout makes real `easy/*` branches; keep it outside
@@ -205,3 +206,5 @@
 - [security-review reads main](learnings.md#2026-11-28--security-review-diffs-the-main-checkout-a-doc-fix-after-a-review-costs-another-reviewer) — point it at the task diff; batch fixes before a new reviewer
 - [Verify isolation, red test](learnings.md#2026-11-28--a-temp-easy_personal_home-is-not-isolation-a-red-test-on-main-fails-every-auto-verify-that-runs-it) — `serve` reads real agent folders; T063 not merged until T140
 - [Evidence heading clash, stale origin/main](learnings.md#2026-11-29--a--evidence-subheading-in-a-review-file-hides-the-evidence-table-the-remotes-tracking-ref-is-under-github) — no second `Evidence` heading; check the remote under `github/`
+
+- [stop_auto_mode_check picks old MINIMAL_LOG T082](learnings.md#2026-12-01--stop_auto_mode_check-checks-the-newest-mode-auto-record-of-tasksminimal_logmd-whatever-the-task) — keep the hook's `Paused:` line; never work T082 for it

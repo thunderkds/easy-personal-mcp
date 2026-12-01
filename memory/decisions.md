@@ -451,3 +451,8 @@ Open P3s: raw `12.5px`/`13.5px` in First run CSS (`--fs-note`/`--fs-control`); e
 
 A `Stop` hook is held only for a session marked *Reply from the app* or attended (panel open in a visible, focused page; watch call counts 60 s). Replaces T111's 90 s base for every session while any app page was open, which made terminals wait (PRD question 49, owner "A"). Given up: replying to a session neither marked nor attended when its turn ended.
 Test lesson: removing the new gate still passed a timing assert, because the hold ended at the first 200 ms poll; assert that no hold was ever registered (the bridge version counter).
+
+## 2026-12-01 — T138: an agent's own call keeps the start of the step it already stood on
+**Decision**: when a row's home step comes from its own stage or call, its streams never stood on another own node, and the placement without that own cause (type, session stage, session call) gives the same step, the row keeps the earlier start. Stateless, so a warm replay agrees (a carry in `Session.placed` was rejected: the replay reads one file at a time). A late sub-agent type re-maps the stream's call stay. Accepted limits: once the session's stage or newest call moves off the step the start falls to the own cause's; a late type does not re-split or re-merge older calls; R4, R5 of T113's fourth review unchanged.
+**Why**: owner 2026-11-27 "Merge, fix timing later" (T113 R1-R5); Debate, 2 Advocates agreed.
+**Files**: `rust/crates/core/src/live.rs`, `rust/crates/core/tests/live_placement.rs`

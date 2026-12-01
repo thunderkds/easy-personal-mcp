@@ -886,3 +886,34 @@ fn a_late_type_does_not_split_the_time_at_a_node() {
         json!("2026-01-20T00:00:01.000000Z")
     );
 }
+
+/// T138 (review G1): a row that stood on another own node first starts its time at the new node anew, even when the
+/// fallback placement (its type) would give the same node: no start before the row reached the step.
+#[test]
+fn an_own_cause_after_another_own_node_does_not_take_the_fallback_s_start() {
+    let tmp = Temp::new("g1-kit");
+    let mut live = primed(&tmp);
+    let dev = sub(&tmp, "a1", "backend-developer");
+    tmp.append(&dev, &call(true, 1, "d1", "Read", json!({})));
+    tmp.append(&dev, &skill(true, 5, "d2", "code-review"));
+    poll(&mut live, &tmp);
+    tmp.append(&dev, &skill(true, 40, "d3", "tdd"));
+    poll(&mut live, &tmp);
+    assert_eq!(step(&agents(&live), "backend-developer", "easy-kit"), "3");
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[&dev], "backend-developer"),
+        json!("2026-01-20T00:00:40.000000Z")
+    );
+
+    let tmp = Temp::new("g1-plain");
+    let mut live = primed(&tmp);
+    let plan = sub(&tmp, "a1", "Plan");
+    tmp.append(&plan, &call(true, 1, "p1", "Read", json!({})));
+    poll(&mut live, &tmp);
+    tmp.append(&plan, &call(true, 40, "p2", "Edit", json!({})));
+    poll(&mut live, &tmp);
+    assert_eq!(
+        since_and_replay(&live, &tmp, &[&plan], "Plan"),
+        json!("2026-01-20T00:00:40.000000Z")
+    );
+}
