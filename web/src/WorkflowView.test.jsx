@@ -670,24 +670,34 @@ describe('the server places the agents (T113, AC 8)', () => {
 
 describe('own flows on the tab (T109, FR-118, FR-120)', () => {
   const withOwn = (over = {}) => ({ ...workflow, flows: [...workflow.flows, ownFlow], projects: { 'repo-a': 'my-flow' }, ...over })
-  const NOTE = 'Agent positions are shown on the built-in flows only. A session on this flow counts on the start card.'
 
-  it('places a session of an assigned repo on its own flow, and says plainly that positions are shown on built-in flows only', async () => {
+  it('highlights the node of an own flow where the live service put an agent, and lists it with project, agent and time (T139)', async () => {
+    await renderView({ workflow: withOwn() })
+    const mine = row('main session', '3', 'change', { steps: { 'easy-kit': '3', plain: 'change', 'my-flow': '2' } })
+    snapshot(session('s1', { project: 'repo-a', stage: '3', agents: [mine] }))
+    await send()
+    pick('My flow')
+    expect(screen.queryByText(/built-in flows only/)).toBeNull()
+    expect(graph().querySelector('.workflow-start').textContent).toContain('1 live')
+    expect(line().querySelectorAll('.working')).toHaveLength(1)
+    expect(node('Do')).toHaveAccessibleName('Do · 1 working')
+    fireEvent.focus(node('Do'))
+    expect(within(panel()).getByText(/^repo-a · main session · 1m$/)).toBeInTheDocument()
+    fireEvent.focus(node('Think'))
+    expect(panel()).toHaveTextContent('No agent working now.')
+    expect(line().textContent).toContain('idle')
+    pick('Easy kit') // the session is on its own flow only
+    expect(line().querySelectorAll('.working')).toHaveLength(0)
+  })
+
+  it('lists a session on an own flow with no step yet as not known, and shows no built-in-only note (T139)', async () => {
     await renderView({ workflow: withOwn() })
     snapshot(session('s1', { project: 'repo-a', stage: '3', agents: [row('main session', '3', 'change')] }))
     await send()
     pick('My flow')
-    expect(graph().querySelector('.workflow-start').textContent).toContain('1 live')
-    expect(screen.getByText(NOTE)).toBeInTheDocument()
-    expect(screen.queryByText(/step not known yet/)).toBeNull()
+    expect(screen.queryByText(/built-in flows only/)).toBeNull()
+    expect(screen.getByText('step not known yet: repo-a')).toBeInTheDocument()
     expect(line().querySelectorAll('.working')).toHaveLength(0)
-    expect(line().textContent).not.toContain('idle') // nothing is known, so no step claims to be idle
-    fireEvent.focus(node('Think'))
-    expect(panel()).toHaveTextContent('Agent positions are shown on the built-in flows only.')
-    expect(panel()).not.toHaveTextContent('No agent working now.')
-    pick('Easy kit') // the session is on its own flow only
-    expect(screen.queryByText(NOTE)).toBeNull()
-    expect(graph().querySelector('.workflow-start').textContent).toContain('1 live') // sentinelkit
   })
 
   it.each(['constructor', 'toString'])('reads no Object.prototype member as the step of an own flow named %s', (id) => {

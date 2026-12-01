@@ -101,7 +101,7 @@ decoded like Starlette (`%XX`, `+` is a space, the last value of a repeated key 
   same for the same inputs). `/api/kit/report-files` and `/api/kit/report-file` are T045 (below, "Report files"). Writes are 405.
 - `GET /api/kit/workflow` -> `{"flows": [{id, name, steps: [{id, name, parts, agents, signals: {stages, skills, agents, tools, commands}}], gates: [{after, before, text}]}], "projects": {}}`
   (T108, FR-117, Rust only, no Python route: two built-in flows, `easy-kit` (the kit's Stage 0-5 pipeline) and `plain` (no kit: Understand, Plan, Change, Check,
-  Ship), a constant table in `core/src/workflow.rs` whose stage map `live::stage_of` (FR-083) reads too; `signals` say what puts an agent on a step (decided by the live service for the two built-in flows only, never for an own flow, T113: the `agents` of each `/api/live` snapshot session); no store
+  Ship), a constant table in `core/src/workflow.rs` whose stage map `live::stage_of` (FR-083) reads too; `signals` say what puts an agent on a step (decided by the live service for the two built-in flows, T113, and for the own flow a session's repo is assigned to, T139: the `agents` of each `/api/live` snapshot session; the feed re-reads `flows.json` within a second of a change); no store
   or network read; takes no parameter). T109 (FR-119) adds the owner's own flows: the route also reads `flows.json` in the data folder (`EASY_PERSONAL_HOME`, else
   `~/.easy-personal`; `{"flows": [...], "projects": {"<repo folder name>": "<flow id>"}}`, the same flow shape, at most 20 flows, 12 steps, 40 signals a step, 256 KiB)
   and answers its flows after the two built-ins and its repo map as `projects`; a missing file means none, and a file that is not JSON, is a symlink, is too big or fails

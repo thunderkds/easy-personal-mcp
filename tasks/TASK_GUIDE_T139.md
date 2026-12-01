@@ -90,12 +90,12 @@ To decide in Stage 2 (Medium: run `brainstorming` first). Starting point: the ap
 | US-033, own flow with no working agent | no node highlighted, no "built-in flows only" text |
 
 ## Completion checklist
-- [ ] Implementation done
-- [ ] Lint passes
-- [ ] Tests pass
-- [ ] Smoke test confirmed
-- [ ] `docs/` updated (PRD FR-118)
-- [ ] `memory/` updated (Supervisor)
+- [x] Implementation done
+- [x] Lint passes
+- [x] Tests pass
+- [x] Smoke test confirmed
+- [x] `docs/` updated (PRD FR-118)
+- [x] `memory/` updated (Supervisor)
 - [ ] TASK_GUIDE marked complete
 
 ## Questions Log

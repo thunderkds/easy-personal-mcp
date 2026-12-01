@@ -7,7 +7,8 @@
 //! T109 (FR-119): the owner's own flows live in one owner-only file, `flows.json` in the app's data folder:
 //! `{"flows": [...], "projects": {"<repo folder name>": "<flow id>"}}`. This module reads it (`own_flows`), checks it
 //! (`validate`) and computes the three edits the write routes make (`put_flow`, `delete_flow`, `set_projects`); the
-//! app does the file write. The live service places agents on the built-in flows only ([`place`]), never on an own one. No error text carries a piece of the file or the body: a place is named by its position,
+//! app does the file write. T139: the live service places agents on the built-ins ([`place`]) and on the one own
+//! flow a session's repo is assigned to ([`OwnFlow::place_why`]); the app hands it the file's flows. No error text carries a piece of the file or the body: a place is named by its position,
 //! and by an id only once that id has passed its own check (NFR-002).
 
 use crate::live::{MAIN_SESSION, SUB_AGENT};
@@ -449,6 +450,125 @@ pub fn place_why(
         return Some((step.id, Why::Type));
     }
     session_stage.map(|stage| (kit_step(stage), Why::SessionStage))
+}
+
+/// T139 (FR-118): one of the owner's flows (FR-119) as the live service places agents on it: its id and each step's id and
+/// `signals`, nothing else (no name, part or gate text). Built from a flow [`own_flows`] already checked.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnFlow {
+    pub id: String,
+    steps: Vec<OwnStep>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct OwnStep {
+    id: String,
+    stages: Vec<String>,
+    /// `signals.skills` and the FR-083 skills of `signals.stages`, as the built-ins match a Skill call.
+    skills: Vec<String>,
+    agents: Vec<String>,
+    tools: Vec<String>,
+    commands: Vec<String>,
+}
+
+impl OwnFlow {
+    /// The flow of one entry of `flows.json`; `None` when it has no id.
+    pub fn from_json(flow: &Value) -> Option<OwnFlow> {
+        let texts = |v: &Value| -> Vec<String> {
+            v.as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let steps = flow["steps"]
+            .as_array()
+            .map(|steps| {
+                steps
+                    .iter()
+                    .filter_map(|s| {
+                        let sig = &s["signals"];
+                        let stages = texts(&sig["stages"]);
+                        let refs: Vec<&str> = stages.iter().map(String::as_str).collect();
+                        let mut skills = texts(&sig["skills"]);
+                        skills.extend(skills_of(&refs).into_iter().map(str::to_owned));
+                        Some(OwnStep {
+                            id: s["id"].as_str()?.to_owned(),
+                            skills,
+                            stages,
+                            agents: texts(&sig["agents"]),
+                            tools: texts(&sig["tools"]),
+                            commands: texts(&sig["commands"]),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Some(OwnFlow {
+            id: flow["id"].as_str()?.to_owned(),
+            steps,
+        })
+    }
+
+    /// The first step one call matches by its tool name, a Bash first word or a Skill name (a plugin prefix may be cut);
+    /// the agent's type plays no part, so the node of a call never changes with a late type.
+    pub fn call_step(&self, tool: &str, label: Option<&str>) -> Option<&str> {
+        let has = |list: &[String], s: &str| list.iter().any(|x| x == s);
+        self.steps
+            .iter()
+            .find(|s| {
+                has(&s.tools, tool)
+                    || (tool == "Bash" && label.is_some_and(|l| has(&s.commands, l)))
+                    || (tool == "Skill"
+                        && label.is_some_and(|l| {
+                            has(&s.skills, l) || has(&s.skills, l.rsplit(':').next().unwrap_or(l))
+                        }))
+            })
+            .map(|s| s.id.as_str())
+    }
+
+    /// The first step whose `signals.stages` holds this FR-083 stage.
+    pub fn stage_step(&self, stage: &str) -> Option<&str> {
+        self.steps
+            .iter()
+            .find(|s| s.stages.iter().any(|x| x == stage))
+            .map(|s| s.id.as_str())
+    }
+
+    /// FR-118 on an own flow, the built-ins' order: the agent's own stage, its own newest matching call, its sub-agent type
+    /// when exactly one step lists it, the session's stage, the session's newest matching call; `None`: not known yet.
+    /// `me.call` and `newest.call` are calls kept for this flow ([`OwnFlow::call_step`]).
+    pub fn place_why(
+        &self,
+        me: &Seen,
+        session_stage: Option<&str>,
+        newest: Option<&Seen>,
+    ) -> Option<(&str, Why)> {
+        let call = |seen: &Seen| {
+            seen.call
+                .and_then(|(tool, label)| self.call_step(tool, label))
+        };
+        if let Some(step) = me.stage.and_then(|stage| self.stage_step(stage)) {
+            return Some((step, Why::OwnStage));
+        }
+        if let Some(step) = call(me) {
+            return Some((step, Why::OwnCall));
+        }
+        let by_type: Vec<&OwnStep> = self
+            .steps
+            .iter()
+            .filter(|s| is_type(me.agent) && s.agents.iter().any(|a| role(a) == role(me.agent)))
+            .collect();
+        if let [step] = by_type.as_slice() {
+            return Some((step.id.as_str(), Why::Type));
+        }
+        if let Some(step) = session_stage.and_then(|stage| self.stage_step(stage)) {
+            return Some((step, Why::SessionStage));
+        }
+        newest.and_then(call).map(|step| (step, Why::SessionCall))
+    }
 }
 
 fn flow_json(flow: &Flow) -> Value {

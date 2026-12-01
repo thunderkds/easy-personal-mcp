@@ -10,8 +10,7 @@ const WORKING_MS = 5 * 60_000 // an agent whose newest activity is this recent i
 const TICK_MS = 15_000
 const KIT = 'easy-kit' // the built-in flow a session with a known stage is put on (FR-118)
 const PLAIN = 'plain' // the built-in flow of a session with no kit
-const isOwn = (flow) => flow.id !== KIT && flow.id !== PLAIN // the owner's flow (FR-119): the live service places no agent on it
-const BUILT_IN_ONLY = 'Agent positions are shown on the built-in flows only.'
+const isOwn = (flow) => flow.id !== KIT && flow.id !== PLAIN // the owner's flow (FR-119): editable, its cards numbered by position
 
 // The flows are the route's (FR-117); the page holds no copy of them.
 const loadMap = () => getJson('/api/kit/workflow')
@@ -248,7 +247,7 @@ function Line({ flow, placed, working, live, panel, panelId }) {
                     <span className="workflow-tile" aria-hidden="true">{monogram(step, isOwn(flow), at)}</span>
                     <span className="workflow-text" aria-hidden="true">
                       <span className="workflow-title">{step.name}</span>
-                      {(n > 0 || !isOwn(flow)) && <span className="workflow-sub">{n > 0 ? `${n} working` : 'idle'}</span>}
+                      <span className="workflow-sub">{n > 0 ? `${n} working` : 'idle'}</span>
                     </span>
                     <span className="workflow-port right" aria-hidden="true" />
                   </button>
@@ -294,7 +293,7 @@ function Panel({ id, open, flow, steps, gates, working, wrap }) {
           ))}
         </ul>
       )}
-      {step && rows.length === 0 && <p className="muted">{isOwn(flow) ? BUILT_IN_ONLY : 'No agent working now.'}</p>}
+      {step && rows.length === 0 && <p className="muted">No agent working now.</p>}
       {step && rows.length > 0 && (
         <ul>
           {rows.map((r) => (
@@ -444,8 +443,7 @@ function Workflow({ loaded, live, now }) {
         <Line flow={flow} placed={placed} working={working} live={live} panel={panel} panelId={panelId} />
         <Panel id={panelId} open={panel.open} flow={flow} steps={steps} gates={list(flow.gates)} working={working} wrap={wrap} />
       </div>
-      {isOwn(flow) && <p className="muted workflow-unknown">{`${BUILT_IN_ONLY} A session on this flow counts on the start card.`}</p>}
-      {!isOwn(flow) && lost.length > 0 && <p className="muted workflow-unknown">{`step not known yet: ${lost.join(', ')}`}</p>}
+      {lost.length > 0 && <p className="muted workflow-unknown">{`step not known yet: ${lost.join(', ')}`}</p>}
     </>
   )
 }
