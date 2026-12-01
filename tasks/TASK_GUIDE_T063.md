@@ -38,7 +38,8 @@
 ---
 
 ## Dependencies & Reachability
-**Depends on**: T062 (cutover, done); the week of use ended about 2026-11-22
+**Depends on**: T062
+**Dependency notes**: T062 is the cutover, done; the week of use ended about 2026-11-22
 **Entry point**: Standalone — N/A (a removal; every entry point of the Rust app stays)
 
 ## Acceptance Criteria
