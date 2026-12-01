@@ -18,6 +18,7 @@ Not done: merge (admin: after the auto verify pass); `html-report` pages and the
 - `Stream::stage_log` keeps one entry per stage-mapped Skill call for the life of the session (as T113 R5's `Stay::at`).
 - Within about 1 s of a save, the page can know about a new assignment before the snapshot does; the session then shows as "step not known yet" briefly.
 Paused: auto-mode check failed — Risk Medium: decision 1 (`RULE`) is a choice — its RULE cites no written rule (`path:line`, `path § <heading>` or `docs/claude-md/tracks.md` `### <section>`) — so it must be `DEBATED` with exactly 2 Advocates named; Risk Medium: decision 2 (`FACT`) is a choice — it is flagged ⚠ — so it must be `DEBATED` with exactly 2 Advocates named; Risk Medium: decision 3 (`FACT`) is a choice — it is flagged ⚠ — so it must be `DEBATED` with exactly 2 Advocates named [report a7e13d2e2456]
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T139.jsonl; report incomplete: auto verify slot
 
 ## Review findings (independent reviewer)
 
@@ -73,7 +74,7 @@ ux-evaluate: 11 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass. Scr
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/tests/live_placement.rs`: `an_agent_of_an_assigned_repo_is_placed_on_its_own_flow_and_dated_there` (AC 1, 2), `an_own_flow_places_by_stage_then_call_then_type_then_the_session` (AC 1), `a_change_of_the_own_flows_is_used_live_and_a_deleted_flow_falls_back` (AC 3, 6), `a_warm_replay_places_on_the_own_flow_as_following_live`, plus the seven review tests; `rust/crates/app/src/live_feed.rs` `the_feed_hands_the_own_flows_and_reloads_them_when_the_file_changes` (AC 3); `web/src/WorkflowView.test.jsx` two T139 tests (AC 5). `test result: ok. 33 passed; 0 failed` |
 | Verification command run | ☑ pass | `cargo fmt --check` clean; clippy clean; `cargo test --workspace --no-fail-fast` → `passed 1492 failed 1 ignored 30` (decision 5); `leak check: 0 hits over 42 canaries, 1492 surfaces`; `Tests 1709 passed (1709)`; `✓ built in 656ms` |
 | Negative cases hold | ☑ pass | flow deleted → `steps` has no `mine` key and the built-in rows come back (AC 3); a refused or missing file hands no flow (feed test); mutations of each fix part fail their test |
-| verify | ☐ pending | auto verify by hook |
+| verify | ☑ pass | auto-run by hook, session 11ba17aa-d6fc-4102-a442-58fa745e4eac, commit b13e2a6da448407d7e079d0639c8e112d091a680, log .claude/verify-runs/T139-b13e2a6da448.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T139.jsonl |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | `live.rs` (`publish`, `agent_rows`, `snapshot`, new helpers), `workflow.rs` (`OwnFlow`), `live_feed.rs` (`system`), `WorkflowView.jsx`; callers of `agent_rows` are `publish`, `set_own_flows`, `snapshot` only |
 | Full smoke suite still green (no regression) | ☑ pass | all 22 earlier `live_placement` tests and 15 `live_parity` pass (AC 6) |
 | **Companion score (easy-verifier)** | ☑ N/A | not run (optional tool) |
