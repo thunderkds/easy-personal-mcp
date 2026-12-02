@@ -78,6 +78,25 @@ QUESTION_PATTERNS = {
     "multi_select": "LEAKCANARY q-multi {t}",
     "plan_text": "LEAKCANARY plan {t}",
 }
+# T143 (FR-142, FR-143, DDR-0012, the eighth exception of NFR-002): strings of easy-brain's files in this run's home folder. The
+# `BRAIN_SHOWN` ones are on the guarded `GET /api/brain` answers (positive control, labels start with `BRAIN_OK`) and nowhere else;
+# the others, and a report that holds a secret, reach nothing at all.
+BRAIN_OK = "brain guarded: "
+BRAIN_PATTERNS = {
+    "brain_report": "LEAKCANARY brain report {t}",
+    "brain_window": "LEAKCANARY-brain-window-{t}",
+    "brain_branch": "LEAKCANARY-brain-branch-{t}",
+    "brain_repo": "LEAKCANARY-brain-repo-{t}",
+    "brain_hidden_report": "LEAKCANARY brain hidden {t}",
+    "brain_secret": "sk-BCANARY{t}",
+    "brain_last": "LEAKCANARY brain last {t}",
+    "brain_session": "LEAKCANARY-brain-session-{t}",
+    "brain_cwd": "/work/LEAKCANARY-brain-cwd-{t}",
+    "brain_head": "LEAKCANARY-brain-head-{t}",
+    "brain_path": "/work/LEAKCANARY-brain-path-{t}",
+    "brain_reported": "LEAKCANARY-brain-reported-{t}",
+}
+BRAIN_SHOWN = {"brain_report", "brain_window", "brain_branch", "brain_repo"}
 # T103 (FR-115, DDR-0006): strings of an app session. They may appear on the guarded `/api/app-sessions` answers (positive
 # control, labels start with `SESSION_OK`) and nowhere else: not in the store, a log, MCP, the CLI, `/api/alerts`, `/api/live`.
 SESSION_OK = "sessions guarded: "
@@ -224,6 +243,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/sync": ["", "?account=1", "?account=99", "?account=nope", "?account=99999999999999999999"],
     "/api/dirs": ["", "?path=%2F", "?path=%2Fproc%2Fself", "?path=%2Fdev", "?path=relative", "?path=%00", "?path=%2Ftmp%2F..%2Ftmp%2F"],
     "/api/jobs": [""],
+    "/api/brain": [],  # T143: asked by `brain()`, whose answers may hold the planted report and names
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
     "/api/live/sessions/{id}/transcript": ["", "?after=x", "?before=x", "?after=1&before=2", "?agent=x", "?agent=..%2Fx", "?agent="],  # T115, T124: asked literally (an id that is no id: the 404); the real ones are in `serve`
     "/api/live/sessions/{id}/agents": [""],  # T124 (FR-129): likewise; the real one is in `transcripts`
@@ -295,6 +315,10 @@ GUARD_CALLS = [
     ("hooks write no token", "PUT", "/api/hooks", {"x-dashboard-token": None}),
     ("live no token", "GET", "/api/live", {"x-dashboard-token": None}),
     ("live write method", "POST", "/api/live", {}),
+    ("brain no token", "GET", "/api/brain", {"x-dashboard-token": None}),  # T143
+    ("brain wrong host", "GET", "/api/brain", {"Host": "localhost:1"}),
+    ("brain foreign origin", "GET", "/api/brain", {"Origin": "http://evil.invalid"}),
+    ("brain write method", "POST", "/api/brain", {}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
     ("transcript wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": "wrong"}),
     ("transcript wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"Host": "localhost:1"}),
@@ -1472,6 +1496,7 @@ def serve(run: Run, checks: list[str], key: str) -> None:
             ok = blob.startswith(b"HTTP/1.1 200") and b"event: snapshot" in blob
             checks.append(f"check api live sends a snapshot ({label})  {'ok' if ok else 'FAILED'}")
         transcripts(run, checks, port, token)  # T115
+        brain(run, checks, port, base)  # T143
         for label, method, path, change in GUARD_CALLS:
             headers = {k: v for k, v in {**base, **change}.items() if v is not None}
             status, blob = request(port, method, path, headers)
@@ -1586,6 +1611,55 @@ def transcripts(run: Run, checks: list[str], port: int, token: str) -> None:
         status, blob = request(port, "GET", route(sid, query), headers)
         run.add(f"api transcript {label} -> {status}", blob)
         checks.append(f"check T115 transcript {label} is {want}  {'ok' if status == want else 'FAILED'} (status {status})")
+
+
+def plant_brain(run: "Run", report: str) -> None:
+    """T143: easy-brain's files (`v` 1) in the home folder of every child of this run."""
+    v, folder = run.b143.values, run.nowhere / ".easy-brain"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    window = {"name": v["brain_window"], "repo": v["brain_repo"], "ticket": None, "session_id": v["brain_session"], "cwd": v["brain_cwd"],
+              "branch": v["brain_branch"], "head": v["brain_head"], "uncommitted": 1, "state": "running"}  # fmt: skip
+    files = {
+        "config.json": {"v": 1, "restart_cap_per_hour": 2, "repos": [{"name": v["brain_repo"], "path": v["brain_path"], "restart_tag": "none"}]},
+        "loop.json": {"v": 1, "at": at, "running": 1, "waiting": 1, "last": v["brain_last"], "stop_notified": False},
+        "checkpoint.json": {"v": 1, "at": at, "report": report, "windows": [window]},
+        "restarts.jsonl": {"v": 1, "at": at, "window": v["brain_window"], "how": "resume"},
+        "watch-reported.json": {"v": 1, "reported": [v["brain_reported"]]},
+    }
+    for name, data in files.items():
+        (folder / name).write_text(json.dumps(data) + "\n")
+
+
+def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> None:
+    """T143 (FR-142, FR-143): `GET /api/brain` shows the report and the names; a report with a secret past the cut shows no text."""
+    v = run.b143.values
+    for label, report, want in (
+        ("whole report", v["brain_report"], BRAIN_SHOWN),
+        ("report with a secret", f"{v['brain_hidden_report']} {'x ' * 2500}{v['brain_secret']}", BRAIN_SHOWN - {"brain_report"}),
+    ):
+        plant_brain(run, report)
+        status, blob = request(port, "GET", "/api/brain", base)
+        run.add(f"{BRAIN_OK}{label} -> {status}", blob)
+        found = {name for name, _ in run.b143.find(blob)}
+        checks.append(f"check T143 brain answer, {label}  {'ok' if status == 200 and found == want else 'FAILED'} (status {status}, {sorted(found)})")
+    plant_brain(run, v["brain_report"])  # later children find the plain report
+
+
+def brain_scan(run: "Run") -> tuple[list[str], list[str]]:
+    """T143: no planted string of easy-brain's files is on any surface except the `BRAIN_SHOWN` ones on the guarded answers."""
+    hits = []
+    for surfaces in (run.out, run.live_only):
+        for label, blob in surfaces.items():
+            allowed = BRAIN_SHOWN if label.startswith(BRAIN_OK) else set()
+            text = as_text(blob)
+            for name, value in run.b143.values.items():
+                if name in allowed:
+                    continue
+                for _, form in Canaries({name: value}).find(text):
+                    hits.append(f"HIT T143 {name} as {form} in [{label}]: {excerpt(text, name, value, form)}")
+    guarded = sum(1 for label in run.out if label.startswith(BRAIN_OK))
+    return hits, [f"check T143 brain strings scanned  {'ok' if guarded == 2 else 'FAILED'} ({len(run.b143.values)} strings, {len(run.out) + len(run.live_only)} surfaces, {guarded} guarded answers)"]
 
 
 def transcript_scan(run: "Run") -> tuple[list[str], list[str]]:
@@ -2800,6 +2874,8 @@ def main() -> int:
     run.t = t  # T115
     run.s = Canaries({n: pat.format(t=secrets.token_hex(8)) for n, pat in SESSION_PATTERNS.items()})  # T103
     run.term = Canaries({n: pat.format(t=secrets.token_hex(8)) for n, pat in TERM_PATTERNS.items()})  # T133
+    run.b143 = Canaries({n: pat.format(t=secrets.token_hex(8)) for n, pat in BRAIN_PATTERNS.items()})  # T143
+    plant_brain(run, run.b143.values["brain_report"])
     checks, failure = [], None
     try:
         drive(run, canaries, checks)
@@ -2816,6 +2892,8 @@ def main() -> int:
     checks.extend(t_checks)
     s_hits, s_checks = session_scan(run)  # T103
     checks.extend(s_checks)
+    brain_hits, brain_checks = brain_scan(run)  # T143
+    checks.extend(brain_checks)
     term_hits, term_checks = term_scan(run)  # T133
     checks.extend(term_checks)
     b_hits, b_checks = bridge_scan(run) if run.bridge else ([], ["check T106 bridge ran  FAILED"])
@@ -2852,11 +2930,11 @@ def main() -> int:
         problems.append("the canary set differs from PATTERNS")
     if failure:
         problems.append(failure)
-    problems += q_hits + s_hits + b_hits + t_hits + term_hits
+    problems += q_hits + s_hits + b_hits + t_hits + term_hits + brain_hits
     for name, form, label, cut in hits:
         report.append(f"HIT canary {name} as {form} in [{label}]: {cut}")
     text = "\n".join(report)
-    if canaries.find(text) or q.find(text) or run.s.find(text) or run.t.find(text) or run.term.find(text) or (run.bridge and run.bridge[0].find(text)):  # the report must not become a leak
+    if canaries.find(text) or q.find(text) or run.s.find(text) or run.t.find(text) or run.b143.find(text) or run.term.find(text) or (run.bridge and run.bridge[0].find(text)):  # the report must not become a leak
         print("leak check: the report itself would hold a canary; it was withheld")
         print(f"temp folder kept: {root}")
         return 1

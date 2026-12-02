@@ -1,0 +1,258 @@
+import { useEffect, useRef, useState } from 'react'
+import { getJson } from './api.js'
+import { ago, localTime } from './format.js'
+import Loading from './Loading.jsx'
+import './brain.css'
+
+const REFRESH_MS = 30_000
+const AHEAD_MS = 60_000 // as in the core: a time further ahead than this is a wrong clock, never "just now"
+
+// Why a file gives no data: [short, for a tile; sentence, for a card].
+const NO_DATA = {
+  missing: ['No data', (file) => `No data: easy-brain has not written ${file} yet.`],
+  unsupported: ['Not supported', (file) => `Not supported: ${file} is in a newer format than this app knows. Update Easy Personal.`],
+  unreadable: ['Cannot be read', (file) => `Cannot be read: ${file} is damaged, too big, a link, or not your file.`],
+}
+const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
+
+/**
+ * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
+ * `refresh()` reads now. A failed read keeps the last good `data`: {status: 'loading'|'ready'|'error', data, message}.
+ */
+function useBrain() {
+  const [state, setState] = useState({ status: 'loading' })
+  const start = useRef(() => {})
+  useEffect(() => {
+    let current = true
+    let busy = false
+    let timer = null
+    const read = () => {
+      if (busy) return
+      busy = true
+      getJson('/api/brain')
+        .then(
+          (data) => current && setState({ status: 'ready', data }),
+          (error) => current && setState((s) => ({ status: 'error', message: error.message, data: s.data })),
+        )
+        .finally(() => {
+          busy = false
+        })
+    }
+    start.current = () => {
+      clearInterval(timer)
+      if (document.visibilityState === 'hidden') return
+      read()
+      timer = setInterval(read, REFRESH_MS)
+    }
+    start.current()
+    const changed = () => start.current()
+    document.addEventListener('visibilitychange', changed)
+    return () => {
+      current = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', changed)
+    }
+  }, [])
+  return [state, () => start.current()]
+}
+
+/** A time in words: "5 min ago (12/2/2026, 10:27:00 PM)". */
+function when(at) {
+  const ahead = new Date(at) - Date.now() > AHEAD_MS
+  return `${ahead ? "ahead of this computer's clock" : ago(at)} (${localTime(at)})`
+}
+
+function Tile({ name, value, note, tone }) {
+  return (
+    <section className="kpi" aria-label={name}>
+      <p className="kpi-name">{name}</p>
+      <p className={tone ? `kpi-value tone-${tone}` : 'kpi-value'}>{value}</p>
+      {note && <p className="kpi-note">{note}</p>}
+    </section>
+  )
+}
+
+function loopTile({ status, at, stopped, running }) {
+  if (status !== 'ok') return { value: why(status)[0], note: 'loop.json' }
+  const windows = running === null ? '' : ` · ${running} running ${running === 1 ? 'window' : 'windows'}`
+  const note = `Last turn ${when(at)}${windows}`
+  if (stopped === null) return { value: 'Loop unknown', tone: 'amber', note }
+  return stopped ? { value: 'Loop stopped', tone: 'amber', note } : { value: 'Loop running', tone: 'accent', note }
+}
+
+function Tiles({ config, loop }) {
+  return (
+    <div className="kpi-strip">
+      {config.status === 'ok' ? (
+        <Tile name="Brain" value={config.state === 'on' ? 'On' : 'Off'} tone={config.state === 'on' ? 'accent' : 'amber'} />
+      ) : (
+        <Tile name="Brain" value={why(config.status)[0]} note="config.json" />
+      )}
+      <Tile name="Loop" {...loopTile(loop)} />
+      {loop.status === 'ok' ? (
+        <Tile name="Waiting for you" value={loop.waiting} tone={loop.waiting > 0 ? 'amber' : undefined} note="at the last turn" />
+      ) : (
+        <Tile name="Waiting for you" value={why(loop.status)[0]} note="loop.json" />
+      )}
+    </div>
+  )
+}
+
+/** One card: its file's data, or why there is none. */
+function Card({ id, title, part, file, children }) {
+  return (
+    <section className="card" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      {part.status === 'ok' ? children : <p className="muted">{why(part.status)[1](file)}</p>}
+    </section>
+  )
+}
+
+/** The report is free text written by a model: text only, never split, never markup. */
+function Report({ at, report }) {
+  return (
+    <>
+      <p className="muted">Written {when(at)}</p>
+      {report.hidden ? (
+        <p>Report hidden: it looks like it holds a secret</p>
+      ) : report.text.trim() === '' ? (
+        <p className="muted">The report is empty.</p>
+      ) : (
+        <p className="brain-report">{report.text}</p>
+      )}
+      {report.cut && <p className="footnote">Cut: only the first 4,000 characters are shown.</p>}
+    </>
+  )
+}
+
+const STATE_CHIP = { running: 'chip chip-ok', lost: 'chip chip-attention' }
+const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window replaced' }
+
+function Table({ head, rows }) {
+  return (
+    <div className="table-wrap table-frame">
+      <table>
+        <thead>
+          <tr>
+            {head.map((name) => (
+              <th key={name} scope="col">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </div>
+  )
+}
+
+const More = ({ shown, total }) => (total > shown ? <p className="footnote">{`The first ${shown} of ${total} are shown.`}</p> : null)
+
+function Windows({ at, windows, windows_total: total }) {
+  return (
+    <>
+      <p className="muted">As of {when(at)}</p>
+      {windows.length === 0 ? (
+        <p className="muted">No window was open.</p>
+      ) : (
+        <Table
+          head={['Window', 'State', 'Branch', 'Uncommitted files']}
+          rows={windows.map((w, i) => (
+            <tr key={i}>
+              <th scope="row">{w.name}</th>
+              <td>
+                <span className={STATE_CHIP[w.state] ?? 'chip'}>{w.state}</span>
+              </td>
+              <td>{w.branch ?? 'none'}</td>
+              <td>{w.uncommitted ?? 'unknown'}</td>
+            </tr>
+          ))}
+        />
+      )}
+      <More shown={windows.length} total={total} />
+    </>
+  )
+}
+
+function Restarts({ lines }) {
+  if (lines.length === 0) return <p className="muted">No restart yet.</p>
+  return (
+    <Table
+      head={['Window', 'How', 'When']}
+      rows={lines.map((line, i) => (
+        <tr key={i}>
+          <th scope="row">{line.window}</th>
+          <td>{HOW[line.how] ?? line.how}</td>
+          <td>{when(line.at)}</td>
+        </tr>
+      ))}
+    />
+  )
+}
+
+function Repos({ repos, repos_total: total }) {
+  if (repos.length === 0) return <p className="muted">No repo is registered.</p>
+  return (
+    <>
+      <ul className="brain-repos">
+        {repos.map((name, i) => (
+          <li key={i}>{name}</li>
+        ))}
+      </ul>
+      <More shown={repos.length} total={total} />
+    </>
+  )
+}
+
+function Page({ data }) {
+  const { folder, config, loop, checkpoint, restarts } = data
+  if (folder === 'missing') {
+    return (
+      <section className="card">
+        <h2>easy-brain is not set up</h2>
+        <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its loop has run.</p>
+      </section>
+    )
+  }
+  if (folder !== 'ok') return <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>
+  return (
+    <>
+      <Tiles config={config} loop={loop} />
+      <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
+        <Report {...checkpoint} />
+      </Card>
+      <Card id="brain-windows" title="Windows" part={checkpoint} file="checkpoint.json">
+        <Windows {...checkpoint} />
+      </Card>
+      <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl">
+        <Restarts {...restarts} />
+      </Card>
+      <Card id="brain-repos" title="Registered repos" part={config} file="config.json">
+        <Repos {...config} />
+      </Card>
+    </>
+  )
+}
+
+/** The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say. Read-only; it keeps and sends nothing. */
+export default function BrainView() {
+  const [{ status, data, message }, refresh] = useBrain()
+  return (
+    <main className="brain">
+      <div className="brain-head">
+        <h1>Brain</h1>
+        <button type="button" onClick={refresh}>
+          Refresh
+        </button>
+      </div>
+      {status === 'error' && (
+        <p role="alert" className="error">
+          Could not load the brain: {message}
+          {data && '. Below is the last good answer.'}
+        </p>
+      )}
+      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} />}
+    </main>
+  )
+}

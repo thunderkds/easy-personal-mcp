@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod board;
+pub mod brain;
 pub mod catalog;
 pub mod clock;
 pub mod easymem;

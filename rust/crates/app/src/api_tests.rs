@@ -2085,3 +2085,120 @@ async fn flows_two_writes_in_a_row_and_at_once_both_land() {
     assert_eq!(flow_ids(&body).len(), 2 + 12, "no update was lost");
     assert_eq!(racing.names(), ["flows.json"]);
 }
+
+// ---- T143: `GET /api/brain` (FR-142, FR-143) --------------------------------------------------------------------------
+
+/// The router over a temp home with the four files of easy-brain's `docs/format.md`, and that home (removed on drop).
+fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
+    let home = TempStore::new("store-v11.sqlite");
+    let folder = home.dir.join(".easy-brain");
+    std::fs::create_dir(&folder).unwrap();
+    let put = |name: &str, text: String| std::fs::write(folder.join(name), text).unwrap();
+    put(
+        "config.json",
+        json!({"v": 1, "restart_cap_per_hour": 2, "state": "off",
+               "repos": [{"name": "kit", "path": "/w/PATHMARK", "restart_tag": "none"}]})
+        .to_string(),
+    );
+    put(
+        "loop.json",
+        json!({"v": 1, "at": "2026-01-19T23:40:00Z", "running": null, "waiting": 3, "last": "LASTMARK", "stop_notified": true})
+            .to_string(),
+    );
+    put("checkpoint.json", brain_checkpoint(1, "REPORTMARK waits"));
+    put(
+        "restarts.jsonl",
+        "{\"v\":1,\"at\":\"2026-01-19T22:00:00Z\",\"window\":\"kit/T1\",\"how\":\"fresh\"}\n"
+            .into(),
+    );
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let api = Api::new(
+        move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Err(StoreError::NoStore)
+        },
+        || FROZEN_NOW,
+    )
+    .with_home(home.dir.clone());
+    (router(TOKEN.into(), PORT, api), home, calls)
+}
+
+fn brain_checkpoint(v: i64, report: &str) -> String {
+    json!({"v": v, "at": "2026-01-19T23:30:00Z", "report": report, "windows": [
+        {"name": "kit/T1", "repo": "kit", "ticket": "T1", "session_id": "SESSIONMARK", "cwd": "/w/CWDMARK",
+         "branch": null, "head": "HEADMARK", "uncommitted": 0, "state": "lost"}]})
+    .to_string()
+}
+
+#[tokio::test]
+async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
+    let (app, _home, calls) = brain_app();
+    let (status, body) = get(&app, "/api/brain", true).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body,
+        json!({
+            "folder": "ok",
+            "config": {"status": "ok", "state": "off", "repos": ["kit"], "repos_total": 1},
+            "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3},
+            "checkpoint": {"status": "ok", "at": "2026-01-19T23:30:00Z",
+                "report": {"text": "REPORTMARK waits", "cut": false, "hidden": false},
+                "windows": [{"name": "kit/T1", "repo": "kit", "ticket": "T1", "branch": null, "uncommitted": 0, "state": "lost"}],
+                "windows_total": 1},
+            "restarts": {"status": "ok", "lines": [{"at": "2026-01-19T22:00:00Z", "window": "kit/T1", "how": "fresh"}]},
+        })
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn brain_is_guarded_read_only_and_never_cached() {
+    let (app, _home, _calls) = brain_app();
+    let (status, body) = get(&app, "/api/brain", false).await;
+    assert_eq!(status, 403);
+    assert!(!body.to_string().contains("MARK"));
+    assert_eq!(method(&app, "POST", "/api/brain").await.0, 405);
+    let request = Request::builder()
+        .uri("/api/brain")
+        .header("host", format!("127.0.0.1:{PORT}"))
+        .header("x-dashboard-token", TOKEN);
+    let response = app
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.headers()[CACHE_CONTROL], "no-store");
+}
+
+#[tokio::test]
+async fn brain_files_fail_alone_and_no_folder_is_a_200() {
+    let (app, home, _calls) = brain_app();
+    let folder = home.dir.join(".easy-brain");
+    std::fs::write(folder.join("checkpoint.json"), brain_checkpoint(2, "r")).unwrap();
+    let (_, body) = get(&app, "/api/brain", true).await;
+    assert_eq!(body["checkpoint"], json!({"status": "unsupported"}));
+    for part in ["config", "loop", "restarts"] {
+        assert_eq!(body[part]["status"], "ok", "{part}");
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+    let (status, body) = get(&app, "/api/brain", true).await;
+    assert_eq!((status.as_u16(), &body["folder"]), (200, &json!("missing")));
+}
+
+#[tokio::test]
+async fn brain_hides_a_report_with_a_secret_past_the_cut() {
+    let (app, home, _calls) = brain_app();
+    let report = format!("{}sk-abc123", "REPORTMARK ".repeat(500));
+    assert!(report.find("sk-").unwrap() > 5_000);
+    std::fs::write(
+        home.dir.join(".easy-brain/checkpoint.json"),
+        brain_checkpoint(1, &report),
+    )
+    .unwrap();
+    let (_, body) = get(&app, "/api/brain", true).await;
+    assert_eq!(
+        body["checkpoint"]["report"],
+        json!({"text": null, "cut": false, "hidden": true})
+    );
+    assert!(!body.to_string().contains("MARK"));
+}
