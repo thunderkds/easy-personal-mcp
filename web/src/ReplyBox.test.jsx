@@ -298,6 +298,38 @@ describe('AC5: the watch call', () => {
     await tick(60_000)
     expect(watches(calls)).toHaveLength(0)
   })
+
+  // T142 (T141 review P2 1, P2 2): the waiting-prompt case, the one-interval guard and the check on each tick.
+  it('is not sent, and no toggle is shown, for a bridged session that waits on a prompt', async () => {
+    const calls = await open(idle({ pending_answer: { id: 'p2', kind: 'permission', tool: 'Bash', input: 'git status', complete: true } }))
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: 'Reply from the app' })).toBeNull()
+  })
+
+  it('focus and visibilitychange while attended start no second interval: one call per 20 s, none after close', async () => {
+    const calls = await open(idle())
+    expect(watches(calls)).toHaveLength(1)
+    await emit(window, 'focus')
+    await emit(document, 'visibilitychange')
+    expect(watches(calls)).toHaveLength(1)
+    await tick(20_000)
+    expect(watches(calls)).toHaveLength(2)
+    await tick(40_000)
+    expect(watches(calls)).toHaveLength(4)
+    fireEvent.click(document.querySelector('.live-row'))
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(4)
+  })
+
+  it('focus lost with no event stops the calls at the next tick', async () => {
+    const calls = await open(idle())
+    expect(watches(calls)).toHaveLength(1)
+    page({ focused: false }) // no blur event
+    await tick(20_000)
+    await tick(60_000)
+    expect(watches(calls)).toHaveLength(1)
+  })
 })
 
 describe('AC6: Reply from the app', () => {
