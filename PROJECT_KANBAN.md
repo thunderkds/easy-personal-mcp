@@ -1,5 +1,5 @@
 # PROJECT_KANBAN.md
-**Last updated**: 2026-12-01
+**Last updated**: 2026-12-02
 
 > Board cache, pulled from the board by `python3 scripts/board_sync.py pull`. Do not edit it by hand:
 > the board is the source of truth, and the next pull overwrites this file.
@@ -9,6 +9,9 @@
 ## Board
 
 ### Todo
+- [ ] **T143** — Brain page 1 — read-only page over easy-brain's files (`GET /api/brain`, *Brain* tab after *Live*) | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T143.md` (2026-12-02); PRD FR-142, FR-143, question 50, DDR-0012; start with `[ticket]`, not `[admin]` (owner 2026-12-02): the owner looks at the page before merge
+- [ ] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012
+- [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
 
 ### In Progress
 
