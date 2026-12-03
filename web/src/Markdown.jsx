@@ -16,10 +16,10 @@ function dedent(line, n) {
   return line.slice(i)
 }
 
-/** The opening line of a code block: its fence and the words after it (the language name). */
+/** The opening line of a code block: its fence, the words after it, and the language among them for the spoken name. */
 function fenceOf(line) {
   const m = /^[ \t]*(`{3,}|~{3,})(.*)$/.exec(line)
-  return m && !(m[1][0] === '`' && m[2].includes('`')) ? { mark: m[1], info: m[2].trim() } : null
+  return m && !(m[1][0] === '`' && m[2].includes('`')) ? { mark: m[1], info: m[2].trim(), name: /^[\w+#.-]{1,20}(?!\S)/.exec(m[2].trim())?.[0] } : null
 }
 const closes = (line, mark) => line.trim().length >= mark.length && line.trim() === mark[0].repeat(line.trim().length)
 const headingOf = (line) => /^ {0,3}(#{1,6})[ \t]+(\S.*)$/.exec(line)
@@ -104,7 +104,7 @@ function readBlocks(lines, depth) {
       out.push(
         <div className="md-code">
           {fence.info && <span className="md-lang">{fence.info}</span>}
-          <pre role="group" tabIndex={0} aria-label={fence.info ? `Code, ${fence.info}` : 'Code'}>
+          <pre role="group" tabIndex={0} aria-label={fence.name ? `Code, ${fence.name}` : 'Code'}>
             <code>{code.join('\n')}</code>
           </pre>
         </div>,
@@ -214,7 +214,7 @@ function readInline(text, room) {
       out.push(<code>{padded ? m.code.slice(1, -1) : m.code}</code>)
       pos = m.end
     } else if (m.link) {
-      flush(m.start - (text[m.start - 1] === '!' && text[m.start - 2] !== '\\' ? 1 : 0)) // the ! of an image
+      flush(m.start - (text[m.start - 1] === '!' && !/[\p{L}\p{N}\\]/u.test(text[m.start - 2] ?? '') ? 1 : 0)) // the ! of an image, not of "Wow![a](b)"
       pos = m.end
     } else if (m.to !== undefined) {
       flush(m.start)

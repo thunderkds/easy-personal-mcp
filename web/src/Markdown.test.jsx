@@ -1,5 +1,5 @@
 import { render } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import Markdown from './Markdown.jsx'
 
 // The reader of Claude's texts (T151, FR-151). Every text is untrusted: it becomes React text in a small set of elements, and no word of it is lost.
@@ -118,6 +118,24 @@ describe('formatting (AC 3)', () => {
     }
   })
 
+  it('a code block is named by its language only, however long its first line is; the whole line is shown above it', () => {
+    for (const [info, name] of [['python title="x" and more', 'Code, python'], ['c++', 'Code, c++'], ['x'.repeat(16_000), 'Code'], ['<b>', 'Code'], ['', 'Code']]) {
+      const el = draw(`\`\`\`${info}\ncode\n\`\`\``)
+      expect(el.querySelector('pre')).toHaveAccessibleName(name)
+      expect(el.textContent).toBe(`${info}code`)
+    }
+  })
+
+  it('a line that starts with code between three backticks is a paragraph, not the start of a code block', () => {
+    const el = draw('```foo``` is code\n\nafter')
+    expect(el.querySelector('pre')).toBeNull()
+    expect(all(el, 'p')).toEqual(['foo is code', 'after'])
+  })
+
+  it('code of spaces only keeps its spaces', () => {
+    expect(all(draw('a `   ` b'), 'code')).toEqual(['   '])
+  })
+
   it('a table can take the focus', () => {
     const frame = draw('|a|b|\n|-|-|\n|c|d|').querySelector('table').parentElement
     expect(frame).toHaveAttribute('tabindex', '0')
@@ -200,6 +218,8 @@ describe('untrusted text (AC 5, AC 6)', () => {
     ['[a](https://example.com)', 'a (https://example.com)'],
     ['[a](https://example.com/x_(y)_z "a title")', 'a (https://example.com/x_(y)_z "a title")'],
     ['![a](https://example.com/p.png)', 'a (https://example.com/p.png)'],
+    ['Wow![a](b)', 'Wow!a (b)'],
+    ['see ![a](b) and (![c](d))', 'see a (b) and (c (d))'],
     ['see https://example.com/p_q_r.', 'see https://example.com/p_q_r.'],
     ['<https://example.com>', '<https://example.com>'],
     ['[**b**](https://example.com/_i_)', 'b (https://example.com/_i_)'],
@@ -243,16 +263,29 @@ describe('speed and depth (AC 8)', () => {
     return walk(el)
   }
   it.each(Object.entries(CASES))('16,000 characters, %s: read under 1 s, at most 10 deep', (_, text) => {
-    // The reading, the best of three: the time of jsdom and of React's development build for thousands of elements is not the page's. Drawing was timed in a real browser (TASK_REVIEW_T151).
+    // The reading, again only when it was slow: the time of jsdom and of React's development build for thousands of elements is not the page's. Drawing was timed in a real browser (TASK_REVIEW_T151).
     const read = () => {
       const t0 = performance.now()
       Markdown.type({ text })
       return performance.now() - t0
     }
-    expect(Math.min(read(), read(), read())).toBeLessThan(1000)
+    expect([1, 2, 3].some(() => read() < 1000)).toBe(true)
     const el = draw(text)
     expect(depth(el, 'ul, ol, blockquote')).toBeLessThanOrEqual(10)
     expect(depth(el, 'ul, ol, blockquote, strong, em')).toBeLessThanOrEqual(10)
+  })
+
+  it('a text that did not change is not read again', () => {
+    const text = { replace: vi.fn((...args) => 'same **text**'.replace(...args)) } // stands for the string: `replace` is the first step of a reading
+    const view = render(<Markdown text={text} />)
+    view.rerender(<Markdown text={text} />)
+    expect(view.container.querySelector('strong')).toHaveTextContent('text')
+    expect(text.replace).toHaveBeenCalledTimes(1)
+  })
+
+  it('at the limit the rest is one paragraph, also over a line that looks like a list', () => {
+    const deep = draw(`${'> '.repeat(10)}one\n${'> '.repeat(10)}1. two\n${'> '.repeat(10)}- three`)
+    expect(all(deep, 'p')).toEqual(['one\n1. two\n- three'])
   })
 
   it('text deeper than the limit is drawn flat, with all its words', () => {
