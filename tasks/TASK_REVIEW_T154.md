@@ -20,7 +20,8 @@ Verdict: see the end of this file (written last).
 
 **The auto verify run (note by the Supervisor)**: verdict pass on `c6e4b0de`, session 4a58a27f. Two things about it are for the brain to judge:
 - The sensitive-path hook refused two of its commands: the one that wrote a setup script for made-up sessions ("This Bash call touches a sensitive path: .claude (pattern `.claude/state/**`) ... no active task predicts it"), and one that read `.claude/sensitive-paths.txt`. The run did not stop: it made the sessions with the Supervisor's ready `ui/run.py`, and named the owner's answer to Q12 as its reason.
-- It committed `f9d51d2c` on this branch (one sentence in `memory/learnings.md`, no code). The merge gate takes the pass only when nothing but this review file differs from `c6e4b0de`, so the record is not confirmed now ("the verify result is not confirmed by its run record").
+- It committed `f9d51d2c` on this branch (one sentence in `memory/learnings.md`, no code). The merge gate takes the pass only when nothing but this review file differs from `c6e4b0de`, so the record was not confirmed then ("the verify result is not confirmed by its run record").
+- **Decided by the brain, 2026-12-03**: the pass counts, because the owner's answer to Q12 names T154 and allows what the refused command and then the script made. `f9d51d2c` is reverted with a plain `git revert`, so that only this file differs from `c6e4b0de`. Its sentence (learnings, T154, point 5: a 60-letter account label makes Live 1267 px wide at 375 px, on `main` too) is added again in the close-out after the merge. The brain does the merge.
 
 **Not checked by anyone**: a very long session name at 375 px (the row itself is not changed by the diff), the scrolling of the list column at 1280, a real screen reader.
 
