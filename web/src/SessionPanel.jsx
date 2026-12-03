@@ -8,6 +8,7 @@ import { PendingAnswer } from './PendingAnswer.jsx'
 import PromptCard, { readPrompt } from './PromptCard.jsx'
 import SessionName, { titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
+import { Message } from './Transcript.jsx'
 
 // The one panel of the Live view (T118, FR-128): header, the conversation, the cards pinned above the composer, the composer and the controls,
 // for an app session and for a terminal session alike. The text is React text, never HTML; it is held in React state only: nothing is written to
@@ -79,13 +80,7 @@ function PendingPrompt({ item, sessionId, onChange }) {
 
 /** One item of an app session's own conversation (shown before its Claude session id is known). A pending prompt is one line here. */
 function Turn({ item }) {
-  if (item.kind === 'user' || item.kind === 'assistant')
-    return (
-      <li className={`turn turn-${item.kind}`}>
-        <span className="turn-who">{item.kind === 'user' ? 'You' : 'Claude'}</span>
-        <p className="turn-text">{typeof item.text === 'string' ? item.text : ''}</p>
-      </li>
-    )
+  if (item.kind === 'user' || item.kind === 'assistant') return <Message kind={item.kind} text={item.text} />
   if (item.kind === 'tool') {
     const label = labelText(item.label)
     return (
