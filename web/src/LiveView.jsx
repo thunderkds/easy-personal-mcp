@@ -1,5 +1,5 @@
-import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { accountLabel, endedWords, getAppSessions, getTermSessions, isExited, readToken } from './api.js'
+import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { accountLabel, endedWords, getAppSessions, getJson, getTermSessions, isExited, readToken } from './api.js'
 import Cost from './Cost.jsx'
 import { ago, compact, fmt } from './format.js'
 import FilterBar, { kindOf, loadFilters, passes, saveFilters } from './LiveFilters.jsx'
@@ -558,6 +558,52 @@ function useTerms(enabled) {
   return { terms, reload }
 }
 
+/**
+ * The Claude session id of the brain chat (T154, FR-154): `chat` of `GET /api/brain` (FR-145), read at once, when `ids` (the listed session ids) changes and
+ * every 5 s, one read at a time. Only a non-empty string is an id: after any other answer, or none (the Python server), the page keeps the id it has, because
+ * a session's start folder never changes. Nothing else of the answer is kept.
+ */
+function useBrainChat(enabled, ids) {
+  const [chat, setChat] = useState(null)
+  const readNow = useRef(null)
+  useEffect(() => {
+    readNow.current?.(true)
+  }, [ids]) // before the effect below, so opening Live is one read
+  useEffect(() => {
+    if (!enabled) return undefined
+    let current = true
+    let out = false
+    let again = false // the list changed while a read was out: its answer may be older than the new session
+    const read = async (changed) => {
+      if (out) {
+        again ||= changed
+        return
+      }
+      out = true
+      try {
+        const id = (await getJson('/api/brain'))?.chat
+        if (current && text(id) !== null) setChat(id)
+      } catch {
+        // keep what the page has; the next read tries again
+      }
+      out = false
+      if (current && again) {
+        again = false
+        read(false)
+      }
+    }
+    readNow.current = read
+    read(false)
+    const timer = setInterval(() => read(false), APPS_IDLE_MS)
+    return () => {
+      current = false
+      readNow.current = null
+      clearInterval(timer)
+    }
+  }, [enabled])
+  return chat
+}
+
 /** The row of a terminal session the live tail does not list yet (its process file is not there yet, or it ended): built from its own view. */
 function termOnly(t, seenAt) {
   const base = fromSnapshot({ session_id: typeof t.session_id === 'string' ? t.session_id : null, account: accountLabel(t.account), project: folderName(t.repo) || 'terminal', last_ts: seenAt, tool_calls: 0, tokens_in: 0, tokens_out: 0, cost_usd: 0 })
@@ -756,16 +802,31 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       onWantedAppUsed?.()
     }
   }, [wantedApp, entries, onWantedAppUsed])
-  const facts = useMemo(() => entries.map((e) => ({ state: statusOf(e, now, state.windowS), project: e.s.project ?? '', kind: kindOf(e.s, e.app) })), [entries, now, state.windowS])
-  const openKey = selected?.key ?? null
   // T121 (F7, F8): while the pointer or the focus is on the rows, the rows already shown keep their place and stay listed whatever the filters say.
   const [hold, setHold] = useState({ pointer: false, focus: false })
   const holding = hold.pointer || hold.focus
+  // T154 (FR-154): the brain chat's row is drawn apart from the account groups; `others` are the groups' sessions, the only ones the filters are about.
+  const chat = useBrainChat(appSessions, useMemo(() => entries.map((e) => e.s.session_id ?? '').sort().join('\n'), [entries]))
+  const placedId = useRef(null) // the id drawn now: while the rows are held, no row goes to the place or leaves it
+  if (!holding) placedId.current = chat
+  const brain = (placedId.current !== null && entries.find((e) => e.s.session_id === placedId.current)) || null
+  const others = useMemo(() => (brain ? entries.filter((e) => e !== brain) : entries), [entries, brain])
+  const focused = useRef(null)
+  focused.current = document.activeElement?.id ?? ''
+  useLayoutEffect(() => {
+    // A row that changes its section is a new element: give it back the focus it had, without holding the list.
+    if (document.activeElement !== document.body || !focused.current.startsWith('live-row-')) return
+    quietFocus.current = true
+    document.getElementById(focused.current)?.focus({ preventScroll: true })
+    quietFocus.current = false
+  }, [brain?.s.session_id])
+  const facts = useMemo(() => others.map((e) => ({ state: statusOf(e, now, state.windowS), project: e.s.project ?? '', kind: kindOf(e.s, e.app) })), [others, now, state.windowS])
+  const openKey = selected?.key ?? null
   const shownIds = useRef([])
   const groups = useMemo(() => {
     const held = holding ? new Map(shownIds.current.map((id, i) => [id, i])) : null
-    return group(entries.filter((e, i) => e.key === openKey || held?.has(rowId(e)) || passes(facts[i], filters)), held) // the open session's row stays listed, whatever the filters say
-  }, [entries, facts, filters, openKey, holding])
+    return group(others.filter((e, i) => e.key === openKey || held?.has(rowId(e)) || passes(facts[i], filters)), held) // the open session's row stays listed, whatever the filters say
+  }, [others, facts, filters, openKey, holding])
   shownIds.current = groups.flatMap((g) => g.entries.map(rowId))
   const rowsBox = useRef(null)
   useEffect(() => {
@@ -779,6 +840,23 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   const maxTokens = Math.max(0, ...all.map((s) => s.tokens_in + s.tokens_out))
   const maxCost = Math.max(0, ...all.map((s) => s.cost))
   const maxCalls = Math.max(0, ...all.map((s) => s.tool_calls))
+  const rowOf = (e) => (
+    <SessionRow
+      key={rowId(e)}
+      s={e.s}
+      k={e.key}
+      now={now}
+      windowS={state.windowS}
+      open={e.key === selected?.key}
+      reveal={e.key === revealId}
+      card={e.card}
+      popped={e.term ? popped.has(e.term.id) : false}
+      onToggle={onToggle}
+      tokensPct={share(e.s.tokens_in + e.s.tokens_out, maxTokens)}
+      costPct={share(e.s.cost, maxCost)}
+      callsPct={share(e.s.tool_calls, maxCalls)}
+    />
+  )
   const closePanel = useCallback(() => selected && onToggle(selected.key), [selected, onToggle])
   const onClosed = useCallback(
     (id) => {
@@ -850,10 +928,19 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       {(entries.length > 0 || selected) && (
         <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term ? 'true' : undefined}>
           <div className="live-sessions">
+            {brain && (
+              <section className="live-brain" aria-labelledby="live-brain-chat">
+                <div className="live-brain-head">
+                  <h2 id="live-brain-chat">Brain chat</h2>
+                  <p>{brain.s.account}</p>
+                </div>
+                <ul className="live-list">{rowOf(brain)}</ul>
+              </section>
+            )}
             <FilterBar facts={facts} filters={filters} onChange={changeFilters} />
             {shown === 0 && (
               <p role="status" className="muted">
-                No sessions match these filters.
+                {brain && others.length === 0 ? 'No other sessions.' : 'No sessions match these filters.'}
               </p>
             )}
             <div
@@ -873,23 +960,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
               <section key={a.account} aria-labelledby={`live-acc-${i}`}>
                 <h2 id={`live-acc-${i}`}>{a.account}</h2>
                 <ul className="live-list">
-                  {a.entries.map((e) => (
-                    <SessionRow
-                      key={rowId(e)}
-                      s={e.s}
-                      k={e.key}
-                      now={now}
-                      windowS={state.windowS}
-                      open={e.key === selected?.key}
-                      reveal={e.key === revealId}
-                      card={e.card}
-                      popped={e.term ? popped.has(e.term.id) : false}
-                      onToggle={onToggle}
-                      tokensPct={share(e.s.tokens_in + e.s.tokens_out, maxTokens)}
-                      costPct={share(e.s.cost, maxCost)}
-                      callsPct={share(e.s.tool_calls, maxCalls)}
-                    />
-                  ))}
+                  {a.entries.map(rowOf)}
                 </ul>
               </section>
             ))}

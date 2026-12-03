@@ -658,6 +658,9 @@ main.live { max-width: none; }
 .live-sessions { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
 @media (min-width: 64rem) { .live-sessions { max-height: 70vh; overflow-y: auto; padding-right: var(--space-2); } } /* T121 F12: a second scroll box only where the list sits beside the panel */
 .live-sessions > section { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.live-brain { padding-bottom: var(--space-5); border-bottom: 1px solid var(--color-divider); } /* T154: the brain chat, apart from the account groups */
+.live-brain-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
+.live-brain-head > p { color: var(--color-muted); font-size: var(--fs-small); }
 .live-list { display: flex; flex-direction: column; gap: var(--space-2); }
 .live-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-cell); font-weight: 500; color: var(--color-link); }
 .live-session { position: relative; container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-raised); }

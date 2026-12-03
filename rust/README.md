@@ -1289,7 +1289,7 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 
 `chat` is the id of the session that `GET /api/live` lists now and that was started in `~/.easy-brain/home`; with several, the one with the newest record. It is the id Live already shows. The start folder is the first `cwd` of the session's transcript and must be that whole path: another folder named `home` never matches, and neither does a session that only moved there. `null`: no such session, no live feed, or the chat's Claude account is one the app does not follow.
 
-The page's *Open the brain chat* selects that session in Live. With `null` the page says "No brain chat seen in Live" and shows `easy-brain chat` to copy. It starts nothing.
+The page's *Open the brain chat* selects that session in Live. With `null` the page says "No brain chat seen in Live" and shows `easy-brain chat` to copy. It starts nothing. Live reads `chat` too (T154, FR-154): it draws that session's row in a section of its own, "Brain chat", above the filters and the account groups.
 
 ### On/off switch (T144, FR-144)
 
