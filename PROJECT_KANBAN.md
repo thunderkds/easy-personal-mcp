@@ -198,7 +198,6 @@
 
 ## Blocked
 
-- T148: waits for the request command of the other repo
 - T149: waits for the question files of the other repo
 - T150: waits for the start and stop commands of the other repo
 
