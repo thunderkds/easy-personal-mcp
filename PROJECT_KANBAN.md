@@ -16,9 +16,9 @@
 
 ### In Progress
 - [ ] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files); started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T147`, branch `T147` from `main` (`55d658d5`)
-- [ ] **T154** — Live — The brain chat has a place of its own at the top of the list, apart from the account groups | Supervisor | C1 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T154.md` (2026-12-03); Depends on T145; PRD FR-154, question 53; branch `T154`; may run beside T152 and T147 to T150; run it before T153 (same list); started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T154`, branch `T154` from `main` (`1a13d888`)
 
 ### Ready for Review
+- [ ] **T154** — Live — The brain chat has a place of its own at the top of the list, apart from the account groups | Supervisor | C1 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T154.md` (2026-12-03); Depends on T145; PRD FR-154, question 53; branch `T154`; may run beside T152 and T147 to T150; run it before T153 (same list); started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T154`, branch `T154` from `main` (`1a13d888`); reviewed PASS on `6336ca54` (`tasks/TASK_REVIEW_T154.md`); merge after T152
 - [ ] **T152** — Live chat 2 — Steps in plain words: one line for a run of steps, running steps, sub-agent cards | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T152.md` (2026-12-03); Depends on T151; PRD FR-152, question 52; design `docs/design/live-chat/`; branch `T152`; started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T152`, branch `T152` from `main` (`dc6d78f8`); reviewed PASS on `b8ebd481` (`tasks/TASK_REVIEW_T152.md`)
 
 ### Done
