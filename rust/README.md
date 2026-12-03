@@ -1274,7 +1274,7 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 
 `GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, the read runs no program, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
 
-- **Answer.** `{folder, program, config, loop, checkpoint, restarts}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see the switch below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
+- **Answer.** `{folder, program, chat, config, loop, checkpoint, restarts}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see the switch below). `chat` is a session id or `null` (see the brain chat below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
   - `config`: `{state, repos, repos_total}`; `state` is `on` (also when the file has none) or `off`; `repos` are names only.
   - `loop` (`loop.json`): `{at, stopped, running, waiting}`; `stopped` is true when `at` is more than 600 s old, and `null` when `at` is more than 60 s ahead of the clock. `running` is `null` when easy-brain could not ask tmux.
   - `checkpoint`: `{at, report: {text, lines, cut, hidden}, windows, windows_total}`; a window is `{name, repo, ticket, branch, uncommitted, state}`.
@@ -1283,7 +1283,13 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 - **Caps.** 100 windows and 100 repos (`*_total` says how many there are), 300 characters a name, the last 64 KiB of `restarts.jsonl` (whatever its size). A broken line and a last line with no newline are skipped.
 - **Report.** `text` is the file's `report`: free text, where easy-brain writes a line break as the two characters `\n`. `lines` (T146, FR-146) is its `report_lines`, or `null` when the file has none (easy-brain before its T033). The secret check sees the whole of both, as written and without their hidden characters; a match in either sends `{text: null, lines: null, hidden: true}`. Else each is cut at 4,000 characters (`cut` is true when one of them was), with hidden characters as escapes such as `\u{202e}`.
 - **Blocks (T146).** The server splits nothing; the page does. With `lines`, each entry is one line of the registered repo whose name stands before its first `: `. Without, a block starts where `<registered repo name>:` stands at the start or right after a `\n`, and its `; ` parts are lines; the part that holds `waiting for the owner:` goes on whole to the end of that repo's text. *Needs you* lists those parts and changes nothing. It says that nothing waits only when the report is whole, has no "waiting for the owner" and the last loop turn counted none. *Show full text* shows `text`; a report with no registered name in it shows as plain text.
-- **Never read or sent.** Session ids, folders, commits and `loop.json` `last` are in files that are read and are never put in the answer. No other file of the folder is opened.
+- **Never read or sent.** The checkpoint's session ids, folders, commits and `loop.json` `last` are in files that are read and are never put in the answer. No other file of the folder is opened.
+
+### Open the brain chat (T145, FR-145)
+
+`chat` is the id of the session that `GET /api/live` lists now and that was started in `~/.easy-brain/home`; with several, the one with the newest record. It is the id Live already shows. The start folder is the first `cwd` of the session's transcript and must be that whole path: another folder named `home` never matches, and neither does a session that only moved there. `null`: no such session, no live feed, or the chat's Claude account is one the app does not follow.
+
+The page's *Open the brain chat* selects that session in Live. With `null` the page says "No brain chat seen in Live" and shows `easy-brain chat` to copy. It starts nothing.
 
 ### On/off switch (T144, FR-144)
 

@@ -1029,6 +1029,13 @@ impl Session {
         self.streams.values().any(|s| !s.open.is_empty())
     }
 
+    /// Does [`LiveTail::snapshot`] list it? `cutoff`: the stored form of [`ACTIVE_WINDOW_S`] ago.
+    fn is_listed(&self, cutoff: &str) -> bool {
+        self.last_ts.as_str() >= cutoff
+            || self.has_open_call()
+            || self.attention.iter().any(|a| a.state == YOUR_TURN)
+    }
+
     /// FR-105: *typed work* only: an entrypoint is known and does not start with `sdk`.
     fn is_typed(&self) -> bool {
         self.entrypoint
@@ -1214,6 +1221,22 @@ impl LiveTail {
         Some((path.clone(), session.project_dir.clone()))
     }
 
+    /// T145 (FR-145): `(session id, main-thread transcript file)` of each session [`LiveTail::snapshot`] lists at `now`, the
+    /// one with the newest record first.
+    pub fn listed_files(&self, now: i64) -> Vec<(String, String)> {
+        let cutoff = format_stored(now - ACTIVE_WINDOW_S * SECOND);
+        let mut listed: Vec<(&String, &Session)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.is_listed(&cutoff))
+            .collect();
+        listed.sort_by(|a, b| b.1.last_ts.cmp(&a.1.last_ts));
+        listed
+            .into_iter()
+            .filter_map(|(id, _)| Some((id.clone(), self.session_origin(id)?.0)))
+            .collect()
+    }
+
     /// T111 (FR-121): is the session typed work (its entrypoint is known and does not start with `sdk`, FR-105)? `None`: the
     /// tail does not know the session or its entrypoint yet, which can change within a poll.
     pub fn session_typed(&self, session_id: &str) -> Option<bool> {
@@ -1250,8 +1273,7 @@ impl LiveTail {
         let cutoff = format_stored(now - ACTIVE_WINDOW_S * SECOND);
         let mut sessions: Vec<(&String, Json)> = Vec::new();
         for (id, s) in self.sessions.iter() {
-            let your_turn = s.attention.iter().any(|a| a.state == YOUR_TURN);
-            if s.last_ts < cutoff && !s.has_open_call() && !your_turn {
+            if !s.is_listed(&cutoff) {
                 continue;
             }
             let figures: Vec<&Figures> = s.messages.values().collect();

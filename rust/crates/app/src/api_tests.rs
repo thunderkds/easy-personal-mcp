@@ -2145,6 +2145,7 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
         json!({
             "folder": "ok",
             "program": false,
+            "chat": null,
             "config": {"status": "ok", "state": "off", "repos": ["kit"], "repos_total": 1},
             "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3},
             "checkpoint": {"status": "ok", "at": "2026-01-19T23:30:00Z",

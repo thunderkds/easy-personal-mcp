@@ -1,6 +1,7 @@
 //! The Brain page's routes (DDR-0012): `GET /api/brain` (T143, FR-142) and `POST /api/brain/state` (T144, FR-144).
 //!
-//! `GET` is the core's read of four files of `~/.easy-brain/` plus `program`: whether an `easy-brain` program was found.
+//! `GET` is the core's read of four files of `~/.easy-brain/` plus `program`: whether an `easy-brain` program was found, and
+//! `chat` (T145, FR-145): the id of the newest session of the live list that was started in `~/.easy-brain/home`, else null.
 //!
 //! `POST {"on": bool, "confirmed": true}` runs the installed `easy-brain on` or `easy-brain off`. It sits behind the guard in
 //! `server.rs` and uses the body rules of `writes.rs` (content type 415, size 413, JSON object 400). The page picks one of two
@@ -24,15 +25,18 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use easy_personal_core::brain;
+use easy_personal_core::memgraph::transcript_start_folder;
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
 const PROGRAM: &str = "easy-brain";
+/// The brain chat's folder, under the home folder.
+const CHAT_FOLDER: &str = ".easy-brain/home";
 /// Under the home folder, in this order, when `PATH` has none.
 const HOME_BINS: [&str; 2] = [".cargo/bin", ".local/bin"];
 const LIMIT: Duration = Duration::from_secs(10);
@@ -86,6 +90,25 @@ impl Brain {
         })
     }
 
+    /// The first of `listed` (session id, transcript file) that was started in the chat's folder. The start folder decides,
+    /// not the project: that is the whole home folder when the home folder is a git repo, and it moves with a `cd`.
+    fn chat(&self, listed: Vec<(String, String)>) -> Option<String> {
+        let home = self.home.as_ref()?;
+        let real = home.canonicalize(); // Claude Code writes the real path, also when `HOME` is a link
+        let folders: Vec<PathBuf> = [Some(home), real.as_ref().ok()]
+            .into_iter()
+            .flatten()
+            .map(|home| home.join(CHAT_FOLDER))
+            .collect();
+        listed
+            .into_iter()
+            .find(|(_, file)| {
+                transcript_start_folder(file)
+                    .is_some_and(|start| folders.iter().any(|f| f == Path::new(&start)))
+            })
+            .map(|(id, _)| id)
+    }
+
     fn read(&self, now: i64) -> Value {
         brain::read(self.home.as_deref(), now)
     }
@@ -137,6 +160,7 @@ pub(crate) async fn get(State(api): State<Api>) -> Response {
     let read = move || {
         let mut body = api.brain.read(now);
         body["program"] = json!(api.brain.program().is_some());
+        body["chat"] = json!(api.brain.chat(api.live_listed_files()));
         body
     };
     match tokio::task::spawn_blocking(read).await {
@@ -178,11 +202,13 @@ mod tests {
     use crate::server::router;
     use axum::Router;
     use axum::body::Body;
+    use easy_personal_core::live::{LiveTail, Root};
+    use easy_personal_core::prices::PriceTable;
     use easy_personal_core::store::StoreError;
     use http_body_util::BodyExt;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tower::ServiceExt;
 
@@ -287,6 +313,115 @@ mod tests {
 
     async fn read(app: &Router) -> Value {
         send(app, good("GET", "/api/brain"), "").await.1
+    }
+
+    // ---- T145: the brain chat in the live list (FR-145) ----
+
+    /// 2026-01-19T23:46:40Z in microseconds.
+    const NOW: i64 = 1_768_866_400_000_000;
+
+    /// One transcript: a main-thread record in each of `cwds`, the newest `secs_ago` old, with no open call and no ended turn.
+    fn transcript(home: &Home, id: &str, secs_ago: i64, cwds: &[&Path]) {
+        let folder = home.0.join("projects/p");
+        fs::create_dir_all(&folder).unwrap();
+        let mut text = String::new();
+        for (i, cwd) in cwds.iter().enumerate() {
+            let before = secs_ago + (cwds.len() - 1 - i) as i64;
+            let at = jiff::Timestamp::from_microsecond(NOW - before * 1_000_000).unwrap();
+            let line = json!({"type": "assistant", "sessionId": id, "cwd": cwd, "timestamp": at.to_string(),
+                "message": {"id": format!("m{i}"), "model": "x", "content": [{"type": "text", "text": "hi"}]}});
+            text.push_str(&format!("{line}\n"));
+        }
+        fs::write(folder.join(format!("{id}.jsonl")), text).unwrap();
+    }
+
+    /// `chat` of `GET /api/brain` with a live tail that has read the transcripts of `home`; `at` is the `HOME` of the app.
+    async fn chat_at(home: &Home, at: &Path) -> Value {
+        let mut tail = LiveTail::new(PriceTable::shipped().unwrap());
+        let roots = [Root {
+            account: None,
+            projects: home.0.join("projects"),
+        }];
+        tail.poll_once(&roots, NOW, None);
+        let api = Api::new(|| Err(StoreError::NoStore), || NOW)
+            .with_brain(Brain::new(Some(at.into()), Some("".into()), LIMIT))
+            .with_live(Some(Arc::new(Mutex::new(tail))), Arc::default());
+        read(&router(TOKEN.into(), PORT, api)).await["chat"].take()
+    }
+
+    async fn chat(home: &Home) -> Value {
+        chat_at(home, &home.0).await
+    }
+
+    #[tokio::test]
+    async fn the_chat_is_the_newest_listed_session_started_in_the_brains_folder() {
+        let home = Home::bare();
+        let folder = home.0.join(".easy-brain/home");
+        fs::create_dir_all(&folder).unwrap();
+        assert_eq!(chat(&home).await, Value::Null, "no session");
+        transcript(&home, "chat-old", 90, &[&folder]);
+        assert_eq!(chat(&home).await, "chat-old");
+        transcript(&home, "chat-new", 30, &[&folder]);
+        transcript(&home, "chat-mid", 60, &[&folder]);
+        transcript(&home, "elsewhere", 1, &[&home.0]);
+        assert_eq!(chat(&home).await, "chat-new");
+    }
+
+    #[tokio::test]
+    async fn a_session_in_another_folder_named_home_is_not_the_chat() {
+        let home = Home::bare();
+        let folder = home.0.join(".easy-brain/home");
+        for (i, other) in [
+            PathBuf::from("/x/home"),
+            PathBuf::from("/x/.easy-brain/home"),
+            home.0.join("home"),
+            home.0.join(".easy-brain"),
+            folder.join("sub"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            transcript(&home, &format!("other-{i}"), 5, &[other]);
+        }
+        assert_eq!(chat(&home).await, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn the_start_folder_decides_also_when_the_home_folder_is_a_git_repo() {
+        let home = Home::bare();
+        let folder = home.0.join(".easy-brain/home");
+        fs::create_dir_all(&folder).unwrap();
+        let git = Command::new("git")
+            .args(["init", "-q"])
+            .arg(&home.0)
+            .status();
+        assert!(git.unwrap().success());
+        transcript(&home, "in-the-repo", 1, &[&home.0]);
+        transcript(&home, "moved-in", 2, &[Path::new("/x"), &folder]);
+        assert_eq!(chat(&home).await, Value::Null);
+        transcript(&home, "moved-out", 9, &[&folder, Path::new("/x")]);
+        assert_eq!(chat(&home).await, "moved-out");
+    }
+
+    #[tokio::test]
+    async fn a_session_the_live_list_does_not_show_is_not_the_chat() {
+        let home = Home::bare();
+        let folder = home.0.join(".easy-brain/home");
+        transcript(&home, "quiet", 301, &[&folder]);
+        assert_eq!(chat(&home).await, Value::Null);
+        transcript(&home, "quiet", 299, &[&folder]);
+        assert_eq!(chat(&home).await, "quiet");
+    }
+
+    /// Claude Code writes the real path, also when `HOME` is a link.
+    #[tokio::test]
+    async fn a_home_that_is_a_link_is_the_same_folder() {
+        let home = Home::bare();
+        let real = home.0.canonicalize().unwrap();
+        transcript(&home, "chat", 5, &[&real.join(".easy-brain/home")]);
+        let link = home.0.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(chat_at(&home, &link).await, "chat");
     }
 
     #[tokio::test]

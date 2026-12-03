@@ -6,7 +6,9 @@ main.brain { max-width: none; }
 .brain-switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .brain-switch .muted { flex: 1 1 16rem; } /* beside the button; under it only on a narrow screen */
 .brain-switch .field-error { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
-.brain-switch button, .brain-confirm button { min-height: 44px; }
+.brain-switch button, .brain-confirm button, .brain-chat button { min-height: 44px; }
+.brain-chat.copy-command { padding-top: 0; border-top: 0; }
+.brain-chat .copy-command-row { align-items: center; gap: var(--space-3); }
 .brain-confirm { display: flex; flex-direction: column; gap: var(--space-3); }
 .brain-confirm h2, .brain-confirm p { margin: 0; }
 .brain .kpi-value { font-size: var(--fs-h2); }
