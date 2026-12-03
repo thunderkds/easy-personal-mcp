@@ -17,7 +17,7 @@ const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
 
 /**
  * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
- * `refresh()` reads now. A failed read keeps the last good `data`: {status: 'loading'|'ready'|'error', data, message}.
+ * `refresh()` reads now. A failed read keeps the last good `data` and its time: {status: 'loading'|'ready'|'error', data, readAt, message}.
  */
 function useBrain() {
   const [state, setState] = useState({ status: 'loading' })
@@ -31,8 +31,8 @@ function useBrain() {
       busy = true
       getJson('/api/brain')
         .then(
-          (data) => current && setState({ status: 'ready', data }),
-          (error) => current && setState((s) => ({ status: 'error', message: error.message, data: s.data })),
+          (data) => current && setState({ status: 'ready', data, readAt: Date.now() }),
+          (error) => current && setState((s) => ({ ...s, status: 'error', message: error.message })),
         )
         .finally(() => {
           busy = false
@@ -118,7 +118,9 @@ function Report({ at, report }) {
       ) : report.text.trim() === '' ? (
         <p className="muted">The report is empty.</p>
       ) : (
-        <p className="brain-report">{report.text}</p>
+        <div className="brain-report" role="region" aria-label="Report text" tabIndex={0}>
+          {report.text}
+        </div>
       )}
       {report.cut && <p className="footnote">Cut: only the first 4,000 characters are shown.</p>}
     </>
@@ -128,20 +130,37 @@ function Report({ at, report }) {
 const STATE_CHIP = { running: 'chip chip-ok', lost: 'chip chip-attention' }
 const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window replaced' }
 
+/**
+ * `rows`: one list of cells per row, the first names the row. On a narrow screen brain.css stacks each row as label and
+ * value lines; the roles keep it a table for a screen reader when its boxes are no table boxes.
+ */
 function Table({ head, rows }) {
   return (
     <div className="table-wrap table-frame">
-      <table>
-        <thead>
-          <tr>
+      <table role="table">
+        <thead role="rowgroup">
+          <tr role="row">
             {head.map((name) => (
-              <th key={name} scope="col">
+              <th key={name} scope="col" role="columnheader">
                 {name}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody>{rows}</tbody>
+        <tbody role="rowgroup">
+          {rows.map(([name, ...cells], i) => (
+            <tr key={i} role="row">
+              <th scope="row" role="rowheader" data-label={head[0]}>
+                {name}
+              </th>
+              {cells.map((cell, j) => (
+                <td key={j} role="cell" data-label={head[j + 1]}>
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
       </table>
     </div>
   )
@@ -158,16 +177,12 @@ function Windows({ at, windows, windows_total: total }) {
       ) : (
         <Table
           head={['Window', 'State', 'Branch', 'Uncommitted files']}
-          rows={windows.map((w, i) => (
-            <tr key={i}>
-              <th scope="row">{w.name}</th>
-              <td>
-                <span className={STATE_CHIP[w.state] ?? 'chip'}>{w.state}</span>
-              </td>
-              <td>{w.branch ?? 'none'}</td>
-              <td>{w.uncommitted ?? 'unknown'}</td>
-            </tr>
-          ))}
+          rows={windows.map((w) => [
+            w.name,
+            <span className={STATE_CHIP[w.state] ?? 'chip'}>{w.state}</span>,
+            w.branch ?? 'none',
+            w.uncommitted ?? 'unknown',
+          ])}
         />
       )}
       <More shown={windows.length} total={total} />
@@ -177,18 +192,7 @@ function Windows({ at, windows, windows_total: total }) {
 
 function Restarts({ lines }) {
   if (lines.length === 0) return <p className="muted">No restart yet.</p>
-  return (
-    <Table
-      head={['Window', 'How', 'When']}
-      rows={lines.map((line, i) => (
-        <tr key={i}>
-          <th scope="row">{line.window}</th>
-          <td>{HOW[line.how] ?? line.how}</td>
-          <td>{when(line.at)}</td>
-        </tr>
-      ))}
-    />
-  )
+  return <Table head={['Window', 'How', 'When']} rows={lines.map((line) => [line.window, HOW[line.how] ?? line.how, when(line.at)])} />
 }
 
 function Repos({ repos, repos_total: total }) {
@@ -237,14 +241,17 @@ function Page({ data }) {
 
 /** The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say. Read-only; it keeps and sends nothing. */
 export default function BrainView() {
-  const [{ status, data, message }, refresh] = useBrain()
+  const [{ status, data, readAt, message }, refresh] = useBrain()
   return (
     <main className="brain">
       <div className="brain-head">
         <h1>Brain</h1>
-        <button type="button" onClick={refresh}>
-          Refresh
-        </button>
+        <div className="brain-read">
+          {readAt && <span className="muted">Last read {localTime(readAt)}</span>}
+          <button type="button" onClick={refresh}>
+            Refresh
+          </button>
+        </div>
       </div>
       {status === 'error' && (
         <p role="alert" className="error">

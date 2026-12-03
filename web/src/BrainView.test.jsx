@@ -74,6 +74,21 @@ describe('all files good', () => {
     expect(text.children).toHaveLength(0)
   })
 
+  it('a long report can be scrolled with the keyboard', async () => {
+    await show()
+    const box = screen.getByRole('region', { name: 'Report text' })
+    expect(box).toHaveClass('brain-report')
+    expect(box).toHaveAttribute('tabindex', '0')
+  })
+
+  it('each cell carries its column name, for the stacked rows of a narrow screen', async () => {
+    await show()
+    const labels = (row) => [...row.children].map((cell) => cell.getAttribute('data-label'))
+    const first = async (name) => within(await region(name)).getAllByRole('row')[1]
+    expect(labels(await first('Windows'))).toEqual(['Window', 'State', 'Branch', 'Uncommitted files'])
+    expect(labels(await first('Last 10 restarts'))).toEqual(['Window', 'How', 'When'])
+  })
+
   it('says when lists and the report are cut, and when they are empty', async () => {
     const base = brain()
     await show(brain({
@@ -214,6 +229,24 @@ describe('reads', () => {
     expect(f).toHaveBeenCalledTimes(2)
     await tick(1_000)
     expect(f).toHaveBeenCalledTimes(3)
+  })
+
+  it('says when it last read, also when nothing changed; a failed read does not count', async () => {
+    const f = stub()
+    const now = vi.spyOn(Date, 'now')
+    const [first, second] = [Date.parse('2026-12-03T03:00:00Z'), Date.parse('2026-12-03T03:00:07Z')]
+    now.mockReturnValue(first)
+    render(<BrainView />)
+    expect(await screen.findByText(`Last read ${localTime(first)}`)).toBeInTheDocument()
+    now.mockReturnValue(second)
+    const press = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    await press()
+    expect(screen.getByText(`Last read ${localTime(second)}`)).toBeInTheDocument()
+    now.mockReturnValue(second + 60_000)
+    f.mockResolvedValue({ ok: false, status: 500 })
+    await press()
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(screen.getByText(`Last read ${localTime(second)}`)).toBeInTheDocument()
   })
 
   it('a failed read says so and keeps the last good answer', async () => {

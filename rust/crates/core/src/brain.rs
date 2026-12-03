@@ -439,6 +439,8 @@ mod tests {
 
     #[test]
     fn a_symlink_a_folder_a_big_file_and_a_foreign_owner_are_unreadable() {
+        // FR-142's numbers: the sizes below are made from the constants
+        assert_eq!((MAX_BYTES, TAIL_BYTES), (1_048_576, 65_536));
         let home = Home::good();
         fs::rename(home.file("loop.json"), home.file("real.json")).unwrap();
         symlink(home.file("real.json"), home.file("loop.json")).unwrap();
