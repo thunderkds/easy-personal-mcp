@@ -9,13 +9,13 @@
 ## Board
 
 ### Todo
-- [ ] **T143** — Brain page 1 — read-only page over easy-brain's files (`GET /api/brain`, *Brain* tab after *Live*) | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T143.md` (2026-12-02); PRD FR-142, FR-143, question 50, DDR-0012; start with `[ticket]`, not `[admin]` (owner 2026-12-02): the owner looks at the page before merge
 - [ ] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012
 - [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
 
 ### In Progress
 
 ### Ready for Review
+- [ ] **T143** — Brain page 1 — read-only page over easy-brain's files (`GET /api/brain`, *Brain* tab after *Live*) | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T143.md` (2026-12-02); PRD FR-142, FR-143, question 50, DDR-0012; start with `[ticket]`, not `[admin]` (owner 2026-12-02): the owner looks at the page before merge; branch `T143` (worktree `easy-personal-mcp/T143`), reviewed PASS on `3361916` (`tasks/TASK_REVIEW_T143.md`); NOT merged: waits for the owner's look at the page
 
 ### Done
 - [x] **T142** — Stop hold follow-up (T141 review): tests for the waiting-prompt case, the one-interval guard, the per-tick focus check and three server asserts; stale comments in `web/src/api.js` and `answer_bridge.rs` | Supervisor | C1 | Risk: Low | P3 | findings in `tasks/TASK_REVIEW_T141.md` `## Reviewer findings`; guide `tasks/TASK_GUIDE_T142.md` (2026-12-01); branch `T142` (worktree `easy-personal-mcp/T142`), reviewed PASS (`tasks/TASK_REVIEW_T142.md`); merged `33f7014` by the owner (local, not pushed), auto verify pass on `3ac6117`
