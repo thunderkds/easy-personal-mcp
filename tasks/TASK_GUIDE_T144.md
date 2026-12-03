@@ -121,7 +121,7 @@ Route tests with a fake program in a temp home, page tests. On the real machine,
 ## Completion Checklist
 
 - [x] Implementation done, test first
-- [ ] `code-review` run; `security-review` run (Medium risk)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T144.md`
-- [ ] `verify` run on the real app
-- [ ] New learnings flagged to the Supervisor
+- [x] `code-review` run; `security-review` run (Medium risk)
+- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T144.md` — every part was run; `cargo test` is not fully green in the worktree: the known hidden-folder failure, and one "Text file busy" failure that passed alone
+- [x] `verify` run on the real app (auto verify, with a fake `easy-brain`; the check on the real brain is the owner's)
+- [x] New learnings flagged to the Supervisor
