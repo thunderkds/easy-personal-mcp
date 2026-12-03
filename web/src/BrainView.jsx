@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { getJson, turnBrain } from './api.js'
+import { CopyLine } from './CopyCommand.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
 import './brain.css'
@@ -187,6 +188,26 @@ function Switch({ data, reread }) {
           {error}
         </p>
       )}
+    </div>
+  )
+}
+
+/** The brain chat (T145, FR-145): opened in Live when it is in the live list, else the command that starts it, to copy. */
+function Chat({ id, onOpen }) {
+  if (id) {
+    return (
+      <div className="brain-chat">
+        <button type="button" onClick={() => onOpen(id)}>
+          Open the brain chat
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="brain-chat copy-command">
+      <p>No brain chat seen in Live</p>
+      <p className="muted">To start it, run this in a terminal.</p>
+      <CopyLine line="easy-brain chat" />
     </div>
   )
 }
@@ -408,7 +429,7 @@ function Repos({ repos, repos_total: total }) {
   )
 }
 
-function Page({ data, reread }) {
+function Page({ data, reread, onOpenSession }) {
   const { folder, config, loop, checkpoint, restarts } = data
   if (folder === 'missing') {
     return (
@@ -423,6 +444,7 @@ function Page({ data, reread }) {
     <>
       <Tiles config={config} loop={loop} />
       <Switch data={data} reread={reread} />
+      <Chat id={data.chat} onOpen={onOpenSession} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={config.repos ?? []} waiting={loop.waiting ?? 0} />
       </Card>
@@ -439,8 +461,11 @@ function Page({ data, reread }) {
   )
 }
 
-/** The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, and its on/off switch (T144, FR-144). It keeps nothing. */
-export default function BrainView() {
+/**
+ * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, its on/off switch (T144, FR-144) and the way to the brain
+ * chat (T145, FR-145). `onOpenSession(id)` opens Live on that session. It keeps nothing.
+ */
+export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()
   return (
     <main className="brain">
@@ -459,7 +484,7 @@ export default function BrainView() {
           {data && '. Below is the last good answer.'}
         </p>
       )}
-      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} reread={reread} />}
+      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} reread={reread} onOpenSession={onOpenSession} />}
     </main>
   )
 }

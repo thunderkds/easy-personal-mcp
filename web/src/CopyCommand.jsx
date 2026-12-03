@@ -108,8 +108,8 @@ export function signInLine(folder) {
   return `CLAUDE_CONFIG_DIR=${PLAIN.test(folder) ? folder : `'${folder.replaceAll("'", "'\\''")}'`} claude`
 }
 
-/** The sign-in line of a new account with a Copy button, shown the way CopyCommand shows its line. It runs nothing and sends nothing. */
-export function SignInCommand({ folder }) {
+/** One fixed line with a Copy button, shown the way CopyCommand shows its line. It runs nothing and sends nothing. */
+export function CopyLine({ line }) {
   const [outcome, setOutcome] = useState(null) // null | 'copied' | 'manual'
   const manual = useRef(null)
   useEffect(() => {
@@ -118,7 +118,6 @@ export function SignInCommand({ folder }) {
       manual.current?.select()
     }
   }, [outcome])
-  const line = signInLine(folder)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(line)
@@ -128,6 +127,25 @@ export function SignInCommand({ folder }) {
     }
   }
   return (
+    <>
+      <div className="copy-command-row">
+        <code>{line}</code>
+        <button type="button" onClick={copy}>
+          Copy
+        </button>
+      </div>
+      {outcome === 'manual' && <input ref={manual} className="mono" type="text" readOnly aria-label="Command to copy" value={line} />}
+      <p className="muted" aria-live="polite">
+        {outcome === 'copied' ? 'Copied' : outcome === 'manual' ? 'Copy it with Ctrl+C.' : ''}
+      </p>
+    </>
+  )
+}
+
+/** The sign-in line of a new account (T132). */
+export function SignInCommand({ folder }) {
+  const line = signInLine(folder)
+  return (
     <div className="copy-command" data-testid="signin-command">
       <p className="copy-command-title">Sign in to the new account</p>
       {line === null ? (
@@ -135,16 +153,7 @@ export function SignInCommand({ folder }) {
       ) : (
         <>
           <p className="muted">Run this in a terminal, then type /login in Claude.</p>
-          <div className="copy-command-row">
-            <code>{line}</code>
-            <button type="button" onClick={copy}>
-              Copy
-            </button>
-          </div>
-          {outcome === 'manual' && <input ref={manual} className="mono" type="text" readOnly aria-label="Command to copy" value={line} />}
-          <p className="muted" aria-live="polite">
-            {outcome === 'copied' ? 'Copied' : outcome === 'manual' ? 'Copy it with Ctrl+C.' : ''}
-          </p>
+          <CopyLine line={line} />
         </>
       )}
     </div>

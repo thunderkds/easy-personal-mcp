@@ -224,6 +224,11 @@ function Shell() {
   }, [])
 
   const wantedUsed = useCallback(() => setWantedId(null), [])
+  const openSession = useCallback((id) => {
+    setWantedId(id)
+    setActive('live')
+    setMenuOpen(false)
+  }, [])
   const appTargetUsed = useCallback(() => setAppTarget(null), [])
   const openApp = useCallback((target) => {
     setAppTarget(target)
@@ -345,6 +350,7 @@ function Shell() {
                 onOpenUsage={() => setActive('usage')}
                 onNewSession={newAppSession}
                 onOpenAppSession={openAppSession}
+                onOpenSession={openSession}
                 appSessions
                 wantedApp={wantedApp}
                 onWantedAppUsed={wantedAppUsed}

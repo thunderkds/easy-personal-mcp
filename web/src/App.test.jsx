@@ -643,6 +643,36 @@ describe('the session the page is asked for (T095, FR-108)', () => {
     expect(screen.queryByRole('option', { name: /^Session: / })).toBeNull()
   })
 
+  describe('T145: Open the brain chat on the Brain page', () => {
+    const openChat = async () => {
+      const base = globalThis.fetch
+      const none = { status: 'missing' }
+      const brain = { folder: 'ok', program: true, chat: ID, config: none, loop: none, checkpoint: none, restarts: none }
+      vi.stubGlobal('fetch', async (url, init) => (url === '/api/brain' ? { ok: true, status: 200, json: async () => brain } : base(url, init)))
+      render(<App />)
+      fireEvent.click(within(nav()).getByRole('button', { name: 'Brain' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Open the brain chat' }))
+      viewIs('Live')
+    }
+
+    it('opens Live with that session selected and its panel open', async () => {
+      await openChat()
+      snapshot(one(OTHER, 'beta'), one(ID, 'home'))
+      expect(selected()).toHaveLength(1)
+      expect(row(ID)).toHaveAttribute('aria-current', 'true')
+      expect(document.getElementById('live-panel')).not.toBeNull()
+    })
+
+    it('a chat that left the list since: Live opens, selects nothing and shows no error', async () => {
+      await openChat()
+      snapshot(one(OTHER, 'beta'))
+      expect(row(OTHER)).not.toBeNull()
+      expect(selected()).toHaveLength(0)
+      expect(document.getElementById('live-panel')).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+  })
+
   it('AC5: the row is scrolled into view, once', () => {
     const scroll = vi.fn()
     Element.prototype.scrollIntoView = scroll

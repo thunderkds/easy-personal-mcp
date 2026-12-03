@@ -68,7 +68,7 @@ Read `PROJECT_SPEC.md`, this file, `docs/ddr/0012-brain-page-files-only.md`, PRD
 
 ### Evidence
 
-Filled by the reviewer in `tasks/TASK_REVIEW_T145.md`.
+> **Moved.** Filled by the reviewer at Stage 4/5 in `tasks/TASK_REVIEW_T145.md`.
 
 ## UI / Design Acceptance Criteria
 

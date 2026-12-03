@@ -11,6 +11,7 @@ const REPORT = String.raw`easy-kit: started T1; finished T2\neasy-personal-mcp: 
 const brain = (over = {}) => ({
   folder: 'ok',
   program: true,
+  chat: null,
   config: { status: 'ok', state: 'on', repos: ['easy-kit', 'easy-personal-mcp'], repos_total: 2 },
   loop: { status: 'ok', at: minutesAgo(3), stopped: false, running: 2, waiting: 4 },
   checkpoint: {
@@ -403,6 +404,44 @@ describe('reads', () => {
     await tick(30_000)
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the brain: /api/brain failed with status 500. Below is the last good answer.')
     expect(await region('Brain')).toHaveTextContent('On')
+  })
+})
+
+describe('the brain chat (T145, FR-145)', () => {
+  const button = () => screen.queryByRole('button', { name: 'Open the brain chat' })
+
+  it('one click on the button asks for exactly that session; nothing is sent', async () => {
+    const f = stub(brain({ chat: 'chat-1' }))
+    const onOpenSession = vi.fn()
+    render(<BrainView onOpenSession={onOpenSession} />)
+    await region('Brain')
+    expect(screen.queryByText('No brain chat seen in Live')).toBeNull()
+    expect(screen.queryByText('easy-brain chat')).toBeNull()
+    fireEvent.click(button())
+    expect(onOpenSession.mock.calls).toEqual([['chat-1']])
+    expect(f).toHaveBeenCalledTimes(1) // the read only
+  })
+
+  it('with no chat it says so and gives the command to copy; nothing runs', async () => {
+    const f = stub()
+    const writeText = vi.fn(async () => {})
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    render(<BrainView onOpenSession={vi.fn()} />)
+    expect(await screen.findByText('No brain chat seen in Live')).toBeInTheDocument()
+    expect(button()).toBeNull()
+    expect(screen.getByText('easy-brain chat')).toBeInTheDocument()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })))
+    expect(writeText.mock.calls).toEqual([['easy-brain chat']])
+    expect(screen.getByText('Copied')).toBeInTheDocument()
+    expect(f).toHaveBeenCalledTimes(1)
+  })
+
+  it('a blocked clipboard shows the command selected', async () => {
+    vi.stubGlobal('navigator', { clipboard: { writeText: async () => Promise.reject(new Error('no')) } })
+    await show()
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })))
+    expect(screen.getByRole('textbox', { name: 'Command to copy' })).toHaveValue('easy-brain chat')
+    expect(screen.getByRole('textbox', { name: 'Command to copy' })).toHaveFocus()
   })
 })
 

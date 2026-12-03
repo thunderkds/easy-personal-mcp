@@ -8,7 +8,7 @@
 //! `PUT /api/connectors/{id}/alias`), `GET`/`POST /api/connectors/legacy` (`legacy.rs`) and `POST /api/sync`
 //! (`sync_apply.rs`); they use the keychain and the `claude` CLI.
 //! `GET /api/machine` (T072) answers the machine status sampler's in-memory history (`sampler.rs`); it reads no store and writes nothing.
-//! `GET /api/brain` (T143, FR-142, DDR-0012) reads four files of `~/.easy-brain/` with the core's `brain.rs`, anew for each request; it opens no store and writes nothing.
+//! `GET /api/brain` (T143, FR-142, DDR-0012) reads four files of `~/.easy-brain/` with the core's `brain.rs`, anew for each request; it opens no store and writes nothing. Its `chat` (T145, FR-145) is the id of the brain chat's session in the live list.
 //! `POST /api/brain/state` (T144, FR-144) runs the installed `easy-brain on` or `easy-brain off` on the owner's confirmed click. Both are in `brain_routes.rs`.
 //! `GET /api/alerts` and `POST /api/alerts/pause` (T074) answer the alert engine's in-memory list and pause flag (`alerts.rs`); they read no store and write nothing to disk.
 //! `GET /api/live` (T056) is the one stream: Server-Sent Events from the live feed (`live_feed.rs`); it reads no store
@@ -200,6 +200,16 @@ impl Api {
         tail.lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .session_origin(session_id)
+    }
+
+    /// The sessions the live list shows now with their transcript files, the newest first (T145). Empty when no feed runs.
+    pub(crate) fn live_listed_files(&self) -> Vec<(String, String)> {
+        let now = self.now();
+        self.live.as_ref().map_or_else(Vec::new, |tail| {
+            tail.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .listed_files(now)
+        })
     }
 
     /// The newest record time the live tail has read in a project folder (T105: the continue check).
