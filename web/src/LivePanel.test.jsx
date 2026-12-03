@@ -6,6 +6,14 @@ import { BRIDGE_OFF, QUEUE_NOTE } from './Composer.jsx'
 import { FORCE_WAIT_MS, STILL_RUNNING, STOP_SENT } from './SessionPanel.jsx'
 import { FakeEventSource, entryAssistant, entryReply, entrySkipped, entryTool, entryUser, liveRow, liveServer, page, snapshot, stream } from './test/liveStream.js'
 
+// The reader of Claude's texts, counted and without its own `memo`: the page must not ask it again for a text that did not change (T151).
+const readText = vi.hoisted(() => vi.fn())
+vi.mock('./Markdown.jsx', async (original) => {
+  const { default: Markdown } = await original()
+  readText.mockImplementation((props) => Markdown.type(props))
+  return { default: (props) => readText(props) }
+})
+
 // The one Live panel for a terminal session (T118, FR-128): header, the conversation read from the T115 route, the cards, the composer by state
 // (T116's queue) and Stop. The routes are mocked as the T115 / T116 guides write them; nothing leaves the test.
 const SID = 'aaaaaaaa-1111-2222'
@@ -122,11 +130,54 @@ describe('the conversation (AC 2)', () => {
   it('every text is React text, never HTML', async () => {
     const hostile = '<img src=x onerror="window.__pwned=1"> **not bold**'
     await open(liveServer({ pages: [page([entryUser(hostile), entryAssistant(hostile), entryTool('t1', { input: hostile, result: hostile })])] }))
-    expect(await within(log()).findAllByText(hostile)).toHaveLength(2)
+    expect(await within(log()).findAllByText(hostile)).toHaveLength(1) // the owner's bubble, as typed
+    expect(log().querySelector('.turn-assistant .turn-text').textContent).toBe('<img src=x onerror="window.__pwned=1"> not bold') // T151: Claude's ** is bold, its HTML stays text
     fireEvent.click(within(log()).getByRole('button', { name: /Bash/ }))
-    expect(within(log()).getAllByText(hostile)).toHaveLength(4)
+    expect(within(log()).getAllByText(hostile)).toHaveLength(3)
     expect(document.querySelector('#live-panel img')).toBeNull()
     expect(window.__pwned).toBeUndefined()
+  })
+
+  it('the owner\'s messages and replies are bubbles with exactly the typed characters; Claude\'s text is formatted, without a bubble (T151, FR-151)', async () => {
+    const typed = '**x**  two spaces\n\n# y\n- z\n`c` [a](https://example.com)\n'
+    await open(liveServer({ pages: [page([entryUser(typed), entryReply(typed), entryAssistant(typed)])] }))
+    await within(log()).findByText('Reply from the app')
+    for (const kind of ['user', 'reply']) {
+      const bubble = log().querySelector(`.turn-${kind} > p.turn-text`)
+      expect(bubble.textContent).toBe(typed)
+      expect(bubble.children).toHaveLength(0)
+    }
+    const text = log().querySelector('.turn-assistant')
+    expect(text.querySelector('p.turn-text')).toBeNull()
+    expect(within(text).getByRole('heading', { level: 3 })).toHaveTextContent('y')
+    expect(within(text).getByText('x').tagName).toBe('STRONG')
+    expect(log().querySelector('a, img')).toBeNull()
+  })
+
+  it('"You" and "Claude" are there for a screen reader only; "Reply from the app" is seen (T151)', async () => {
+    await open(liveServer({ pages: [page([entryUser('a'), entryReply('b'), entryAssistant('c')])] }))
+    expect(await within(log()).findByText('You')).toHaveClass('sr-only')
+    expect(within(log()).getByText('Claude')).toHaveClass('sr-only')
+    expect(within(log()).getByText('Reply from the app')).not.toHaveClass('sr-only')
+  })
+
+  it('a cut text of Claude says so under its text (T151)', async () => {
+    await open(liveServer({ pages: [page([entryAssistant('```\ncut he', { cut: true })])] }))
+    const note = await within(log()).findByText('Cut at 16,000 characters')
+    expect(note.previousSibling.querySelector('pre').textContent).toBe('cut he')
+  })
+
+  it('a refresh with one new entry reads only the new text, not the 20 shown (T151)', async () => {
+    vi.useFakeTimers()
+    const twenty = Array.from({ length: 20 }, (_, i) => entryAssistant(`**text ${i}**`))
+    await open(liveServer({ pages: [page(twenty, { next: 100 }), page([entryAssistant('**new one**')], { next: 180 }), page([], { next: 180 })] }))
+    await settle()
+    expect(log().querySelectorAll('strong')).toHaveLength(20)
+    readText.mockClear()
+    await tick(TRANSCRIPT_POLL_MS)
+    expect(within(log()).getByText('new one')).toBeInTheDocument()
+    await tick(TRANSCRIPT_POLL_MS * 2)
+    expect(readText.mock.calls.map(([p]) => p.text)).toEqual(['**new one**'])
   })
 
   it('is read again every 2 s with the offset of the last answer, new entries are added, and it stops when the panel closes', async () => {

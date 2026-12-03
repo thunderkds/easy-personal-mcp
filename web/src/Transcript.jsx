@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { getTranscript } from './api.js'
+import Markdown from './Markdown.jsx'
 
 // The conversation of one open session (T118, FR-123, FR-128): read from the server on demand, every 2 s while this component is on the page, and
 // held in React state only. Nothing of it goes to `localStorage`, a URL or the console (DDR-0007). Every text is React text, never HTML.
@@ -231,21 +232,35 @@ function Tool({ e, log, onOpenLog }) {
   )
 }
 
-const WHO = { user: 'You', reply: 'Reply from the app', assistant: 'Claude' }
+const WHO = { user: 'You', reply: 'Reply from the app', assistant: 'Claude', prompt: 'Prompt' }
+
+/**
+ * One text of the conversation (T151, FR-151): the owner's message or reply is a bubble with the characters as typed, Claude's text is drawn with its formatting.
+ * "You" and "Claude" are said to a screen reader only: the look says it to the eye. `prompted`: a sub-agent's log, where the owner wrote no message.
+ */
+export function Message({ kind, text, cut, prompted }) {
+  const who = prompted && kind === 'user' ? 'prompt' : kind
+  return (
+    <li className={`turn turn-${kind}`}>
+      <span className={who === 'user' || who === 'assistant' ? 'turn-who sr-only' : 'turn-who'}>{WHO[who]}</span>
+      {kind === 'assistant' ? (
+        <div className="turn-text">
+          <Markdown text={textOf(text)} />
+        </div>
+      ) : (
+        <p className="turn-text">{textOf(text)}</p>
+      )}
+      {cut === true && <span className="muted turn-cut">{CUT_NOTE}</span>}
+    </li>
+  )
+}
 
 const SPAWNS = ['Agent', 'Task'] // the tool names whose call starts a sub-agent (FR-130)
 const KINDS = ['user', 'reply', 'assistant', 'tool', 'skipped'] // the entry kinds the route gives (`kind`, FR-123); any other draws nothing
 export const undrawable = (n, m) => `${n} of ${m} entries cannot be shown on this page.` // AC 5: entries whose kind this page does not know
 
-const Entry = memo(function Entry({ e, log, onOpenLog }) {
-  if (e.kind === 'user' || e.kind === 'reply' || e.kind === 'assistant')
-    return (
-      <li className={`turn turn-${e.kind}`}>
-        <span className="turn-who">{WHO[e.kind]}</span>
-        <p className="turn-text">{textOf(e.text)}</p>
-        {e.cut === true && <span className="muted turn-cut">{CUT_NOTE}</span>}
-      </li>
-    )
+const Entry = memo(function Entry({ e, prompted, log, onOpenLog }) {
+  if (e.kind === 'user' || e.kind === 'reply' || e.kind === 'assistant') return <Message kind={e.kind} text={e.text} cut={e.cut} prompted={prompted} />
   if (e.kind === 'tool') return <Tool e={e} log={log} onOpenLog={onOpenLog} />
   if (e.kind === 'skipped') {
     const n = Number.isInteger(e.count) && e.count > 0 ? e.count : 1
@@ -308,7 +323,7 @@ export default function Transcript({ sessionId, agent, logs, onOpenLog, children
         {t.entries.length === 0 && <li className="muted">Nothing yet.</li>}
         {unknown > 0 && <li className="muted">{undrawable(unknown, t.entries.length)}</li>}
         {t.entries.map((e) => (
-          <Entry key={e.k} e={e} log={e.kind === 'tool' && SPAWNS.includes(e.name) && isName(e.id) ? logs?.get(e.id) : undefined} onOpenLog={onOpenLog} />
+          <Entry key={e.k} e={e} prompted={isName(agent)} log={e.kind === 'tool' && SPAWNS.includes(e.name) && isName(e.id) ? logs?.get(e.id) : undefined} onOpenLog={onOpenLog} />
         ))}
       </ol>
     </>

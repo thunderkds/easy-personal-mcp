@@ -113,13 +113,22 @@ describe('the conversation (AC 2)', () => {
     })
     await open()
     expect(within(log()).getByText('/help')).toBeInTheDocument()
-    expect(within(log()).getByText(hostile)).toBeInTheDocument()
+    expect(log().querySelector('.turn-assistant .turn-text').textContent).toBe('<img src=x onerror="window.__pwned=1"> not bold') // T151: Claude's ** is bold, its HTML stays text
     expect(log().querySelector('img')).toBeNull()
     expect(window.__pwned).toBeUndefined()
     expect(within(log()).getByText('Bash · ls').nextSibling).toHaveTextContent('running')
     expect(within(log()).getByText('mcp__github__list · github · list').nextSibling).toHaveTextContent('ok')
     expect(within(log()).getByText('a tool').nextSibling).toHaveTextContent('error')
     expect(within(log()).getAllByText(/^(You|Claude)$/).map((e) => e.textContent)).toEqual(['You', 'Claude'])
+  })
+
+  it('looks like every conversation before its session id is known: bubbles as typed, Claude\'s text formatted (T151)', async () => {
+    const typed = '# y  **x**\nz'
+    install({ sessions: [appSession({ state: 'working', items: [user(typed), assistant(typed)] })] })
+    await open()
+    expect(log().querySelector('.turn-user > p.turn-text').textContent).toBe(typed)
+    expect(within(log()).getByRole('heading', { level: 3 })).toHaveTextContent('y x')
+    expect(within(log()).getByText('You')).toHaveClass('sr-only')
   })
 
   it('an empty conversation says so', async () => {

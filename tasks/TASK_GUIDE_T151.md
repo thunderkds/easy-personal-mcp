@@ -157,15 +157,15 @@ Facts checked on 2026-12-03 (`main` at `6f87e82`):
 
 ## Edge Case Checklist
 
-- [ ] An empty text, a text of spaces only, a text with `\r\n`
-- [ ] Two texts of Claude in a row, and a text right after a step
-- [ ] A bubble with one very long word, and one with 16,000 characters
-- [ ] Arabic or Hebrew text, emoji, and an IME text stay whole
-- [ ] A code block with a very long first line and a language name: the name is not drawn as code
-- [ ] A new entry while the owner has scrolled up, or has text selected: the place and the selection stay
-- [ ] The brain chat opened from the Brain page (T145's button)
-- [ ] Pin-test pre-flight: the `Pre-existing pin tests` row below is filled before work starts
-- [ ] Stale references: grep `README.md`, `rust/README.md`, `PRD.md` and comments for the old wording of what this ticket changes
+- [x] An empty text, a text of spaces only, a text with `\r\n`
+- [x] Two texts of Claude in a row, and a text right after a step
+- [x] A bubble with one very long word, and one with 16,000 characters
+- [x] Arabic or Hebrew text, emoji, and an IME text stay whole
+- [x] A code block with a very long first line and a language name: the name is not drawn as code
+- [x] A new entry while the owner has scrolled up, or has text selected: the place and the selection stay
+- [x] The brain chat opened from the Brain page (T145's button)
+- [x] Pin-test pre-flight: the `Pre-existing pin tests` row below is filled before work starts
+- [x] Stale references: grep `README.md`, `rust/README.md`, `PRD.md` and comments for the old wording of what this ticket changes
 
 ## Files to Change (Predicted)
 
@@ -199,7 +199,7 @@ Then the real app from this branch, with a temp `HOME` and `EASY_PERSONAL_HOME`,
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
+- [x] Implementation done, test first
 - [ ] `code-review` and `security-review` run (Medium risk)
 - [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T151.md` (Hard-Stop Gate 5)
 - [ ] The three UI Evidence rows are filled (Hard-Stop Gate 6)

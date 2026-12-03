@@ -117,6 +117,16 @@ describe('Inter for text, Plex Mono for ids and labels, larger text (T120, T121,
     for (const sel of ['.live-id', '.live-name', '.live-pill', '.live-stage', '.live-bar', '.count']) expect(rule(sel), sel).toContain('font-family: var(--font-mono)')
   })
 
+  it('draws the chat look from the tokens: a bubble of at most 90 %, a text line of at most 46rem, code and tables that scroll inside themselves (T151)', () => {
+    const inSession = (selector) => appsession.split('\n').find((l) => l.startsWith(`${selector} {`)) ?? ''
+    expect(inSession('.turn-user > .turn-text, .turn-reply > .turn-text')).toMatch(/max-width: min\((?:8\d|90)%, 46rem\)/)
+    expect(inSession('.md')).toContain('max-width: 46rem')
+    for (const sel of ['.md pre', '.md-table']) expect(inSession(sel), sel).toContain('overflow-x: auto')
+    expect(inSession('.md pre')).toContain('white-space: pre;') // the exact characters
+    const look = appsession.split('\n').filter((l) => /^\.(md|turn-(user|reply|assistant))/.test(l)).join('\n')
+    expect(look).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|animation|transition/i)
+  })
+
   it('sets tabular figures once, on body, so every number in Inter text lines up and does not jiggle when it changes (T123)', () => {
     expect(rule('body')).toContain('font-variant-numeric: tabular-nums')
   })

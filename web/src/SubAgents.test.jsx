@@ -95,6 +95,22 @@ describe('Open log on an Agent call (AC 1)', () => {
     expect(first.search).not.toContain('secret-token')
   })
 
+  it('a message in a sub-agent\'s log is named "Prompt", seen by everyone: the owner did not write it (T151)', async () => {
+    const s = server({
+      main: page([entryUser('go'), spawn('toolu_A')]),
+      agents: { agents: [agent('a1', { parent_call: 'toolu_A' })], total: 1 },
+      logs: { a1: page([entryUser('sub **prompt**'), entryAssistant('sub **answer**')]) },
+    })
+    await show(s)
+    expect(within(log()).getByText('You')).toBeInTheDocument()
+    expect(within(log()).queryByText('Prompt')).toBeNull()
+    fireEvent.click(within(log()).getByRole('button', { name: 'Open log' }))
+    expect(await screen.findByText('Prompt')).not.toHaveClass('sr-only')
+    expect(within(log()).queryByText('You')).toBeNull()
+    expect(log().querySelector('.turn-user > p.turn-text').textContent).toBe('sub **prompt**')
+    expect(within(log()).getByText('answer').tagName).toBe('STRONG')
+  })
+
   it('a call that is not an Agent / Task call, or whose id no listed sub-agent names, has no Open log', async () => {
     const s = server({
       main: page([entryTool('toolu_A', { name: 'Bash' }), spawn('toolu_Z'), spawn('toolu_T', { name: 'Task' })]),
