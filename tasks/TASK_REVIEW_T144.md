@@ -1,5 +1,12 @@
 # TASK_REVIEW — T144: Brain page 2 — on/off switch
 
+> **Safety rule for every run of this task, also `/verify`** (owner, 2026-12-03): never run the installed
+> `easy-brain on` or `easy-brain off`, also not through the app. Start the server only with a temp `HOME` that
+> holds `.easy-brain/config.json` and a fake `easy-brain` script, and with `PATH=/usr/bin:/bin`.
+> `EASY_PERSONAL_HOME` alone is not enough: the app also looks in `$HOME/.cargo/bin` and `$HOME/.local/bin`.
+> Check `/proc/<pid>/environ` before the first `POST /api/brain/state`. Turning the real brain off and on is a
+> check only the owner does.
+
 > Sibling of `tasks/TASK_GUIDE_T144.md`. Everything here is **filled by the reviewer at Stage
 > 4/5** — it is deliberately NOT in the guide, because the implementing agent re-reads the guide on
 > every turn and never fills these two sections.
@@ -24,7 +31,7 @@ Checks: tests `cargo test --workspace --no-fail-fast` — 1521 passed, 2 failed 
 Memory: `decisions.md` — the Brain page entry (T144 status, files); `learnings.md` — 2026-12-03, reviewer commands and the auto-mode gate (T144)
 Not done: merge (admin: after the auto verify pass); auto verify: running (T182); push (the owner has not decided); turning the real brain off and on from the page (yours: the guide's real-machine check); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
 
-The hook refused two commands of the first reviewer (the text is in this file's version of `c768fab`). On 2026-12-03 the owner allowed the format, lint and screenshot checks as separate, plain commands; no gate refused one of them. The step-limit hook stopped one edit of the second reviewer at 90 tool calls and reset its counter; the reviewer sent the same edit again and it went through.
+The hook refused two commands of the first reviewer (the text is in this file's version of `c768fab`). On 2026-12-03 the owner allowed the format, lint and screenshot checks as separate, plain commands; no gate refused one of them. The step-limit hook stopped one edit of the second reviewer at 90 tool calls and reset its counter; the reviewer sent the same edit again and it went through. The gate also refused one long command of the Supervisor, which wrote the safety rule at the top of this file; the rule was then written with the file-edit tool and committed with a plain command, as allowed on 2026-12-03.
 
 ## Review findings (independent reviewer)
 
