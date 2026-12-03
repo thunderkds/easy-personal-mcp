@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Conversation from './SubAgents.jsx'
 
@@ -21,6 +21,11 @@ async function show(read) {
   return screen.getByRole('log', { name: 'Conversation' })
 }
 
+/** Every group, then every step, opened: a closed line says a call in words, not by its tool name (T152). */
+function openAll(log) {
+  for (const closed of ['.turn-group', '.turn-tool-call']) for (const b of log.querySelectorAll(`${closed} > button[aria-expanded="false"]`)) fireEvent.click(b)
+  expect(log.querySelector('[aria-expanded="false"]')).toBeNull()
+}
 const CANNOT = /entries cannot be shown on this page/
 const shownText = (e) => ['user', 'reply', 'assistant'].includes(e.kind)
 const toolName = (e) => e.kind === 'tool' && typeof e.name === 'string' && e.name !== ''
@@ -29,6 +34,7 @@ describe('the page over the route\'s own answer', () => {
   it.each(['session', 'agent'])('draws every entry of the %s golden answer: its exact text and its tool names, and no cannot-show line', async (name) => {
     const answer = golden(name)
     const log = await show(answer)
+    openAll(log)
     expect(log.textContent).not.toMatch(CANNOT)
     expect(answer.entries.some(shownText)).toBe(true)
     expect(answer.entries.some(toolName)).toBe(true)

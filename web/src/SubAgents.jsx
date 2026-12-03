@@ -154,14 +154,18 @@ function Node({ a, kids, onOpen }) {
 /**
  * The conversation of one session: the breadcrumb `main › type › type`, the sub-agents list and the log that is open. `children` is the main thread's fallback
  * (Transcript's). Give it `key={sessionId}`: a new session starts at main (FR-130). The path is `[{id, type}]` from the main thread down.
+ * `working` (FR-152): the session works now. `live`: it is still there, so its sub-agents can run, also while it waits. A past session gives neither.
  */
-export default function Conversation({ sessionId, children }) {
+export default function Conversation({ sessionId, working = false, live = false, children }) {
   const [path, setPath] = useState([])
   const list = useAgents(sessionId)
   const owners = useOwners(sessionId, list.agents)
   const { roots, kids } = useMemo(() => treeOf(list.agents, owners), [list.agents, owners])
   const byId = useMemo(() => new Map(list.agents.map((a) => [a.id, a])), [list.agents])
-  const logs = useMemo(() => new Map(list.agents.filter((a) => isName(a.parent_call)).map((a) => [a.parent_call, a.id])), [list.agents])
+  const subs = useMemo(() => {
+    const said = (a) => (stateOf(a) === 'running' && !live ? 'state unknown' : stateOf(a)) // nothing runs in a session that is gone
+    return new Map(list.agents.filter((a) => isName(a.parent_call)).map((a) => [a.parent_call, { id: a.id, state: said(a) }]))
+  }, [list.agents, live])
   const open = path.at(-1) ?? null
   const entry = (id) => ({ id, type: byId.has(id) ? typeOf(byId.get(id)) : 'sub-agent' })
   // from an Agent call in the log that is open: one level down from there
@@ -174,6 +178,7 @@ export default function Conversation({ sessionId, children }) {
   }
   const showTrail = list.status === 'ready' || path.length > 0
   const count = list.total
+  const works = open ? live && byId.has(open.id) && stateOf(byId.get(open.id)) === 'running' : working
   return (
     <>
       {showTrail && (
@@ -221,7 +226,7 @@ export default function Conversation({ sessionId, children }) {
         </section>
       )}
       {list.status === 'error' && <p className="muted">The sub-agents cannot be listed right now.</p>}
-      <Transcript key={open?.id ?? 'main'} sessionId={sessionId} agent={open?.id} logs={logs} onOpenLog={openFromLog}>
+      <Transcript key={open?.id ?? 'main'} sessionId={sessionId} agent={open?.id} subs={subs} working={works} onOpenLog={openFromLog}>
         {open ? null : children}
       </Transcript>
     </>
