@@ -1,6 +1,7 @@
 //! What the Brain page shows of easy-brain (T143, FR-142, FR-143, DDR-0012): four files of `~/.easy-brain/` in format `v` 1
 //! (easy-brain `docs/format.md`), read anew for each call. **The eighth exception of NFR-002**: the answer is the only place
-//! the report, window, branch and repo names go. Nothing is written, no program runs, and no other file there is opened.
+//! the report, window, branch and repo names go, and a name that looks like a secret is only a mark there (T147, FR-147).
+//! Nothing is written, no program runs, and no other file there is opened.
 //!
 //! The folder and each file are opened without following a symlink and judged on the open handle (a real folder, a regular
 //! file, owned by this user), so a file replaced during the read is read whole, old or new. Each file answers on its own:
@@ -135,8 +136,22 @@ fn field<'a, T>(
     data.get(key).and_then(take).ok_or(Bad::Unreadable)
 }
 
-/// A name on one line, hidden characters as visible escapes.
-fn name(value: &Value) -> Option<String> {
+/// The secret check of a text as written and with the hidden characters left out: a zero-width mark must not split a key past it.
+fn secret(text: &str) -> bool {
+    let plain: String = text.chars().filter(|&c| !hidden(c)).collect();
+    looks_secret(text) || looks_secret(&plain)
+}
+
+/// A window, repo, ticket or branch name, or `{"hidden": true}` when the whole of it looks like a secret (FR-147).
+fn name(value: &Value) -> Option<Value> {
+    if secret(value.as_str()?) {
+        return Some(json!({"hidden": true}));
+    }
+    word(value).map(Value::from)
+}
+
+/// A text on one line, hidden characters as visible escapes.
+fn word(value: &Value) -> Option<String> {
     Some(
         visible(value.as_str()?)
             .chars()
@@ -172,7 +187,7 @@ fn config(data: &Map<String, Value>) -> Read1<Value> {
         .iter()
         .take(MAX_LIST)
         .map(|repo| field(repo.as_object().ok_or(Bad::Unreadable)?, "name", name))
-        .collect::<Read1<Vec<String>>>()?;
+        .collect::<Read1<Vec<Value>>>()?;
     Ok(json!({"status": "ok", "state": state, "repos": repos, "repos_total": all.len()}))
 }
 
@@ -203,7 +218,7 @@ fn checkpoint(data: &Map<String, Value>) -> Read1<Value> {
                 "ticket": field(window, "ticket", nullable(name))?,
                 "branch": field(window, "branch", nullable(name))?,
                 "uncommitted": field(window, "uncommitted", nullable(Value::as_u64))?,
-                "state": field(window, "state", name)?,
+                "state": field(window, "state", word)?,
             }))
         })
         .collect::<Read1<Vec<Value>>>()?;
@@ -224,15 +239,10 @@ fn strings(value: &Value) -> Option<Vec<&str>> {
 }
 
 /// `{text, lines, cut, hidden}`; `lines` is null when the file has no `report_lines` (optional, easy-brain T033). The secret
-/// check sees the whole of both, as written and with the hidden characters left out (a zero-width mark must not split a key
-/// past it); a match in either sends nothing of both. `cut` is true when either is cut.
+/// check sees the whole of both; a match in either sends nothing of both. `cut` is true when either is cut.
 fn report(raw: &str, lines: Option<Vec<&str>>) -> Value {
     // easy-brain writes a line break as the two characters `\n`: that `n` must not hide a key at a line's start
     let broken = raw.replace("\\n", "\n");
-    let secret = |text: &str| {
-        let plain: String = text.chars().filter(|&c| !hidden(c)).collect();
-        looks_secret(text) || looks_secret(&plain)
-    };
     if secret(raw) || broken.lines().any(secret) || lines.iter().flatten().any(|line| secret(line))
     {
         return json!({"text": null, "lines": null, "cut": false, "hidden": true});
@@ -301,7 +311,7 @@ fn restart(data: &Map<String, Value>) -> Read1<Value> {
     Ok(json!({
         "at": field(data, "at", time)?.to_string(),
         "window": field(data, "window", name)?,
-        "how": field(data, "how", name)?,
+        "how": field(data, "how", word)?,
     }))
 }
 
@@ -687,6 +697,69 @@ mod tests {
         data["windows"][0].as_object_mut().unwrap().remove("branch");
         home.put("checkpoint.json", &data.to_string());
         assert_eq!(home.read()["checkpoint"]["status"], "unreadable");
+    }
+
+    #[test]
+    fn a_name_that_looks_like_a_secret_is_hidden_alone_in_every_place() {
+        let home = Home::good();
+        let mut checkpoint = checkpoint_file("r: started T1");
+        checkpoint["windows"] = json!([window("r/T1"), window("r/T2")]);
+        let mut config = config_file();
+        config["repos"] = json!([{"name": "easy-kit"}, {"name": "easy-brain"}]);
+        let files = [
+            ("checkpoint.json", checkpoint),
+            ("config.json", config),
+            ("restarts.jsonl", restart_line(1).parse().unwrap()),
+        ];
+        let put = |file: &str, data: &Value| home.put(file, &format!("{data}\n"));
+        files.iter().for_each(|(file, data)| put(file, data));
+        let before = home.read();
+        for (file, there, shown) in [
+            (0, "/windows/0/name", "/checkpoint/windows/0/name"),
+            (0, "/windows/0/repo", "/checkpoint/windows/0/repo"),
+            (0, "/windows/0/ticket", "/checkpoint/windows/0/ticket"),
+            (0, "/windows/0/branch", "/checkpoint/windows/0/branch"),
+            (1, "/repos/0/name", "/config/repos/0"),
+            (2, "/window", "/restarts/lines/0/window"),
+        ] {
+            let (file, good) = &files[file];
+            let mut data = good.clone();
+            *data.pointer_mut(there).unwrap() = json!("r/sk-abc123");
+            put(file, &data);
+            let mut want = before.clone();
+            *want.pointer_mut(shown).unwrap() = json!({"hidden": true});
+            assert_eq!(home.read(), want, "{there}");
+            put(file, good);
+        }
+    }
+
+    #[test]
+    fn the_whole_name_is_checked_and_a_normal_name_is_shown() {
+        let home = Home::good();
+        let branch = |name: &str| {
+            let mut data = checkpoint_file("r");
+            data["windows"][0]["branch"] = json!(name);
+            home.put("checkpoint.json", &data.to_string());
+            home.read()["checkpoint"]["windows"][0]["branch"].clone()
+        };
+        for secret in [
+            "fix/ghp_abc123",
+            "s\u{200b}k-abc123",
+            "x\nsk-abc123",
+            &format!("{}sk-abc123", "é-".repeat(150)),
+            &format!("{}s\u{200b}k-abc123", "é-".repeat(150)),
+        ] {
+            assert_eq!(branch(secret), json!({"hidden": true}), "{secret}");
+        }
+        for name in [
+            "fix/t400-gate-score-any-column",
+            "personal-agentic-claude/T400",
+            "backup-875a4fb0",
+            "task-12",
+        ] {
+            assert_eq!(branch(name), name);
+        }
+        assert_eq!(branch(&"é-".repeat(151)), "é-".repeat(150));
     }
 
     #[test]
