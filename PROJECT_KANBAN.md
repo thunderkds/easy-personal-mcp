@@ -9,7 +9,12 @@
 ## Board
 
 ### Todo
+- [ ] **T146** — Brain page 4 — Readable report with a read-only "Needs you" block | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T146.md` (2026-12-03); Depends on T144; PRD FR-146, question 51, DDR-0012; plan name EP-1; run it before T145
 - [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
+- [ ] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files)
+- [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3
+- [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4
+- [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
 
 ### In Progress
 
@@ -192,6 +197,10 @@
 - [~] **HUN-194** — Release 0.5.0 kit performance: version, README kit_findings + migration note, site (after HUN-193 and HUN-183) | Backend-Implementer | C1 | Risk: Low | P1 | @hungnh1110 | Guide: `tasks/TASK_GUIDE_HUN-194.md`
 
 ## Blocked
+
+- T148: waits for the request command of the other repo
+- T149: waits for the question files of the other repo
+- T150: waits for the start and stop commands of the other repo
 
 ---
 
