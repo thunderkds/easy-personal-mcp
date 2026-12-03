@@ -8,6 +8,7 @@ import { localTime } from './format.js'
 const minutesAgo = (n) => new Date(Date.now() - n * 60_000 - 1000).toISOString()
 const brain = (over = {}) => ({
   folder: 'ok',
+  program: true,
   config: { status: 'ok', state: 'on', repos: ['easy-kit', 'easy-personal-mcp'], repos_total: 2 },
   loop: { status: 'ok', at: minutesAgo(3), stopped: false, running: 2, waiting: 4 },
   checkpoint: {
@@ -257,6 +258,125 @@ describe('reads', () => {
     await tick(30_000)
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the brain: /api/brain failed with status 500. Below is the last good answer.')
     expect(await region('Brain')).toHaveTextContent('On')
+  })
+})
+
+describe('the on/off switch (T144, FR-144)', () => {
+  const config = (state) => ({ status: 'ok', state, repos: [], repos_total: 0 })
+  const failed = (status, error) => ({ ok: false, status, json: async () => ({ error }) })
+  /** A server whose `GET` answers the state in `server.state`; `server.post` answers the switch. */
+  const serve = (post, state = 'on') => {
+    const server = { state, post }
+    const f = vi.fn(async (path, options) => (options?.method === 'POST' ? server.post(JSON.parse(options.body)) : reply(brain({ config: config(server.state) }))))
+    vi.stubGlobal('fetch', f)
+    server.posts = () => f.mock.calls.filter(([, options]) => options?.method === 'POST')
+    server.gets = () => f.mock.calls.length - server.posts().length
+    return server
+  }
+  const button = (name) => screen.getByRole('button', { name })
+  const click = (name) => act(async () => fireEvent.click(button(name)))
+  const open = async () => {
+    render(<BrainView />)
+    await screen.findByRole('region', { name: 'Brain' })
+  }
+
+  it.each([
+    ['on', 'Turn the brain off', 'Turn off', false, 'Off'],
+    ['off', 'Turn the brain on', 'Turn on', true, 'On'],
+  ])('from %s: asks once, sends one confirmed call and shows the state that was read again', async (from, first, confirm, on, shown) => {
+    const server = serve(({ on }) => {
+      server.state = on ? 'on' : 'off'
+      return reply({ state: server.state })
+    }, from)
+    await open()
+    await click(first)
+    expect(server.posts()).toHaveLength(0)
+    const ask = screen.getByRole('group', { name: `${first}?` })
+    expect(ask).toHaveTextContent('Sessions that are already running keep running.')
+    expect(screen.getByRole('heading', { name: `${first}?` })).toHaveFocus()
+    const gets = server.gets()
+    await click(confirm)
+    expect(server.posts()).toEqual([
+      ['/api/brain/state', { method: 'POST', headers: { 'X-Dashboard-Token': 'secret-token', 'Content-Type': 'application/json' }, body: JSON.stringify({ on, confirmed: true }) }],
+    ])
+    expect(await region('Brain')).toHaveTextContent(shown)
+    expect(server.gets()).toBe(gets + 1)
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(button(on ? 'Turn the brain off' : 'Turn the brain on')).toHaveFocus()
+  })
+
+  it('Cancel sends nothing and gives the focus back', async () => {
+    const server = serve()
+    await open()
+    await click('Turn the brain off')
+    await click('Cancel')
+    expect(server.posts()).toHaveLength(0)
+    expect(screen.queryByRole('group')).toBeNull()
+    expect(await region('Brain')).toHaveTextContent('On')
+    expect(button('Turn the brain off')).toHaveFocus()
+  })
+
+  it('a failure is said in words and the page shows the state that is really there', async () => {
+    const server = serve(() => failed(502, 'easy-brain ran, but its state did not change'))
+    await open()
+    await click('Turn the brain off')
+    await click('Turn off')
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not turn the brain off: easy-brain ran, but its state did not change')
+    expect(await region('Brain')).toHaveTextContent('On')
+    // the next try starts clean; this time the run was stopped after it had changed the state
+    server.post = () => {
+      server.state = 'off'
+      return failed(504, 'easy-brain did not finish in time and was stopped')
+    }
+    await click('Turn the brain off')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await click('Turn off')
+    expect(screen.getByRole('alert')).toHaveTextContent('did not finish in time')
+    expect(await region('Brain')).toHaveTextContent('Off')
+    expect(button('Turn the brain on')).toBeEnabled()
+  })
+
+  it('cannot be pressed twice while the call is open, and says that it works', async () => {
+    let end
+    const server = serve(() => new Promise((resolve) => (end = resolve)))
+    await open()
+    await click('Turn the brain off')
+    await click('Turn off')
+    expect(button('Turning off…')).toBeDisabled()
+    expect(button('Cancel')).toBeDisabled()
+    await click('Turning off…')
+    expect(server.posts()).toHaveLength(1)
+    server.state = 'off'
+    await act(async () => end(reply({ state: 'off' })))
+    expect(await region('Brain')).toHaveTextContent('Off')
+  })
+
+  it('an older read that ends after the switch never puts the old state back', async () => {
+    const server = serve(() => {
+      server.state = 'off'
+      return reply({ state: 'off' })
+    })
+    await open()
+    const fetchNow = globalThis.fetch
+    let late
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => (late = resolve))))
+    await click('Refresh')
+    vi.stubGlobal('fetch', fetchNow)
+    await click('Turn the brain off')
+    await click('Turn off')
+    await act(async () => late(reply(brain({ config: config('on') }))))
+    expect(await region('Brain')).toHaveTextContent('Off')
+  })
+
+  it.each([
+    ['no program', { program: false }, 'Turn the brain off', 'easy-brain was not found'],
+    ['no config.json', { config: { status: 'missing' } }, 'Turn the brain on or off', 'easy-brain has not written config.json yet'],
+    ['a newer config.json', { config: { status: 'unsupported' } }, 'Turn the brain on or off', 'config.json is in a newer format'],
+    ['a damaged config.json', { config: { status: 'unreadable' } }, 'Turn the brain on or off', 'config.json is damaged'],
+  ])('%s: the switch is disabled, with the reason beside it', async (_, over, name, reason) => {
+    await show(brain(over))
+    expect(button(name)).toBeDisabled()
+    expect(button(name)).toHaveAccessibleDescription(expect.stringContaining(reason))
   })
 })
 
