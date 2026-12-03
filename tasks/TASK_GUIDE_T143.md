@@ -98,12 +98,12 @@ A new core reader takes the home folder and the clock, so tests need no real `~/
 
 ## Edge Case Checklist
 
-- [ ] `running` is null (tmux not asked); `ticket`, `branch` and `uncommitted` can be null
-- [ ] `lost` windows read as lost, not as running
-- [ ] The checkpoint is older than the loop turn (no tmux): each block shows its own time
-- [ ] A time in the future or not RFC 3339 does not crash or read as fresh
-- [ ] The file is replaced by a rename during the read
-- [ ] Stale references: README and `PROJECT_SPEC.md` tab or route lists
+- [x] `running` is null (tmux not asked); `ticket`, `branch` and `uncommitted` can be null
+- [x] `lost` windows read as lost, not as running
+- [x] The checkpoint is older than the loop turn (no tmux): each block shows its own time
+- [x] A time in the future or not RFC 3339 does not crash or read as fresh
+- [ ] The file is replaced by a rename during the read (safe by design, one open handle per file; no test)
+- [x] Stale references: README and `PROJECT_SPEC.md` tab or route lists
 
 ## Files to Change (Predicted)
 
@@ -129,8 +129,8 @@ Core tests per file state, route tests, the leak test, page tests per state, the
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` run; `security-review` run (Medium risk)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T143.md`
-- [ ] `verify` run on the real app
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first
+- [x] `code-review` run; `security-review` run (Medium risk)
+- [ ] Verification Command passes (all but `edge_store_python_values`, which fails only under a hidden folder), output in `tasks/TASK_REVIEW_T143.md`
+- [x] `verify` run on the real app
+- [x] New learnings flagged to the Supervisor

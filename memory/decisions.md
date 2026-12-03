@@ -465,4 +465,5 @@ Test lesson: removing the new gate still passed a timing assert, because the hol
 ## 2026-12-02 — Brain page: files only, one switch, chat opened in Live (T143-T145)
 **Decision**: the page reads four files of `~/.easy-brain/`, shows the waiting count and the whole report, relays only on/off, and opens the running brain chat in Live. No inbox, decisions, policy or chat start. → see DDR-0012
 **Why**: owner, PRD question 50. The proposal's inbox, decision and policy files do not exist yet; only one brain chat may run, and its settings allow changes with no prompt.
-**Files**: `PRD.md` (FR-142..FR-145), `docs/ddr/0012-brain-page-files-only.md`, `tasks/TASK_GUIDE_T143.md` to `T145`
+**Status**: T143 merged 2026-12-03 (`623487f`, local) after the owner looked at the page; T144 and T145 are in Todo. Only the report gets the secret check (FR-143): window, branch and repo names are shown as they are.
+**Files**: `PRD.md` (FR-142..FR-145), `docs/ddr/0012-brain-page-files-only.md`, `tasks/TASK_GUIDE_T143.md` to `T145`, `rust/crates/core/src/brain.rs`, `web/src/BrainView.jsx`

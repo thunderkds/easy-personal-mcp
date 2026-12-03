@@ -13,10 +13,19 @@ Mode: auto
 8. `workspaces_parity::edge_store_python_values` fails in this worktree and is left as is — FACT: memory/learnings.md:583 "fails `workspaces_parity::edge_store_python_values` when the checkout path sits under a hidden folder". The T138, T139 and T142 records that say it fails on `main` are wrong: it passes in the main checkout at `9c09672`
 Checks: tests `cargo test --workspace --no-fail-fast` — 1512 passed, 1 failed (decision 8), 30 ignored (reviewer, `3361916`); `npm test` — 1732 passed; `parity/leak_rust.py` — 0 hits over 42 canaries; reviews: two fresh-context `Reviewer: T143` runs (`65bf055`, `3361916`: pass), `code-review` and `security-review` by the Supervisor on `main...3361916` — nothing new; real run `easy-personal-rs serve` with `GET /api/brain` — printed `"folder":"ok"`, status 200, no token 403, `POST` 405 (auto-checked, not /verify)
 Memory: nothing new (the hidden-folder test failure is already `memory/learnings.md:583`)
-Not done: merge (yours: look at the page first); auto verify: ☑ pass (session 1652c8dd-81c2-4791-be41-2f244b82518d, commit 8726355c35715e7e20c6199ec2f48e6d56564239, log .claude/verify-runs/T143-8726355c3571.log); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); `html-report` pages and the companion score not made
+Not done: merge (done: `623487f` into local `main` on 2026-12-03 after the owner looked at the page, not pushed); auto verify: ☑ pass (session 1652c8dd-81c2-4791-be41-2f244b82518d, commit 8726355c35715e7e20c6199ec2f48e6d56564239, log .claude/verify-runs/T143-8726355c3571.log); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); `html-report` pages and the companion score not made
 
 The session was cut by a machine crash on 2026-12-03 and resumed. The first reviewer died with no file written, so round 1 was started again on the same commit. In the Supervisor's own full run at `3361916`'s code, `a_crontab_of_ten_thousand_lines_with_hostile_lines_is_listed_fast` also failed once (load average 9; 0 jobs listed where 10,002 were expected); it passed 3 of 3 runs alone and in both reviewers' full runs, and the diff does not touch it.
 Paused: done not moved — the verify result is not confirmed by its run record (the merge gate's rule); Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; Gate 5: no test run in memory/event-trace/T143.jsonl
+
+### After the merge (2026-12-03)
+
+Merged as `623487f` (`git merge --no-ff`, not by this session). `git diff T143 main` at that point: only `PROJECT_KANBAN.md`, so the branch's code is the merged code. The suites ran again in the worktree on that code:
+
+- `npm test`: `Test Files 52 passed (52)`, `Tests 1732 passed (1732)`.
+- `cargo test --workspace --no-fail-fast`: 3 tests failed. `edge_store_python_values` is decision 8. `two_hundred_thousand_links_are_counted_in_time` and `term_routes::tests::keys_arrive_in_order_resize_is_clamped_and_input_over_the_cap_gets_one_notice` failed while other sessions ran their suites (load average 12); each passed 3 of 3 runs alone. T143 touches neither. There is no fully green Rust run of this code in this worktree.
+
+The hook's `done not moved` reasons about the tests and UI rows come from the guide: its `### Evidence` heading holds a plain sentence, so the kit reads that section and never the table below. "No test run in the trace": the runs are in the worktree's `memory/event-trace/T143.jsonl`, not the main checkout's. The row was moved to Done by hand at the owner's request.
 
 ## Review findings (independent reviewer)
 
