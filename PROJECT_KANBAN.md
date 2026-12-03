@@ -12,9 +12,9 @@
 - [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
 
 ### In Progress
-- [ ] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T144`, branch `T144` from `main` (`28cd45a`)
 
 ### Ready for Review
+- [ ] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T144`, branch `T144` from `main` (`28cd45a`); reviewed PASS on `c768fab` (`tasks/TASK_REVIEW_T144.md`)
 
 ### Done
 - [x] **T143** — Brain page 1 — read-only page over easy-brain's files (`GET /api/brain`, *Brain* tab after *Live*) | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T143.md` (2026-12-02); PRD FR-142, FR-143, question 50, DDR-0012; start with `[ticket]`, not `[admin]` (owner 2026-12-02): the owner looks at the page before merge; branch `T143` (worktree `easy-personal-mcp/T143`), reviewed PASS on `3361916` (`tasks/TASK_REVIEW_T143.md`); auto verify pass on `8726355`; the owner looked at the page and it is merged `623487f` (local, not pushed)
