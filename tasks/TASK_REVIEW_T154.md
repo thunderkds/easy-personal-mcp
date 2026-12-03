@@ -12,7 +12,13 @@ Verdict: see the end of this file (written last).
 - *Before the stop*: the code reading, the findings 1 to 3, the security review, the tables of the criteria and edge cases, the test runs, the build, `check_static`, the 9 mutants, and all `qa-*` pictures.
 - *After the stop*, from those results, with no new test run and no new picture: reading `ux-evaluate/SKILL.md`, the UX tables and their verdicts (so also the P3 on the 14px text), the text of "Mutants", the Evidence rows that were still open, the Demonstration and the final verdict.
 
-**Not checked by anyone**: the size of the tap targets (B-d) and a very long name or account at 375 px. They stay open: a check needs made-up sessions in a throwaway home, and the owner is being asked about that kind of setup (Q12).
+**Q12, answered by the owner on 2026-12-03 (passed on by the brain)**: yes, T152, T153 and T154 may check the app with made-up sessions in a fake `.claude/projects` folder inside a throwaway home, never with real ones. The pictures of the Supervisor and of the reviewer stay as evidence.
+
+**Checked by the Supervisor after the review** (same code, after that answer; `ui/run.py ... long long`, the account label is 60 times "W", the longest the store allows):
+- *Long account at 375 px*: in the new place it wraps to three lines under "Brain chat" and nothing is cut (`long-long-list-375.png`, read). The page is 1267 px wide there, because the heading of the old account group does not wrap. On the page of `main` the same label gives the same 1267 px (`beforelong`), so it is older than this ticket and not changed by it: P3, no ticket.
+- *Tap target*: the only new one is the row, about 343 by 140 px at 375 (read from the picture, not measured by a script). It is the same `SessionRow` as in the groups.
+
+**Not checked by anyone**: a very long session name at 375 px (the row itself is not changed by the diff), the scrolling of the list column at 1280, a real screen reader.
 
 ## Auto decisions
 
@@ -27,7 +33,7 @@ Mode: auto
 8. The three missing tests (*Dock back*, Enter or Space on the row, focus when the row goes from its group to the place) are not added — RULE: `.claude/skills/code-review/SKILL.md § Finding Classification` (P3 is optional)
 Checks: tests `npm --prefix web test` — 54 files, 1955 passed (the Supervisor before the commit, the reviewer on `6336ca54`); `npm run build` and `scripts/check_static.py` — ok; reviews: `Reviewer: T154` on `6336ca54` — pass with four P3, in two parts (note at the top); UX by its own rule not a clean pass (B-e, and the parts not checked); `code-review` and `security-review` loaded by the Supervisor, who found no security problem in this diff and started no separate security sub-agents; real run `easy-personal-rs serve` on a throwaway `HOME` with `PATH=/usr/bin:/bin` and made-up sessions, at 375 and 1280 — `"place":["f6f6f6f6"]`, `"first":"live-brain"`, a1a1a1a1 in folder `home` still in its group, a real Enter key opened the panel, Back put the focus on the row (auto-checked, not /verify)
 Memory: `decisions.md` — 2026-12-03, the brain chat has its own place in Live (T154); `learnings.md` — 2026-12-03, the step limit stops the Supervisor too; made-up sessions that Live lists (T154); `MEMORY.md` gets its lines after the merge
-Not done: merge (admin: after the auto verify pass); auto verify is not started: the brain asked to wait for the owner's answer to Q12, so the board row stays In Progress; push (told not to); tap targets and very long names at 375 px not checked; `html-report` pages of the review (not made, as for T143 to T151); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); <auto verify: running (T182) | auto verify: the result | /verify (yours)>
+Not done: merge (admin: after the auto verify pass); the merge also waits until T152 is on `main` (the brain, 2026-12-03); push (told not to); a very long session name at 375 px, the scrolling of the list at 1280 and a real screen reader not checked; `html-report` pages of the review (not made, as for T143 to T151); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); <auto verify: running (T182) | auto verify: the result | /verify (yours)>
 Paused: auto-mode check failed — tasks/TASK_REVIEW_T154.md has no `## Auto decisions` section starting with `Mode: auto`; no `Memory:` line in the report — run the memory pass before you stop and record it there (each entry written, or `Memory: nothing new`) [report 4690a618a1be]
 
 ## Findings (code-review, P0 to P3)
