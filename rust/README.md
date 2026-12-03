@@ -1272,9 +1272,9 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 
 ## Brain page (T143, FR-142, FR-143, DDR-0012)
 
-`GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, no program runs, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
+`GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, the read runs no program, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
 
-- **Answer.** `{folder, config, loop, checkpoint, restarts}`, always a 200. `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
+- **Answer.** `{folder, program, config, loop, checkpoint, restarts}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see the switch below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
   - `config`: `{state, repos, repos_total}`; `state` is `on` (also when the file has none) or `off`; `repos` are names only.
   - `loop` (`loop.json`): `{at, stopped, running, waiting}`; `stopped` is true when `at` is more than 600 s old, and `null` when `at` is more than 60 s ahead of the clock. `running` is `null` when easy-brain could not ask tmux.
   - `checkpoint`: `{at, report: {text, cut, hidden}, windows, windows_total}`; a window is `{name, repo, ticket, branch, uncommitted, state}`.
@@ -1283,6 +1283,14 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 - **Caps.** 100 windows and 100 repos (`*_total` says how many there are), 300 characters a name, the last 64 KiB of `restarts.jsonl` (whatever its size). A broken line and a last line with no newline are skipped.
 - **Report.** Free text, never split. The secret check sees the whole report, as written and without its hidden characters; a match sends `{text: null, hidden: true}`. Else it is cut at 4,000 characters, with hidden characters as escapes such as `\u{202e}`.
 - **Never read or sent.** Session ids, folders, commits and `loop.json` `last` are in files that are read and are never put in the answer. No other file of the folder is opened.
+
+### On/off switch (T144, FR-144)
+
+`POST /api/brain/state` `{"on": true | false, "confirmed": true}` (guard, token and JSON content type; any other field is a 400) runs the installed `easy-brain on` or `easy-brain off`. The app writes no file of easy-brain itself. The page asks once first.
+
+- **Program.** The first executable file `easy-brain` on `PATH`, else in `~/.cargo/bin`, else in `~/.local/bin` (an app started from the menu has neither folder on its `PATH`). None found: 503.
+- **Run.** One argument, no shell, in a process group of its own, for at most 10 s: then the whole group is killed (504). One run at a time in this server (409). Its output goes to `/dev/null` and is never read.
+- **Answer.** `{"state": "on" | "off"}`, read again from `config.json`. A state that is not the wanted one is a 502, whatever the exit code; a switch that was already there is a success. A program that cannot start is a 502 too.
 
 ## Git diff, view only (T136, FR-139, FR-140, DDR-0010)
 

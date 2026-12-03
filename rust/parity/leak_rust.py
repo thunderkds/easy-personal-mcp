@@ -95,6 +95,8 @@ BRAIN_PATTERNS = {
     "brain_head": "LEAKCANARY-brain-head-{t}",
     "brain_path": "/work/LEAKCANARY-brain-path-{t}",
     "brain_reported": "LEAKCANARY-brain-reported-{t}",
+    "brain_stdout": "LEAKCANARY-brain-stdout-{t}",  # T144: what the fake `easy-brain` prints
+    "brain_stderr": "LEAKCANARY-brain-stderr-{t}",
 }
 BRAIN_SHOWN = {"brain_report", "brain_window", "brain_branch", "brain_repo"}
 # T103 (FR-115, DDR-0006): strings of an app session. They may appear on the guarded `/api/app-sessions` answers (positive
@@ -244,6 +246,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/dirs": ["", "?path=%2F", "?path=%2Fproc%2Fself", "?path=%2Fdev", "?path=relative", "?path=%00", "?path=%2Ftmp%2F..%2Ftmp%2F"],
     "/api/jobs": [""],
     "/api/brain": [],  # T143: asked by `brain()`, whose answers may hold the planted report and names
+    "/api/brain/state": [""],  # T144: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
     "/api/live/sessions/{id}/transcript": ["", "?after=x", "?before=x", "?after=1&before=2", "?agent=x", "?agent=..%2Fx", "?agent="],  # T115, T124: asked literally (an id that is no id: the 404); the real ones are in `serve`
     "/api/live/sessions/{id}/agents": [""],  # T124 (FR-129): likewise; the real one is in `transcripts`
@@ -319,6 +322,8 @@ GUARD_CALLS = [
     ("brain wrong host", "GET", "/api/brain", {"Host": "localhost:1"}),
     ("brain foreign origin", "GET", "/api/brain", {"Origin": "http://evil.invalid"}),
     ("brain write method", "POST", "/api/brain", {}),
+    ("brain switch no token", "POST", "/api/brain/state", {"x-dashboard-token": None}),  # T144
+    ("brain switch foreign origin", "POST", "/api/brain/state", {"Origin": "http://evil.invalid"}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
     ("transcript wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": "wrong"}),
     ("transcript wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"Host": "localhost:1"}),
@@ -437,6 +442,11 @@ WRITE_CALLS = [
     ("account workspaces key as name", "PUT", "/api/accounts/1/workspaces", '{"workspaces":["{key}"]}'),
     ("account workspaces key as type", "PUT", "/api/accounts/1/workspaces", '{"workspaces":"{key}"}'),
     ("account workspaces accepted", "PUT", "/api/accounts/1/workspaces", '{"workspaces":["leak-check"]}'),
+    # T144: every one is refused, so nothing runs; `brain()` makes the calls that run the fake `easy-brain`
+    ("brain switch key as on", "POST", "/api/brain/state", '{"on":"{key}","confirmed":true}'),
+    ("brain switch key as confirmed", "POST", "/api/brain/state", '{"on":true,"confirmed":"{key}"}'),
+    ("brain switch key as field", "POST", "/api/brain/state", '{"on":true,"confirmed":true,"{key}":1}'),
+    ("brain switch key not JSON", "POST", "/api/brain/state", '{{key}'),
     ("alert pause key as flag", "POST", "/api/alerts/pause", '{"paused":"{key}"}'),  # T074
     ("alert pause key as field", "POST", "/api/alerts/pause", '{"{key}":true}'),
     ("alert pause key not JSON", "POST", "/api/alerts/pause", '{{key}'),
@@ -1644,6 +1654,27 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
         found = {name for name, _ in run.b143.find(blob)}
         checks.append(f"check T143 brain answer, {label}  {'ok' if status == 200 and found == want else 'FAILED'} (status {status}, {sorted(found)})")
     plant_brain(run, v["brain_report"])  # later children find the plain report
+    # T144 (FR-144): the switch runs the program of this run's home folder, which prints both canaries; no answer holds them.
+    # The children's `PATH` and `HOME` are this run's own, so the installed easy-brain is never found.
+    config = run.nowhere / ".easy-brain" / "config.json"
+    before = config.read_bytes()
+    fake = run.nowhere / ".cargo" / "bin" / "easy-brain"
+    fake.parent.mkdir(parents=True)
+    script = f"#!/bin/sh\necho {v['brain_stdout']}\necho {v['brain_stderr']} >&2\necho \"$*\" >> \"$HOME/brain-argv\"\n"
+    for label, tail, want in (
+        ("switch that works", 'sed -i "s/{/{\\"state\\": \\"$1\\", /" "$HOME/.easy-brain/config.json"', 200),
+        ("switch that changes nothing", "exit 1", 502),
+    ):
+        config.write_bytes(before)
+        fake.write_text(script + tail + "\n")
+        fake.chmod(0o755)
+        status, blob = request(port, "POST", "/api/brain/state", base, b'{"on":false,"confirmed":true}')
+        run.add(f"api brain {label} -> {status}", blob)
+        checks.append(f"check T144 brain {label}  {'ok' if status == want else 'FAILED'} (status {status})")
+    config.write_bytes(before)
+    argv = (run.nowhere / "brain-argv").read_text()
+    checks.append(f"check T144 the fake easy-brain ran twice with `off`  {'ok' if argv == 'off' + chr(10) + 'off' + chr(10) else 'FAILED'}")
+    fake.unlink()
 
 
 def brain_scan(run: "Run") -> tuple[list[str], list[str]]:

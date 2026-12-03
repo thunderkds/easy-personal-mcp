@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { getJson } from './api.js'
+import { useEffect, useId, useRef, useState } from 'react'
+import { getJson, turnBrain } from './api.js'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
 import './brain.css'
@@ -18,27 +18,30 @@ const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
 /**
  * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
  * `refresh()` reads now. A failed read keeps the last good `data` and its time: {status: 'loading'|'ready'|'error', data, readAt, message}.
+ * `reread(state)` is for after the switch: an open read is too old and is dropped, `state` (when known) shows at once, and a new read starts.
  */
 function useBrain() {
   const [state, setState] = useState({ status: 'loading' })
   const start = useRef(() => {})
   useEffect(() => {
     let current = true
-    let busy = false
+    let open = null // the read that is going; the answer of any other one is dropped
     let timer = null
     const read = () => {
-      if (busy) return
-      busy = true
-      getJson('/api/brain')
-        .then(
-          (data) => current && setState({ status: 'ready', data, readAt: Date.now() }),
-          (error) => current && setState((s) => ({ ...s, status: 'error', message: error.message })),
-        )
-        .finally(() => {
-          busy = false
-        })
+      if (open) return
+      const mine = (open = {})
+      const end = (next) => {
+        if (open !== mine) return
+        open = null
+        if (current) setState(next)
+      }
+      getJson('/api/brain').then(
+        (data) => end({ status: 'ready', data, readAt: Date.now() }),
+        (error) => end((s) => ({ ...s, status: 'error', message: error.message })),
+      )
     }
-    start.current = () => {
+    start.current = (drop = false) => {
+      if (drop) open = null
       clearInterval(timer)
       if (document.visibilityState === 'hidden') return
       read()
@@ -53,7 +56,11 @@ function useBrain() {
       document.removeEventListener('visibilitychange', changed)
     }
   }, [])
-  return [state, () => start.current()]
+  const reread = (brain) => {
+    if (brain) setState((s) => ({ ...s, data: { ...s.data, config: { ...s.data.config, state: brain } } }))
+    start.current(true)
+  }
+  return [state, () => start.current(), reread]
 }
 
 /** A time in words: "5 min ago (12/2/2026, 10:27:00 PM)". */
@@ -93,6 +100,92 @@ function Tiles({ config, loop }) {
         <Tile name="Waiting for you" value={loop.waiting} tone={loop.waiting > 0 ? 'amber' : undefined} note="at the last turn" />
       ) : (
         <Tile name="Waiting for you" value={why(loop.status)[0]} note="loop.json" />
+      )}
+    </div>
+  )
+}
+
+/** Why the switch cannot be used, or null. */
+function noSwitch({ program, config }) {
+  if (config.status !== 'ok') return why(config.status)[1]('config.json')
+  return program ? null : 'easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin.'
+}
+
+/**
+ * The on/off switch (T144, FR-144): one confirm, then one call that runs the installed `easy-brain on` or `off`. The state shown is
+ * the one easy-brain's file holds: read again after the call, also when it failed.
+ */
+function Switch({ data, reread }) {
+  const [asked, setAsked] = useState(null) // 'on' or 'off' while its confirm is open
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const id = useId()
+  const heading = useRef(null)
+  const button = useRef(null)
+  const wasAsked = useRef(false)
+  useEffect(() => {
+    if (asked) heading.current?.focus()
+    else if (wasAsked.current) button.current?.focus()
+    wasAsked.current = asked !== null
+  }, [asked])
+
+  const turn = async () => {
+    setBusy(true)
+    try {
+      const { state } = await turnBrain(asked === 'on')
+      reread(state)
+    } catch (e) {
+      setError(`Could not turn the brain ${asked}: ${e.message}`)
+      reread()
+    }
+    setBusy(false)
+    setAsked(null)
+  }
+
+  if (asked) {
+    return (
+      <div className="card brain-confirm" role="group" aria-labelledby={id}>
+        <h2 id={id} ref={heading} tabIndex={-1}>{`Turn the brain ${asked}?`}</h2>
+        <p>
+          {asked === 'off' ? 'easy-brain stops starting and sending work until you turn it on again.' : 'easy-brain may start and send work again.'} Sessions that are
+          already running keep running.
+        </p>
+        <div className="actions">
+          <button type="button" className="primary" disabled={busy} onClick={turn}>
+            {busy ? `Turning ${asked}…` : `Turn ${asked}`}
+          </button>
+          <button type="button" disabled={busy} onClick={() => setAsked(null)}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    )
+  }
+  const reason = noSwitch(data)
+  const next = data.config.state === 'on' ? 'off' : 'on'
+  return (
+    <div className="brain-switch">
+      <button
+        type="button"
+        ref={button}
+        disabled={reason !== null}
+        aria-describedby={reason ? id : undefined}
+        onClick={() => {
+          setError('')
+          setAsked(next)
+        }}
+      >
+        Turn the brain {data.config.status === 'ok' ? next : 'on or off'}
+      </button>
+      {reason && (
+        <span id={id} className="muted">
+          {reason}
+        </span>
+      )}
+      {error && (
+        <p role="alert" className="field-error">
+          {error}
+        </p>
       )}
     </div>
   )
@@ -209,7 +302,7 @@ function Repos({ repos, repos_total: total }) {
   )
 }
 
-function Page({ data }) {
+function Page({ data, reread }) {
   const { folder, config, loop, checkpoint, restarts } = data
   if (folder === 'missing') {
     return (
@@ -223,6 +316,7 @@ function Page({ data }) {
   return (
     <>
       <Tiles config={config} loop={loop} />
+      <Switch data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} />
       </Card>
@@ -239,9 +333,9 @@ function Page({ data }) {
   )
 }
 
-/** The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say. Read-only; it keeps and sends nothing. */
+/** The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, and its on/off switch (T144, FR-144). It keeps nothing. */
 export default function BrainView() {
-  const [{ status, data, readAt, message }, refresh] = useBrain()
+  const [{ status, data, readAt, message }, refresh, reread] = useBrain()
   return (
     <main className="brain">
       <div className="brain-head">
@@ -259,7 +353,7 @@ export default function BrainView() {
           {data && '. Below is the last good answer.'}
         </p>
       )}
-      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} />}
+      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} reread={reread} />}
     </main>
   )
 }

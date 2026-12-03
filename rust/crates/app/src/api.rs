@@ -9,6 +9,7 @@
 //! (`sync_apply.rs`); they use the keychain and the `claude` CLI.
 //! `GET /api/machine` (T072) answers the machine status sampler's in-memory history (`sampler.rs`); it reads no store and writes nothing.
 //! `GET /api/brain` (T143, FR-142, DDR-0012) reads four files of `~/.easy-brain/` with the core's `brain.rs`, anew for each request; it opens no store and writes nothing.
+//! `POST /api/brain/state` (T144, FR-144) runs the installed `easy-brain on` or `easy-brain off` on the owner's confirmed click. Both are in `brain_routes.rs`.
 //! `GET /api/alerts` and `POST /api/alerts/pause` (T074) answer the alert engine's in-memory list and pause flag (`alerts.rs`); they read no store and write nothing to disk.
 //! `GET /api/live` (T056) is the one stream: Server-Sent Events from the live feed (`live_feed.rs`); it reads no store
 //! itself, and it is the one route whose token may come in the query (`server.rs`).
@@ -34,9 +35,9 @@
 use crate::agent_routes::{self, Agent};
 use crate::alerts::Shared as Alerts;
 use crate::answer_bridge::{self, Bridge, SocketCell};
+use crate::brain_routes::{self, Brain};
 use crate::live_feed::{LIVE_PATH, SharedTail, SseBody, resume_id};
 use crate::session_procs;
-use crate::transcript_route::answer;
 use crate::{connector_writes, flows, hooks_cmd, legacy, session_names, sync_apply, writes};
 use axum::Router;
 use axum::body::Body;
@@ -49,7 +50,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use easy_personal_core::accounts;
 use easy_personal_core::board;
-use easy_personal_core::brain;
 use easy_personal_core::clock::now_micros;
 use easy_personal_core::first_run;
 use easy_personal_core::folders;
@@ -119,8 +119,8 @@ pub struct Api {
     pub(crate) answers: Arc<Bridge>,
     /// The answer socket, once opened (T106): `serve` and the window open it at start when a hook is on; `PUT /api/hooks` opens it.
     pub(crate) socket: SocketCell,
-    /// The home folder that holds `.easy-brain/` (T143): `HOME`, unless a test gives another one.
-    home: Option<PathBuf>,
+    /// Where easy-brain's files and program are, for the Brain page's routes (T143, T144, `brain_routes.rs`).
+    pub(crate) brain: Arc<Brain>,
 }
 
 impl Api {
@@ -140,16 +140,14 @@ impl Api {
             agent: Arc::new(Agent::system()),
             answers: Arc::default(),
             socket: Arc::default(),
-            home: std::env::var_os("HOME")
-                .filter(|home| !home.is_empty())
-                .map(PathBuf::from),
+            brain: Arc::new(Brain::system()),
         }
     }
 
-    /// Another home folder for `GET /api/brain`.
+    /// Another home folder and program search for the Brain page's routes (a test gives a fake `easy-brain`, or none).
     #[cfg(test)]
-    pub(crate) fn with_home(mut self, home: PathBuf) -> Self {
-        self.home = Some(home);
+    pub(crate) fn with_brain(mut self, brain: Brain) -> Self {
+        self.brain = Arc::new(brain);
         self
     }
 
@@ -321,7 +319,8 @@ pub fn routes() -> Router<Api> {
         .route("/api/sync", get(sync_plan).post(sync_apply::sync_apply))
         .route("/api/dirs", get(dirs))
         .route("/api/jobs", get(jobs))
-        .route("/api/brain", get(brain_page))
+        .route("/api/brain", get(brain_routes::get))
+        .route("/api/brain/state", post(brain_routes::state))
         .route("/api/limits/history", get(limits_history))
         .route("/api/machine", get(machine))
         .route("/api/alerts", get(alert_list))
@@ -735,15 +734,6 @@ async fn jobs(State(api): State<Api>) -> Response {
     let now = (api.clock)();
     match tokio::task::spawn_blocking(move || easy_personal_core::jobs::list_jobs_here(now)).await {
         Ok(body) => respond(StatusCode::OK, &body),
-        Err(_) => respond(StatusCode::INTERNAL_SERVER_ERROR, &error_body(INTERNAL)),
-    }
-}
-
-/// `GET /api/brain` (T143, FR-142): always a 200; each part says itself when it has no data.
-async fn brain_page(State(api): State<Api>) -> Response {
-    let now = api.now();
-    match tokio::task::spawn_blocking(move || brain::read(api.home.as_deref(), now)).await {
-        Ok(body) => answer(StatusCode::OK, &body),
         Err(_) => respond(StatusCode::INTERNAL_SERVER_ERROR, &error_body(INTERNAL)),
     }
 }

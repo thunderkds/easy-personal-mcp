@@ -2120,7 +2120,11 @@ fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
         },
         || FROZEN_NOW,
     )
-    .with_home(home.dir.clone());
+    .with_brain(Brain::new(
+        Some(home.dir.clone()),
+        Some("".into()), // no folder: the installed easy-brain is never found
+        Duration::from_secs(1),
+    ));
     (router(TOKEN.into(), PORT, api), home, calls)
 }
 
@@ -2140,6 +2144,7 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
         body,
         json!({
             "folder": "ok",
+            "program": false,
             "config": {"status": "ok", "state": "off", "repos": ["kit"], "repos_total": 1},
             "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3},
             "checkpoint": {"status": "ok", "at": "2026-01-19T23:30:00Z",
