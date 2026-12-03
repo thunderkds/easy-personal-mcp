@@ -6,6 +6,8 @@ import BrainView from './BrainView.jsx'
 import { localTime } from './format.js'
 
 const minutesAgo = (n) => new Date(Date.now() - n * 60_000 - 1000).toISOString()
+// easy-brain writes a line break as the two characters `\\n`
+const REPORT = String.raw`easy-kit: started T1; finished T2\neasy-personal-mcp: waiting for the owner: a <b>key</b>; now &amp; here?`
 const brain = (over = {}) => ({
   folder: 'ok',
   program: true,
@@ -14,7 +16,7 @@ const brain = (over = {}) => ({
   checkpoint: {
     status: 'ok',
     at: minutesAgo(45),
-    report: { text: 'kit: started T1\nmcp: waiting for the owner: a <b>key</b>', cut: false, hidden: false },
+    report: { text: REPORT, lines: null, cut: false, hidden: false },
     windows: [
       { name: 'kit/T1', repo: 'kit', ticket: 'T1', branch: 'T1-fix', uncommitted: 3, state: 'running' },
       { name: 'mcp', repo: 'mcp', ticket: null, branch: null, uncommitted: null, state: 'lost' },
@@ -37,6 +39,21 @@ const show = async (body) => {
   render(<BrainView />)
   await screen.findByRole('region', { name: 'Brain' })
 }
+
+/** An answer whose report has these fields; `over.repos` and `over.waiting` change the other two files. */
+const withReport = (report, { repos = ['a', 'b'], waiting = 0 } = {}) => {
+  const base = brain()
+  return brain({
+    config: { ...base.config, repos, repos_total: repos.length },
+    loop: { ...base.loop, waiting },
+    checkpoint: { ...base.checkpoint, report: { lines: null, cut: false, hidden: false, ...report } },
+  })
+}
+const texts = (nodes) => [...nodes].map((node) => node.textContent)
+/** [[repo or null, its lines], ...] as drawn. */
+const blocks = () => [...document.querySelectorAll('.brain-block')].map((b) => [b.querySelector('h3')?.textContent ?? null, texts(b.querySelectorAll('li'))])
+const needs = () => document.querySelector('.brain-needs')
+const items = () => texts(needs().querySelectorAll('li'))
 
 beforeEach(() => {
   window.location.hash = '#secret-token'
@@ -68,15 +85,8 @@ describe('all files good', () => {
     expect(within(await region('Registered repos')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['easy-kit', 'easy-personal-mcp'])
   })
 
-  it('draws the report as text only, in one piece', async () => {
-    await show()
-    const text = document.querySelector('.brain-report')
-    expect(text.textContent).toBe('kit: started T1\nmcp: waiting for the owner: a <b>key</b>')
-    expect(text.children).toHaveLength(0)
-  })
-
   it('a long report can be scrolled with the keyboard', async () => {
-    await show()
+    await show(withReport({ text: 'free text' }))
     const box = screen.getByRole('region', { name: 'Report text' })
     expect(box).toHaveClass('brain-report')
     expect(box).toHaveAttribute('tabindex', '0')
@@ -94,13 +104,144 @@ describe('all files good', () => {
     const base = brain()
     await show(brain({
       config: { ...base.config, repos_total: 150 },
-      checkpoint: { ...base.checkpoint, report: { text: 'x', cut: true, hidden: false }, windows_total: 101 },
+      checkpoint: { ...base.checkpoint, report: { text: 'x', lines: null, cut: true, hidden: false }, windows_total: 101 },
       restarts: { status: 'ok', lines: [] },
     }))
     expect(await region('Last report')).toHaveTextContent('Cut: only the first 4,000 characters are shown.')
     expect(await region('Windows')).toHaveTextContent('The first 2 of 101 are shown.')
     expect(await region('Registered repos')).toHaveTextContent('The first 2 of 150 are shown.')
     expect(await region('Last 10 restarts')).toHaveTextContent('No restart yet.')
+  })
+})
+
+describe('the readable report', () => {
+  const raw = String.raw
+  const q = 'waiting for the owner: p; q or r?'
+
+  it('shows one block for each repo, with a line for each part, and the whole question', async () => {
+    await show(withReport({ text: raw`a: x; y\nb: ${q}` }))
+    expect(blocks()).toEqual([['a', ['x', 'y']], ['b', [q]]])
+    expect(items()).toEqual([`b: ${q}`])
+    expect(needs().compareDocumentPosition(document.querySelector('.brain-block'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(screen.queryByText(/Nothing waits/)).toBeNull()
+  })
+
+  it('keeps the words of a part that stand before "waiting for the owner:"', async () => {
+    await show(withReport({ text: 'a: x; T5 is waiting for the owner: merge; or not?' }))
+    expect(blocks()).toEqual([['a', ['x', 'T5 is waiting for the owner: merge; or not?']]])
+    expect(items()).toEqual(['a: T5 is waiting for the owner: merge; or not?'])
+  })
+
+  it('splits at no other \\n, and takes the whole name', async () => {
+    await show(withReport({ text: raw`a: the pattern \d\n+ and C:\new` }))
+    expect(blocks()).toEqual([['a', [raw`the pattern \d\n+ and C:\new`]]])
+  })
+
+  it.each([[['easy', 'easy-kit']], [['easy-kit', 'easy']]])('one name is the start of another: %j', async (repos) => {
+    await show(withReport({ text: raw`easy-kit: x\neasy: y\neasy-kit-2: z\neasy : w` }, { repos }))
+    expect(blocks()).toEqual([['easy-kit', ['x']], ['easy', [raw`y\neasy-kit-2: z\neasy : w`]]])
+  })
+
+  it('puts two lines of one repo in one block, and text before the first repo in a block with no name', async () => {
+    await show(withReport({ text: raw`note\na: x\nb: y\na: z` }))
+    expect(blocks()).toEqual([[null, ['note']], ['a', ['x', 'z']], ['b', ['y']]])
+  })
+
+  it('shows the whole text, exactly, on request, and the refresh does not close it', async () => {
+    await show()
+    const details = document.querySelector('details')
+    expect(details.open).toBe(false)
+    fireEvent.click(screen.getByText('Show full text'))
+    expect(details.open).toBe(true)
+    expect(details.querySelector('.brain-report').textContent).toBe(REPORT)
+    expect(details.querySelector('.brain-report').children).toHaveLength(0)
+    const f = stub(withReport({ text: raw`a: newer\nb: y` }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText('newer')).toBeInTheDocument()
+    expect(f).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('details')).toBe(details)
+    expect(details.open).toBe(true)
+  })
+
+  it('draws markup and entities as their characters', async () => {
+    await show()
+    const part = 'waiting for the owner: a <b>key</b>; now &amp; here?'
+    expect(blocks()[1]).toEqual(['easy-personal-mcp', [part]])
+    expect(items()).toEqual([`easy-personal-mcp: ${part}`])
+    expect(document.querySelector('.brain-block b, .brain-needs b')).toBeNull()
+  })
+
+  it.each([
+    ['no repo name in it', 'all quiet; nothing to do', ['a', 'b']],
+    ['an unregistered repo', 'c: x', ['a', 'b']],
+    ['no names, config.json cannot be read', 'a: x; y', null],
+  ])('plain text: %s', async (_, text, repos) => {
+    const answer = withReport({ text }, { repos: repos ?? [] })
+    await show(repos ? answer : { ...answer, config: { status: 'unreadable' } })
+    expect(blocks()).toEqual([])
+    expect(screen.getByRole('region', { name: 'Report text' }).textContent).toBe(text)
+    expect(screen.queryByText('Show full text')).toBeNull()
+  })
+
+  it('an empty report keeps its sentence, alone', async () => {
+    await show(withReport({ text: '' }))
+    expect(screen.getByText('The report is empty.')).toBeInTheDocument()
+    expect(needs()).toBeNull()
+    expect(screen.queryByText('Show full text')).toBeNull()
+  })
+
+  it.each([
+    ['no change', 'No change: nothing happened in any repo at the last turn.'],
+    ['brain is off', 'The brain was off at the last turn, so it did nothing.'],
+  ])('"%s" alone is one plain sentence', async (text, sentence) => {
+    await show(withReport({ text, lines: [text] }))
+    expect(screen.getByText(sentence)).toBeInTheDocument()
+    expect(blocks()).toEqual([])
+    expect(document.querySelector('details .brain-report').textContent).toBe(text)
+  })
+
+  it('uses report_lines as the lines, by repo, and splits nothing', async () => {
+    const lines = ['a: x; y', raw`b: failed: C:\new`, 'a: z', 'no name here', 'c: other']
+    await show(withReport({ text: raw`a: other; text\nb: w`, lines }))
+    expect(blocks()).toEqual([['a', ['x; y', 'z']], ['b', [raw`failed: C:\new`]], [null, ['no name here', 'c: other']]])
+  })
+
+  it('a waiting part of report_lines is listed from its own start, and its line stays whole', async () => {
+    const lines = [`a: merged T1; ${q}`, 'c: waiting for the owner: s']
+    await show(withReport({ text: 'x', lines }, { waiting: 2 }))
+    expect(blocks()).toEqual([['a', [`merged T1; ${q}`]], [null, ['c: waiting for the owner: s']]])
+    expect(items()).toEqual([`a: ${q}`, 'c: waiting for the owner: s'])
+  })
+})
+
+describe('Needs you with no item', () => {
+  const NOTHING = 'Nothing waits for you in this report.'
+
+  it('says that nothing waits', async () => {
+    await show(withReport({ text: 'a: x' }))
+    expect(needs()).toHaveTextContent(NOTHING)
+  })
+
+  it('never says it when the report was cut', async () => {
+    await show(withReport({ text: 'a: x', cut: true }))
+    expect(needs()).toHaveTextContent('The report was cut, so something that waits for you can be missing here.')
+    expect(needs()).not.toHaveTextContent(NOTHING)
+  })
+
+  it('also says that a list of a cut report can be short', async () => {
+    await show(withReport({ text: 'a: waiting for the owner: p', cut: true }))
+    expect(items()).toEqual(['a: waiting for the owner: p'])
+    expect(needs()).toHaveTextContent('The report was cut, so something that waits for you can be missing here.')
+  })
+
+  it.each([
+    ['the last turn counted one', 'a: x', 1],
+    ['the text names one in other words', 'a: T5 waiting for the owner (merge)', 0],
+    ['plain text names one', 'waiting for the owner: merge', 0],
+  ])('never says it when %s', async (_, text, waiting) => {
+    await show(withReport({ text }, { waiting }))
+    expect(needs()).toHaveTextContent('Something may wait for you: read the full text.')
+    expect(needs()).not.toHaveTextContent(NOTHING)
   })
 })
 
@@ -132,9 +273,13 @@ describe('states of the brain', () => {
 
   it('hides a report that looks like it holds a secret, and nothing else', async () => {
     const base = brain()
-    await show(brain({ checkpoint: { ...base.checkpoint, report: { text: null, cut: false, hidden: true } } }))
+    await show(brain({ checkpoint: { ...base.checkpoint, report: { text: null, lines: null, cut: false, hidden: true } } }))
     expect(screen.getByText('Report hidden: it looks like it holds a secret')).toBeInTheDocument()
     expect(document.querySelector('.brain-report')).toBeNull()
+    expect(blocks()).toEqual([])
+    expect(screen.queryByText('Needs you')).toBeNull()
+    expect(screen.queryByText('Show full text')).toBeNull()
+    expect(screen.queryByText(/Nothing waits/)).toBeNull()
     expect(await region('Windows')).toHaveTextContent('kit/T1')
   })
 })

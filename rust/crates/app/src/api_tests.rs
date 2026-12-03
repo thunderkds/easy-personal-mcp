@@ -2148,7 +2148,7 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
             "config": {"status": "ok", "state": "off", "repos": ["kit"], "repos_total": 1},
             "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3},
             "checkpoint": {"status": "ok", "at": "2026-01-19T23:30:00Z",
-                "report": {"text": "REPORTMARK waits", "cut": false, "hidden": false},
+                "report": {"text": "REPORTMARK waits", "lines": null, "cut": false, "hidden": false},
                 "windows": [{"name": "kit/T1", "repo": "kit", "ticket": "T1", "branch": null, "uncommitted": 0, "state": "lost"}],
                 "windows_total": 1},
             "restarts": {"status": "ok", "lines": [{"at": "2026-01-19T22:00:00Z", "window": "kit/T1", "how": "fresh"}]},
@@ -2203,7 +2203,7 @@ async fn brain_hides_a_report_with_a_secret_past_the_cut() {
     let (_, body) = get(&app, "/api/brain", true).await;
     assert_eq!(
         body["checkpoint"]["report"],
-        json!({"text": null, "cut": false, "hidden": true})
+        json!({"text": null, "lines": null, "cut": false, "hidden": true})
     );
     assert!(!body.to_string().contains("MARK"));
 }
