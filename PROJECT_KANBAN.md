@@ -9,10 +9,10 @@
 ## Board
 
 ### Todo
-- [ ] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012
 - [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
 
 ### In Progress
+- [ ] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T144`, branch `T144` from `main` (`28cd45a`)
 
 ### Ready for Review
 
