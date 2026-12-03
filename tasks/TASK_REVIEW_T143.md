@@ -4,7 +4,7 @@
 
 Mode: auto
 1. `restarts.jsonl` is read by its last 64 KiB whatever its size; the 1 MiB cap of AC 3 holds for the other three files — FACT: PRD.md:243 "Caps: 1 MiB a file (the last 64 KiB of `restarts.jsonl`)"
-2. Another `v` is `unsupported`; a missing `v`, or a missing or wrong required field, is `unreadable`; one line of another version makes `restarts.jsonl` `unsupported` — FACT: easy-brain `docs/format.md:9` "A reader refuses another version, or a missing required field"
+2. Another `v` is `unsupported`; a missing `v`, or a missing or wrong required field, is `unreadable`; one line of another version makes `restarts.jsonl` `unsupported` — FACT: PRD.md:243 "reads `~/.easy-brain/` on demand (easy-brain `docs/format.md`, `v` 1)"; line 9 of that format file, in the easy-brain repo: "A reader refuses another version, or a missing required field", and its field table lists `v` as required
 3. A loop time more than 60 s ahead of the clock gives `stopped: null` and the page says "Loop unknown" — RULE: `tasks/TASK_GUIDE_T143.md § Edge Case Checklist` (a time in the future does not read as fresh)
 4. The secret check runs on the whole raw report and also on the report without hidden characters, before the cut — RULE: `PRD.md:255` (NFR-002: no secret appears in any dashboard)
 5. Window, branch and repo names get no secret check of their own; the owner can decide otherwise at the look — FACT: PRD.md:244 "When the core's secret check matches the whole report (before the cut), the server sends no report text"
@@ -13,9 +13,10 @@ Mode: auto
 8. `workspaces_parity::edge_store_python_values` fails in this worktree and is left as is — FACT: memory/learnings.md:583 "fails `workspaces_parity::edge_store_python_values` when the checkout path sits under a hidden folder". The T138, T139 and T142 records that say it fails on `main` are wrong: it passes in the main checkout at `9c09672`
 Checks: tests `cargo test --workspace --no-fail-fast` — 1512 passed, 1 failed (decision 8), 30 ignored (reviewer, `3361916`); `npm test` — 1732 passed; `parity/leak_rust.py` — 0 hits over 42 canaries; reviews: two fresh-context `Reviewer: T143` runs (`65bf055`, `3361916`: pass), `code-review` and `security-review` by the Supervisor on `main...3361916` — nothing new; real run `easy-personal-rs serve` with `GET /api/brain` — printed `"folder":"ok"`, status 200, no token 403, `POST` 405 (auto-checked, not /verify)
 Memory: nothing new (the hidden-folder test failure is already `memory/learnings.md:583`)
-Not done: merge (yours: look at the page first); auto verify: running (T182); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); `html-report` pages and the companion score not made
+Not done: merge (yours: look at the page first); auto verify: ☑ pass (session 1652c8dd-81c2-4791-be41-2f244b82518d, commit 8726355c35715e7e20c6199ec2f48e6d56564239, log .claude/verify-runs/T143-8726355c3571.log); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); `html-report` pages and the companion score not made
 
 The session was cut by a machine crash on 2026-12-03 and resumed. The first reviewer died with no file written, so round 1 was started again on the same commit. In the Supervisor's own full run at `3361916`'s code, `a_crontab_of_ten_thousand_lines_with_hostile_lines_is_listed_fast` also failed once (load average 9; 0 jobs listed where 10,002 were expected); it passed 3 of 3 runs alone and in both reviewers' full runs, and the diff does not touch it.
+Paused: done not moved — the verify result is not confirmed by its run record (the merge gate's rule); Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; Gate 5: no test run in memory/event-trace/T143.jsonl
 
 ## Review findings (independent reviewer)
 
@@ -273,7 +274,7 @@ The fix adds no input, no route, no storage and no logging: the Rust change is o
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/src/brain.rs` `mod tests` (13), `rust/crates/app/src/api_tests.rs` (`brain_*`, 4), `web/src/BrainView.test.jsx` (20), `web/src/App.test.jsx` (tab lists), `rust/parity/leak_rust.py` (planted brain strings) |
 | Verification command run | ☑ pass | `cargo fmt --check` clean; clippy `-D warnings` clean; `cargo test --workspace --no-fail-fast` → 1512 passed, 1 failed, 30 ignored (`edge_store_python_values`, only because of the worktree's hidden folder, decision 8); `leak check: 0 hits over 42 canaries, 1498 surfaces`; `Test Files 52 passed (52)`, `Tests 1732 passed (1732)`; `npm run build` ok |
 | Negative cases hold | ☑ pass | round 1: 18 of 21 mutants killed; round 2: 11 of 13 killed, 2 of 4 browser mutants; every survivor is a P3 or equivalent (tables above) |
-| verify | ☐ pass / ☐ fail / ☐ N/A | |
+| verify | ☑ pass | auto-run by hook, session 1652c8dd-81c2-4791-be41-2f244b82518d, commit 8726355c35715e7e20c6199ec2f48e6d56564239, log .claude/verify-runs/T143-8726355c3571.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; Gate 5: no test run in memory/event-trace/T143.jsonl |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | `main...3361916`, 13 files |
 | Full smoke suite still green (no regression) | ☑ pass | the two suites above |
 | **Companion score (easy-verifier)** | ☑ N/A | not run (optional tool) |
