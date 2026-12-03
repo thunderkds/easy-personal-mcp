@@ -265,7 +265,7 @@ fn tree_id(path: &Path) -> String {
 }
 
 /// A name as it is shown: one line, every hidden or control character (line breaks and tabs too) as an escape.
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     clean_block(text, usize::MAX)
         .0
         .replace('\n', "\\u{a}")

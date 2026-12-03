@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import AgentsView from './AgentsView.jsx'
 import BoardView from './BoardView.jsx'
+import BrainView from './BrainView.jsx'
 import ChangesView from './ChangesView.jsx'
 import FirstRun, { stepsLeft } from './FirstRun.jsx'
 import JobsView from './JobsView.jsx'
@@ -28,6 +29,7 @@ const GROUPS = [
     label: '// work',
     tabs: [
       { id: 'live', label: 'Live', View: LiveView },
+      { id: 'brain', label: 'Brain', View: BrainView },
       { id: 'watch', label: 'Watch', View: WatchView },
       { id: 'board', label: 'Board', View: BoardView, scoped: true },
       { id: 'changes', label: 'Changes', View: ChangesView, scoped: true },

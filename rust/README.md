@@ -1270,6 +1270,20 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 10. **Not built (cut list):** a card for a session that is not in the live list, a settings editor in the page (T107 is the page), macOS peer check.
 11. **Known limits.** Only the oldest waiting item of a session is shown (subagents of one session share its id, so a second prompt of the same session waits behind the first). `Socket::listen` sets the data folder (`~/.easy-personal`, it holds your store) to 0700 whenever it opens the socket. The AC 4 timing test (`hook ask` with no app, 20 runs) asserts the median and the 90th percentile under 50 ms, not the maximum (a loaded machine delays single runs).
 
+## Brain page (T143, FR-142, FR-143, DDR-0012)
+
+`GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, no program runs, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
+
+- **Answer.** `{folder, config, loop, checkpoint, restarts}`, always a 200. `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
+  - `config`: `{state, repos, repos_total}`; `state` is `on` (also when the file has none) or `off`; `repos` are names only.
+  - `loop` (`loop.json`): `{at, stopped, running, waiting}`; `stopped` is true when `at` is more than 600 s old, and `null` when `at` is more than 60 s ahead of the clock. `running` is `null` when easy-brain could not ask tmux.
+  - `checkpoint`: `{at, report: {text, cut, hidden}, windows, windows_total}`; a window is `{name, repo, ticket, branch, uncommitted, state}`.
+  - `restarts` (`restarts.jsonl`): `{lines}`, the newest 10 good lines, newest first, each `{at, window, how}`.
+- **`status`.** `missing`; `unsupported` (`v` is another version; for `restarts.jsonl` one such line in the part read is enough); `unreadable` (a symlink, not a regular file, not your user's, over 1 MiB, not JSON, or a field the format requires is missing or of another type). One bad file never hides the others.
+- **Caps.** 100 windows and 100 repos (`*_total` says how many there are), 300 characters a name, the last 64 KiB of `restarts.jsonl` (whatever its size). A broken line and a last line with no newline are skipped.
+- **Report.** Free text, never split. The secret check sees the whole report, as written and without its hidden characters; a match sends `{text: null, hidden: true}`. Else it is cut at 4,000 characters, with hidden characters as escapes such as `\u{202e}`.
+- **Never read or sent.** Session ids, folders, commits and `loop.json` `last` are in files that are read and are never put in the answer. No other file of the folder is opened.
+
 ## Git diff, view only (T136, FR-139, FR-140, DDR-0010)
 
 `GET /api/diff/repo`, `/api/diff/files` and `/api/diff/file` (guard and token as every `/api/` route) show the changes of one of your repos. Nothing is written to the repo (one exception below), nothing is fetched, and no file content, path or git name
