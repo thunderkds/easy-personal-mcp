@@ -10,71 +10,74 @@
 
 ---
 
+## Auto decisions
+
+Mode: auto
+1. The state in `config.json` is compared with the wanted one, not with the old one: a switch that is already there is a success — RULE: `tasks/TASK_GUIDE_T144.md § Edge Case Checklist`
+2. The exit code decides nothing; a run that leaves another state is an error (502) — FACT: PRD.md:245 "The answer is the state read again from `config.json`, and a state that did not change is an error."
+3. The program's own error text is never shown; the page says "run it in a terminal to see why" — RULE: `tasks/TASK_GUIDE_T144.md § Approach` (cut list)
+4. The P3 findings 1 to 5 are left as they are — RULE: `.claude/skills/code-review/SKILL.md § Severity Scale` (P3 is optional)
+5. The lane check `EXCEEDS (files 13 > 6; lines 872 > 250)` is accepted and the label stays C1; by size it is a C2 — RULE: `.claude/skills/code-review/SKILL.md § Phase 0 — Determine Scope` (warn-only, never blocks)
+6. `workspaces_parity::edge_store_python_values` fails in this worktree and is left as is — FACT: memory/learnings.md:583 "fails `workspaces_parity::edge_store_python_values` when the checkout path sits under a hidden folder"
+7. The guide's last completion items are not ticked on this branch, because a changed guide after the review needs a new reviewer — RULE: `docs/claude-md/pipeline-stages.md § Stage 4: Review` (only the review file, the board, the log and `memory/*.md` may change after it)
+Checks: tests `cargo test --workspace --no-fail-fast` — 1521 passed, 2 failed (decision 6, and `a_force_stop_sends_sigkill_after_the_same_checks` with "Text file busy", which passed alone and in a second run of the app's tests); `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` — clean; `npm test` — 1742 passed; `parity/leak_rust.py` — 0 hits over 42 canaries (all by the reviewer, on `c768fab`); reviews: two fresh-context `Reviewer: T144` runs (`ad9f297`: fail, incomplete; `c768fab`: pass), `code-review` and `security-review` by the Supervisor on `ad9f297` only, read in this session with no sub-tasks — nothing to fix; real run `easy-personal-rs serve` with `POST /api/brain/state` and a fake `easy-brain` in a temp home — printed `{"state":"off"}`, status 200 (auto-checked, not /verify)
+Memory: `decisions.md` — the Brain page entry (T144 status, files); `learnings.md` — 2026-12-03, reviewer commands and the auto-mode gate (T144)
+Not done: merge (admin: after the auto verify pass); auto verify: running (T182); push (the owner has not decided); turning the real brain off and on from the page (yours: the guide's real-machine check); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+
+The hook refused two commands of the first reviewer (the text is in this file's version of `c768fab`). On 2026-12-03 the owner allowed the format, lint and screenshot checks as separate, plain commands; no gate refused one of them. The step-limit hook stopped one edit of the second reviewer at 90 tool calls and reset its counter; the reviewer sent the same edit again and it went through.
+
 ## Review findings (independent reviewer)
 
-**Commit reviewed**: `ad9f2976f934f678c486bdad6bf14c523f99df02` (branch T144, diff `main...ad9f297`, 13 files, 812 insertions, 48 deletions). Reviewer: fresh context, from the repo only; the implementing agent's report was not read.
+**Commit reviewed**: `c768fabae953a70641ece26958b590b95fabb0f7` (branch T144, diff `main...c768fab`, 14 files with this one). Reviewer: fresh context, from the repo only, a full review of the whole diff (not only of the last commit). The earlier review of `ad9f297` was read only to write the section below; its results were not copied, every check was run again.
 
-**Verdict**: **fail (incomplete review, no code defect at P0 or P1)**. The code passes every check that was run. The verdict is not `pass` for two reasons that are not defects of the code:
-1. The UX check (screenshots at 375 and 1280 of the six named states) was **not done**. The pre-bash hook refused the command that built the fixture and the fake `easy-brain` (text below), and the rules of this run forbid a retry in another form. By `ux-evaluate` a `not checked` row is never `pass`.
-2. Two parts of the Verification Command were **not run** (`cargo fmt --check`, `cargo clippy ... -D warnings`) for the same reason.
+**Verdict**: **pass**. No P0, P1 or P2 finding. Five P3 findings (below). Every Acceptance Criterion, Success Criterion and edge case of the guide holds by code and by a run. The six states of the UI table were screenshotted at 375 and 1280 and read. `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` are clean. The real-machine check of the guide (turning the real brain off and on) is **pending for the owner**: I did not do it, and the installed `easy-brain` was never run.
 
-The owner or the Supervisor must finish both (they need no change to the code) before the merge. Everything else is evidenced below.
+Two facts of this machine, reported as found:
+- `workspaces_parity::edge_store_python_values` fails (the known hidden-folder failure, `crates/core/tests/workspaces_parity.rs:795:5`, `usd` 0.01767 against 0.018825).
+- One other failure in the first full run: `session_procs::tests::a_force_stop_sends_sigkill_after_the_same_checks`, `Text file busy` (finding 1). It passed alone and in a second full run of the app's tests (512 passed).
 
-**Hook refusals (exact text, both times the same)**, for the commands (1) `mktemp` plus `cargo fmt --check` plus `cargo clippy` in one line, and (2) a heredoc script that builds a temp home with `config.json` and a fake `easy-brain`:
-
-```
-PreToolUse:Bash hook error: [hook:pre_bash] Auto-mode gate — cannot push/merge:
-  • cannot tell: the command may run git push, merge or pull in a hidden form (a `$`, brace, glob, quote, backslash, redirect or backtick between or in the git word and its verb, or before it in a wrapper chain such as `env` or `timeout`; a dashed `git-push`; `${IFS}`, `$(…)`, `eval`; an alias set in the environment; or a verb that publishes such as `send-pack`)
-With `[auto]`, merge and push stay the user's. `[admin]` allows only a merge or a plain push of its own task branch (or of `main` after that merge), after its auto verify passed (docs/claude-md/tracks.md `### Admin tag`), in the request that holds it or, as a session tag, for the task of the session's loop (`### Session tags`). `[ticket]` allows only a plain push of its task branch to `origin`, after that same pass (`### Session tags`). Both push to one remote only: `EASY_KIT_ADMIN_REMOTE` in `.claude/settings.json` `"env"` names it, default `origin`.
-```
-
-Neither command held a git push, merge or pull: it is a false positive of the gate. I did not retry either one in another form.
-
-**Lane check** (`python3 scripts/lane_check.py tasks/TASK_GUIDE_T144.md main...HEAD`; the skill names `.claude/scripts/`, the script is at `scripts/`):
+**Lane check** (`python3 scripts/lane_check.py tasks/TASK_GUIDE_T144.md main...c768fab`):
 
 ```
-lane: C1, 13 files, 860 lines, EXCEEDS (files 13 > 6; lines 860 > 250); unpredicted: README.md, rust/README.md, rust/crates/app/src/api.rs, rust/crates/app/src/api_tests.rs, rust/crates/app/src/claude_cli.rs, rust/crates/app/src/main.rs, rust/parity/leak_rust.py, tasks/TASK_GUIDE_T144.md, web/src/BrainView.test.jsx, web/src/api.js, web/src/brain.css
+lane: C1, 13 files, 872 lines, EXCEEDS (files 13 > 6; lines 872 > 250); unpredicted: README.md, rust/README.md, rust/crates/app/src/api.rs, rust/crates/app/src/api_tests.rs, rust/crates/app/src/claude_cli.rs, rust/crates/app/src/main.rs, rust/parity/leak_rust.py, tasks/TASK_GUIDE_T144.md, web/src/BrainView.test.jsx, web/src/api.js, web/src/brain.css
 ```
 
-Raised to the Supervisor: the task is labelled C1 and is a C2 by size (a new component, a program run, a page change, a leak-script change). Warn-only; no block.
+Raised to the Supervisor (finding 5): labelled C1, it is a C2 by size. Warn-only.
 
-**Scope (Phase 0)**: changed files above; direct callers and dependents read: `rust/crates/app/src/claude_cli.rs` (`which`, `kill_group`, `is_executable`), `agent_routes.rs` (`object`), `writes.rs` (`fail`), `server.rs` (guard), `rust/crates/core/src/brain.rs` (`read`), `web/src/App.jsx` (tab), the other users of `Api::new` in tests. Skipped: the rest of the repo.
+**Scope (Phase 0)**: the 13 changed files; direct callers and dependents read: `claude_cli.rs` (`which`, `kill_group`, `is_executable`), `agent_routes.rs` (`object`), `writes.rs` (`fail`), core `brain.rs` (`read`), `App.jsx` (tab), `api_tests.rs` (every `Api::new` user), `server.rs` guard tests. Skipped: the rest of the repo.
 
-**Reachability (Phase 0.5)**: `Entry point: POST /api/brain/state` is found in `rust/crates/app/src/api.rs:323` (route) and `web/src/api.js` (`turnBrain`) and `web/src/BrainView.jsx`. Reachable.
+**Reachability (Phase 0.5)**: `Entry point: POST /api/brain/state` is found at `rust/crates/app/src/api.rs:323` (route), `web/src/api.js` (`turnBrain`) and `web/src/BrainView.jsx` (`Switch`). I also called it on a running server (below): 200. Reachable.
 
-**Stale-reference sweep**: `git grep -l "api/brain"` lists PRD, KANBAN, `rust/README.md`, `api.rs`, `api_tests.rs`, `brain_routes.rs`, `main.rs`, `leak_rust.py`, the T143 to T145 guides, the T143 review, web files. README.md (line 167), `rust/README.md` (Brain section), `api.rs` header and the `serve` help in `main.rs:85` were updated for the switch; `PROJECT_SPEC.md:132` and PRD FR-142 to FR-144 already say it. No old wording left that says the Brain tab only reads or that no program runs, except `FR-142` "runs no program", which is still true of `GET`. One older sentence, `rust/README.md:319` ("`serve` writes only inside the seven write routes of T048"), was already stale before T144 and is not caused by it (not counted).
+**Stale-reference sweep**: grep for the old wording ("runs no program", "only reads", "read-only") over README, `rust/README.md`, `PROJECT_SPEC.md`, `PRD.md`, `main.rs`, the web files. `README.md:167`, `rust/README.md:1273-1294` (Brain section, new switch section), the `api.rs` header and the `serve` help (`main.rs:85`) are updated. `PROJECT_SPEC.md:132` and FR-142/FR-144 are right: "runs no program" in FR-142 is still true of `GET`. One older line, `rust/README.md:319` ("`serve` writes only inside the seven write routes of T048"), was stale before T144 and is not caused by it (not counted).
 
-**Startup-reads check**: the Supervisor wrote the code (DDR-0011), there is no implementer final report with a `Startup reads:` line in this review; not applicable.
+**Startup-reads check**: the Supervisor wrote the code (DDR-0011); there is no implementer report to compare.
 
 ### Findings
 
 | # | Severity | File:line | Confidence | Finding | Action |
 |---|----------|-----------|------------|---------|--------|
-| 1 | P2 | `rust/crates/app/src/brain_routes.rs:64` (test gap: `:379`) | 100 | Edge case "an empty HOME never finds a program in the current folder" is right in the code (`.filter(\|home\| !home.is_empty())` in `Brain::system`) but **no test fails without it**. Mutant M7 (delete that line) leaves all 10 `brain_routes` tests green. The test at `:379` uses `Brain::new(None, ..)`, which never goes through `system()`. With the line gone, `HOME=` would join `.cargo/bin/easy-brain` to the working folder. | Add a test that sets the filter's input (extract the `HOME` read into a function that takes the value, as `find_claude` does) and checks `Some("")` gives no program in a folder that holds `.cargo/bin/easy-brain`. |
-| 2 | P2 | review itself (not a code line) | 100 | By `code-review` a `ux-evaluate` of `not checked` is a P2. The six states of the guide's UI table were not screenshotted at 375 and 1280 (see the hook refusals above). Hard-Stop Gate 6 needs the Visual regression and Responsiveness Evidence rows; they stay blank. | Run the screenshots (the next reviewer or the owner), with a temp HOME and a fake `easy-brain`. |
-| 3 | P2 | review itself | 100 | `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` of the Verification Command were not run (hook refusal). | Run both; they touch no file. |
-| 4 | P3 | `web/src/BrainView.jsx:150` | 75 | The confirm text for off reads "easy-brain starts and sends no more work until you turn it on again." "starts and sends no more work" can be read as "easy-brain starts" and is not the effect the guide names (its loop stops starting work). | Say: "easy-brain stops sending new work until you turn it on again." (Needs the owner's wording choice; the test checks only the sentence "Sessions that are already running keep running.") |
-| 5 | P3 | `rust/crates/app/src/brain_routes.rs:306` | 75 | The guard test of the new route covers no token, wrong token, wrong host and foreign origin, but not the query token (`?token=`), which `app_session_routes.rs:2227` covers for its routes. `server.rs` already tests that only `GET /api/live` takes it, so the risk is low. | Add `"query token"` to the loop. |
-| 6 | P3 | `tasks/TASK_GUIDE_T144.md:94-99, 121-127` | 100 | The guide's Edge Case Checklist and Completion Checklist are all `[ ]`, and Files to Change names `writes.rs` pin lists that do not exist (the only lists are in `leak_rust.py`, which was updated). | Tick or edit the guide at close-out. |
-| 7 | P3 | `tasks/TASK_GUIDE_T144.md` header | 100 | Lane check: C1 label, 13 files and 860 lines (see above). | Supervisor to re-label C2 or accept. |
-
-No P0 or P1 finding. Findings 1 to 3 are P2 (recommended). The security reviewer found nothing to confirm (next section).
+| 1 | P3 | `rust/crates/app/src/session_procs.rs:505` (flake), written by tests of `brain_routes.rs:201-229` too | 75 | In the first full `cargo test --workspace` run, `session_procs::tests::a_force_stop_sends_sigkill_after_the_same_checks` failed with `Os { code: 26, kind: ExecutableFileBusy, message: "Text file busy" }`. Alone it passed; the full app test run passed (512) the second time. The cause is not proven. The likely one is a test that writes a script and runs it while another thread forks (the fork holds the write handle until it execs). The ten new `brain_routes` tests write and run scripts on parallel threads and add forks, so they may raise the odds. One occurrence in two full runs. | Watch it. If it comes back, write the fakes of both test files through one shared helper that closes the file before the next fork (the T079 note in the tests is the same idea), or retry once on `ExecutableFileBusy`. |
+| 2 | P3 | `web/src/app.css` (`.kpi-note`, not in the diff) | 100 | `fail (older)` by `ux-evaluate` B-e: at 375 the tile notes ("at the last turn", "Last turn ... 2 running windows") compute to 14px, under the 16px body text. The T143 tiles, not this diff. | Raise `.kpi-note` to `1rem` in a later task, or accept. |
+| 3 | P3 | `rust/crates/app/src/brain_routes.rs:108-109` | 100 | The half of AC6 that says "in no log" has no unit test: mutant R11 (stdout and stderr `Stdio::inherit()`) leaves all 14 `brain` tests green. The leak run kills it (6 failed checks, `HIT T143 brain_stdout ... [serve stdout (after stop)]`), so the property is guarded, but only there. | Accept (the leak run is part of the Verification Command), or add a test that checks the stdio setting. |
+| 4 | P3 | `rust/crates/app/src/brain_routes.rs:310-330` | 75 | The guard loop covers no token, wrong token, wrong host and foreign origin, not the query token (`?token=`). I ran it on a live server: `403 {"error":"forbidden"}`, and `server.rs` already pins that only `GET /api/live` takes a query token. | Add `"query token"` to the loop, or accept. |
+| 5 | P3 | `tasks/TASK_GUIDE_T144.md` (Files to Change; header) | 100 | The guide predicts "write-route guard lists in `api_tests.rs` / `writes.rs`: add the route". No such list fits (`tests/writes.rs:493` is the seven store routes; the route has its own guard test), so nothing was added, correctly. The row is stale. The lane check says C1 with 13 files and 872 lines. The completion checklist (code-review, verification, verify, learnings) is open, as it should be before close-out. | Edit the row; re-label C2 or accept. |
 
 ### Security leads (`.claude/skills/code-review/references/security-reviewer.md`)
 
-Boundary: a web page or local process (lower trust) reaches `POST /api/brain/state` on `127.0.0.1`; the resource is "run the owner's `easy-brain on` or `off`".
+Boundary: a web page or a local process (lower trust) reaches `POST /api/brain/state` on `127.0.0.1`; the resource is "run the owner's `easy-brain on` or `off`"; the result would be an unwanted switch or an unwanted program run. Live calls below were made on a server whose `/proc/<pid>/environ` I checked first: `HOME=/var/tmp/t144-qa/shome`, `PATH=/usr/bin:/bin`, `EASY_PERSONAL_HOME` inside that home; the program was a fake in that home.
 
 | # | Lead | Verdict | Why |
 |---|------|---------|-----|
-| S1 | Another web page or a DNS-rebinding page calls the route (CSRF) | rejected | The guard in `server.rs` needs the token header, a matching `Host` and `Origin`. Tests: `a_request_that_is_not_the_confirmed_one_never_runs_the_program` (403 for no token, wrong token, wrong host, foreign origin, the fake never ran); the leak run's `brain switch no token` and `brain switch foreign origin` both 403. |
-| S2 | A caller picks the program or an argument (argument or command injection) | rejected | The body takes only `on` (a JSON boolean) and `confirmed`; any other key is a 400 (`brain_routes.rs:131`). The program word is one of two constants (`"on"`, `"off"`), passed with `.arg()`, no shell. Tests send `program` and `args` fields: 400. Mutant M5 (accept unknown field) is killed. |
-| S3 | The call runs without the confirm | rejected | `confirmed` must be the JSON `true` (not `"true"`, not `1`). Mutant M1 (remove the check) is killed by the same test. |
-| S4 | A planted `easy-brain` is run (PATH hijack, relative PATH entry, empty entry, empty HOME) | rejected | The actor that controls `PATH` or `HOME` is the owner's own process; the same trust as a shell. An empty `PATH` entry is skipped by `which`; `HOME` empty gives none (code at `brain_routes.rs:64`; **the test for that is missing, finding 1**). A folder or a plain file named `easy-brain` is not an executable regular file (test `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program`). Not a vulnerability. |
-| S5 | A hung program holds the server or leaves processes (DoS) | rejected | 10 s limit, process group killed (`kill_group`), one run at a time (409). Mutants M4 (kill only the child) and M6 (wait instead of 409) are killed. A request that arrives while a run goes gets 409 at once. |
-| S6 | The program's output reaches an answer, a log or the store (NFR-002) | rejected | stdin, stdout and stderr are `Stdio::null()`; answers are fixed texts. Test `the_programs_output_is_in_no_answer` (planted `OUTMARK` and `ERRMARK`). The leak run plants `LEAKCANARY-brain-stdout-*` and `-stderr-*` in the fake program: `leak check: 0 hits over 42 canaries, 1508 surfaces`. |
-| S7 | The app writes a file of easy-brain | rejected | No write call in `brain_routes.rs`; only the program writes `config.json`. The state is read back, not set. |
-| S8 | The program's exit code is trusted (a failed program shown as success) | rejected | Success only when `config.json` holds the wanted state; exit code ignored. Mutant M2 killed. A state that already was the wanted one is a success (test `a_state_that_is_already_the_wanted_one_is_a_success`). |
-| S9 | The installed program is run by the tests or by the leak script | rejected | Every route test builds `Brain::new(temp home, explicit search, limit)`; `api_tests.rs` uses `Some("")` as the search. The leak script's children have `PATH=<planted>:/usr/bin:/bin` and `HOME=<nowhere>` (`leak_rust.py:1307`). I ran everything with a temp HOME and `PATH=/usr/bin:/bin`. |
+| S1 | A foreign web page or a DNS-rebinding page calls the route (CSRF) | rejected | Live: no token 403; `?token=` 403; foreign `Origin` 403; wrong `Host` 403 (the fake never ran: `argv.log` empty after them). Test: `a_request_that_is_not_the_confirmed_one_never_runs_the_program`. Leak run: `brain switch no token` and `brain switch foreign origin` refused. |
+| S2 | A caller picks the program or an argument (injection) | rejected | The body takes only `on` (a JSON boolean) and `confirmed`. Live: `"program":"/bin/sh"` gives 400 `unknown field`; a duplicate key `{"on":true,"on":false,...}` runs one `off` (last key wins, one fixed word, `argv.log` = `off`). Code: `Command::new(program).arg(wanted)`, `wanted` is one of two constants, no shell. |
+| S3 | The call runs without the confirm | rejected | Live: `{"on":false}` gives 400. Mutant R1 killed. |
+| S4 | A planted `easy-brain` is run (PATH hijack, relative PATH entry, empty entry, empty HOME) | rejected | Whoever controls `PATH` or `HOME` is the owner's own process: the trust of a shell. An empty `PATH` entry is skipped (`which`), an empty `HOME` is no home (`Brain::new`, now pinned: mutant R3 killed), a folder or a non-executable file is not a program. A relative `PATH` entry such as `bin` would resolve against the server's folder, as in a shell: a hardening note, not a vulnerability. |
+| S5 | A hung program or a flood holds the server (DoS) | rejected | 10 s limit (`the_limit_is_ten_seconds`), the whole group killed (R5 and R8 killed), one run at a time: live, a second call during a 2 s run got 409 at once. Body over the limit: live, 2 MB gives 413. |
+| S6 | The program's output reaches an answer, a log or the store (NFR-002) | rejected | stdin, stdout and stderr are `Stdio::null()`; answers are fixed texts. Test `the_programs_output_is_in_no_answer`. The leak run plants canaries in the fake's stdout and stderr: `leak check: 0 hits over 42 canaries, 1508 surfaces`; with inherit (R11) it reports 6 failed checks. The live server log held only its two start lines after the calls. |
+| S7 | The app writes a file of easy-brain | rejected | No write call in `brain_routes.rs`; only the fake changed `config.json` in my runs; the app reads the state back. |
+| S8 | The exit code is trusted (failed program shown as success) | rejected | Success only when `config.json` holds the wanted state (R2 killed). Live: with the fake set to `exit 1`, the answer was 502 `easy-brain ran, but its state did not change`; a switch already in the wanted state is a 200 (live: `on` twice, both 200). |
+| S9 | Tests, the leak script or my runs reach the installed program | rejected | Route tests build `Brain::new(temp home, explicit search, limit)`; `api_tests.rs` uses `Some("")` as the search. All my runs had a temp `HOME` and `PATH=/usr/bin:/bin`; the installed program was never run and `~/.easy-brain/` never written. |
+| S10 | The program inherits the app's environment | rejected | The app holds no secret in its environment (the token is in memory); the program is the owner's own and gets the same environment as from the owner's shell, with `HOME` set to the app's home. |
 
 No lead is `confirmed` or `needs_validation`.
 
@@ -82,130 +85,147 @@ No lead is `confirmed` or `needs_validation`.
 
 | # | Criterion | Verdict | Evidence |
 |---|-----------|---------|----------|
-| AC1 | Token, `Host`/`Origin`, `confirmed: true`; `on` a boolean; no other field | pass | `brain_routes.rs:306` test: 4 refusals at 403 and 13 bodies at 400 (missing, false, string, number, null, extra `program`, extra `args`, array, bad JSON, empty), 415 for text/plain, 405 for GET; `home.log()` empty. Mutants M1 and M5 killed. Leak run: 4 refused write calls 400, 2 guard calls 403. |
-| AC2 | Exactly `easy-brain on` or `off`, no shell | pass | Test `the_switch_runs_the_program_with_one_word_...`: the fake logs `$#` = 1 and `$1` = `off` then `on`. Code `Command::new(program).arg(wanted)`. |
-| AC3 | Found on PATH, then `~/.cargo/bin`, then `~/.local/bin`; none = clear error and a disabled switch | pass (switch screenshot not checked) | Test `the_program_is_looked_for_on_path_then_in_cargo_bin_then_in_local_bin`: 503 with the text, `program` false then true; mutant M3 (swap order) killed. Page test `no program: the switch is disabled, with the reason beside it` passes (accessible description holds "easy-brain was not found"). |
-| AC4 | 10 s kill and error; second call 409 | pass | `the_limit_is_ten_seconds`; `a_slow_program_is_killed_at_the_limit_with_what_it_started` (504, the grandchild also dead); `a_second_call_during_a_run_is_a_409_and_the_next_one_runs`. Mutants M4 and M6 killed. |
-| AC5 | Answer is the state read again; unchanged = error | pass | Test `a_program_that_changes_nothing_or_cannot_start_is_an_error_whatever_it_exits_with` (502 for exit 0, exit 3, deleted `config.json`; 502 for a program that cannot start); mutant M2 killed. |
-| AC6 | Program output in no response or log | pass | S6 above. |
-| AC7 | Page asks once first, says running sessions keep running | pass (screenshot not checked) | Page test `from on` and `from off`: no POST before the confirm; group "Turn the brain off?" has text "Sessions that are already running keep running."; one POST with `{on, confirmed: true}`; heading gets focus. |
-| SC1 | Fake records args and writes state: one argument `off`, answer says off | pass | AC2 test. |
-| SC2 | Fake exits 0 and changes nothing: error, page keeps old state | pass | AC5 test; page test `a failure is said in words and the page shows the state that is really there`. |
-| SC3 | Fake sleeps: error after the limit, no process left | pass | AC4 test with limits 1 to 8 s. |
-| SC4 | No `confirmed` or no token: refused, fake never ran | pass | AC1 test. |
-| Edge 1 | Already in the wanted state is a success | pass | `a_state_that_is_already_the_wanted_one_is_a_success` (also no `state` key = on). |
-| Edge 2 | Empty PATH entry or empty HOME never finds a program in the current folder | pass in code, **test gap** | PATH: tested for `""`, `":"`, `"::"`. HOME: finding 1. |
-| Edge 3 | `config.json` missing or not supported: switch disabled | pass | Page tests for missing, unsupported and unreadable config. |
-| Edge 4 | Stale references | pass | Sweep above. |
+| AC1 | Token, `Host`/`Origin`, `confirmed: true`; `on` boolean; no other field reaches the program | pass | Test `a_request_that_is_not_the_confirmed_one_never_runs_the_program` (4 refusals 403, 13 bodies 400, text/plain 415, GET 405, the fake never ran); live curl: 403 x4, 400 (no confirmed), 400 (extra field), 415, 413. Mutants R1 and R7 killed. |
+| AC2 | Exactly `easy-brain on` or `off`, no shell | pass | Test `the_switch_runs_the_program_with_one_word_...`: the fake logs one argument. Live: `argv.log` held one word per call. R9 killed (the program gets the app's home). |
+| AC3 | PATH, then `~/.cargo/bin`, then `~/.local/bin`; none is a clear error and a disabled switch | pass | Test `the_program_is_looked_for_on_path_then_in_cargo_bin_then_in_local_bin` (503 text, `program` false then true; R4 killed). Screenshot `6-no-program` at both widths: disabled button with the reason beside it (below it at 375). Page tests: four disabled cases. |
+| AC4 | 10 s kill and error; second call 409 | pass | `the_limit_is_ten_seconds`; `a_slow_program_is_killed_at_the_limit_with_what_it_started` (504, grandchild dead; R5 and R8 killed); `a_second_call_during_a_run_is_a_409_and_the_next_one_runs` (R6 killed); live 409. |
+| AC5 | Answer is the state read again; unchanged is an error | pass | `a_program_that_changes_nothing_or_cannot_start_is_an_error_whatever_it_exits_with` (R2 killed); live 502 with the fake at `fail`; the page showed the real state (screenshot `5-program-fails`). |
+| AC6 | Output in no response or log | pass | S6. The "log" half is guarded by the leak run only (finding 3). |
+| AC7 | The page asks once first and says running sessions keep running | pass | Page tests (no POST before the confirm; sentence present; W5 and W6 killed); screenshots `2-confirm-open` at both widths show "Turn the brain off?", "easy-brain stops starting and sending work until you turn it on again. Sessions that are already running keep running." and Turn off / Cancel. |
+| SC1 | Fake records args and writes state: one argument `off`, answer says off | pass | Route test and live run (`{"state":"off"} 200`, `argv.log` = `off`). |
+| SC2 | Fake exits 0 and changes nothing: error, page keeps the old state | pass | Route test (exit 0 and exit 3); page test; screenshot `5-program-fails`. |
+| SC3 | Fake sleeps: error after the limit, no process left | pass | Route test with limits 1 to 8 s; the grandchild is checked dead. |
+| SC4 | No `confirmed` or no token: refused, the fake never ran | pass | Route test; live `argv.log` empty after the refusals. |
+| Edge 1 | Already in the wanted state is a success | pass | `a_state_that_is_already_the_wanted_one_is_a_success` (also no `state` = on); live `on` twice. |
+| Edge 2 | Empty PATH entry or empty HOME never finds a program in the current folder | pass | Test `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program` (`""`, `":"`, `"::"`, `Some(PathBuf::new())`); R3 killed. The gap of the earlier review is closed. |
+| Edge 3 | `config.json` missing or not supported: switch disabled | pass | Page tests for missing, unsupported, unreadable; W3 killed. |
+| Edge 4 | Stale references | pass | Sweep above; one older stale line outside the task. |
 
-### UX verdict (`ux-evaluate`) — NOT CHECKED
+### UX verdict (`ux-evaluate`)
 
-Reason: the command that builds the fixture (temp home, `config.json`, fake `easy-brain`) was refused by the hook; no retry in another form (rules of this run). No screenshot exists. A `not checked` row is never `pass`.
+Screenshots (read one by one with the Read tool) are in `/var/tmp/t144-shots/`, named `<state>-<width>.png`. Fixture: a temp home with the four files of easy-brain's format, a fake `easy-brain` that edits only that home's `config.json` (modes `ok`, `slow` = 2 s, `fail` = changes nothing), the app served from this commit's debug binary with `--no-ingest --static-dir`, Chrome headless by the DevTools protocol. The fixture's loop file is 10 minutes old, so "Loop stopped" shows (a fixture fact, not a defect). Measured in the page at each width: `scrollWidth` equals the window width (375 and 1280) in all six states; every button on the Brain page is 44px high at 375 (`Refresh` 88x44, `Turn the brain off` 160x44, `Turn off` 90x44, `Cancel` 82x44, `Turn the brain on` 158x44); focus moves to the confirm heading when it opens (`H2: Turn the brain off?`) and back to the switch after Cancel.
 
 | # | User story | Flow / state | Width | Verdict | Screenshot | Reason |
 |---|------------|--------------|-------|---------|------------|--------|
-| 1 | US-046 | default (on) | 375 / 1280 | not checked | none | hook refusal, fixture not built |
-| 2 | US-046 | confirm open | 375 / 1280 | not checked | none | same; the page test proves the text, group and focus, not the fit |
-| 3 | US-046 | in progress | 375 / 1280 | not checked | none | same; page test proves "Turning off…" disabled, Cancel disabled |
-| 4 | US-046 | after success | 375 / 1280 | not checked | none | same |
-| 5 | US-046 | program fails | 375 / 1280 | not checked | none | same; page test proves `role="alert"` text and the real state shown |
-| 6 | US-046 | no program | 375 / 1280 | not checked | none | same; page test proves disabled switch with the reason in its description |
-| B-a to B-i | baseline | all | 375 / 1280 | not checked | none | same. Reading only (not a verdict): `brain.css` gives buttons `min-height: 44px`, `.muted` is `--fs-note` = 1rem, colours are existing tokens |
+| 1 | US-046 | default (on) | 375 / 1280 | pass | `/var/tmp/t144-shots/1-default-on-375.png`, `/var/tmp/t144-shots/1-default-on-1280.png` | Tile "Brain On", button "Turn the brain off" under the tiles, in view without scrolling at both widths. |
+| 2 | US-046 | click the switch: confirm open | 375 / 1280 | pass | `/var/tmp/t144-shots/2-confirm-open-375.png`, `/var/tmp/t144-shots/2-confirm-open-1280.png` | One confirm card that names the effect and says running sessions keep running; Turn off (green) and Cancel side by side; fits, no sideways overflow. Cancel: no call (`argv.log` unchanged), state kept, focus back on the switch. |
+| 3 | US-046 | in progress | 375 / 1280 | pass | `/var/tmp/t144-shots/3-in-progress-375.png`, `/var/tmp/t144-shots/3-in-progress-1280.png` | Button reads "Turning off..." and both buttons are dimmed (disabled) while the 2 s fake runs. |
+| 4 | US-046 | after success | 375 / 1280 | pass | `/var/tmp/t144-shots/4-after-success-off-375.png`, `/var/tmp/t144-shots/4-after-success-off-1280.png` | Confirm gone, tile "Brain Off", button now "Turn the brain on". |
+| 5 | US-046 | the program fails | 375 / 1280 | pass | `/var/tmp/t144-shots/5-program-fails-375.png`, `/var/tmp/t144-shots/5-program-fails-1280.png` | Red text "Could not turn the brain on: easy-brain ran, but its state did not change; run it in a terminal to see why", tile still "Off" (the real state), switch usable again. |
+| 6 | US-046 | no program | 375 / 1280 | pass | `/var/tmp/t144-shots/6-no-program-375.png`, `/var/tmp/t144-shots/6-no-program-1280.png` | Disabled switch with "easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin." beside it (below it at 375). |
+| B-a | baseline | default | 375 / 1280 | pass | `/var/tmp/t144-shots/1-default-on-375.png` | The switch is in view at both widths. It has the same weight as Refresh (both plain buttons); on a status page that is acceptable, the confirm's Turn off is the green primary. |
+| B-b | baseline | default | 375 / 1280 | pass | same | Title, tiles, switch, then cards, one reading order. |
+| B-c | baseline | all | 375 / 1280 | pass | same | Switch and error use the same 16px gap as the cards; no cramped or random gaps. |
+| B-d | baseline | all | 375 | pass | measured | Every button 44px high, width 82 to 160px (measured with `getBoundingClientRect`, the page is not a static file so `tap_probe.py` was not used). |
+| B-e | baseline | default | 375 | fail (older) | `/var/tmp/t144-shots/1-default-on-375.png` | Body, `.muted` and the switch text are 16px; the tile notes (`.kpi-note`, T143) are 14px. Finding 2. The switch's own text is 16px. |
+| B-f | baseline | all named states | 375 / 1280 | pass | states 1 to 6 | Loading, error, success, disabled each say in words what happened, and the action is shown. |
+| B-g | baseline | after action | 375 / 1280 | pass | states 3 to 5 | "Turning off...", the tile and the button flip, or the red error: all on screen. |
+| B-h | baseline | all | 375 | pass | all `-375.png` | Stacked layout, no sideways scroll (`scrollWidth` 375), no clipped control. |
+| B-i | baseline | all | 375 / 1280 | pass | all | Same card, button and green accent as the rest of the page; no new colour. |
 
-ux-evaluate: 0 pass, 0 fail, 15 not checked, 0 not checkable. Overall: not done.
+ux-evaluate: 14 pass, 0 fail, 1 fail (older), 0 not checked, 0 not checkable. Overall: pass for the diff; the one `fail (older)` is debt of T143 (finding 2, P3).
 
-### Mutants (each undone with `git checkout -- <file>`; `git status --short` was empty after each batch)
+### Mutants (each undone with `git checkout -- <file>`; `git status --short` was empty after each)
 
-Run with `HOME=/var/tmp/t144rev.VSCe/home PATH=/usr/bin:/bin`, `CARGO_HOME` and `RUSTUP_HOME` set to the real ones, cargo by its absolute path. Rust: `cargo test -p easy-personal-rs brain_routes`; web: `npx vitest run src/BrainView.test.jsx`. Every mutant was one line (`git diff --stat`: `1 file changed, 1 insertion(+), 1 deletion(-)`, M7: `1 deletion(-)`).
+Rust: `cargo test -p easy-personal-rs --bin easy-personal-rs brain` (14 tests), with a temp `HOME` and `PATH=/usr/bin:/bin`. Web: `npx vitest run src/BrainView.test.jsx` (30 tests). Every mutant was one line (`git diff --stat` printed `1 file changed, 1 insertion(+), 1 deletion(-)`; W1: `1 deletion(-)`).
 
 | # | File | Mutation | Result | Killed by |
 |---|------|----------|--------|-----------|
-| M1 | `brain_routes.rs` | `if body.get("confirmed") != Some(..)` to `if false` | killed (9 passed, 1 failed) | `a_request_that_is_not_the_confirmed_one_never_runs_the_program` (`{"on":false}` gave no 400) |
-| M2 | `brain_routes.rs` | `if self.read(now)["config"]["state"] == wanted` to `if true` | killed | `a_program_that_changes_nothing_or_cannot_start_is_an_error_whatever_it_exits_with` |
-| M3 | `brain_routes.rs` | `HOME_BINS` order swapped | killed | `the_program_is_looked_for_on_path_then_in_cargo_bin_then_in_local_bin` |
-| M4 | `brain_routes.rs` | `kill_group(&mut child)` to `child.kill(); child.wait()` | killed | `a_slow_program_is_killed_at_the_limit_with_what_it_started` |
-| M5 | `brain_routes.rs` | unknown-field check to `if false` | killed | `a_request_that_is_not_the_confirmed_one_never_runs_the_program` |
-| M6 | `brain_routes.rs` | `try_lock()` to `lock()` | killed (16 s) | `a_second_call_during_a_run_is_a_409_and_the_next_one_runs` |
-| M7 | `brain_routes.rs` | delete `.filter(\|home\| !home.is_empty())` in `Brain::system` | **survived** (10 passed) | nothing: finding 1 |
-| W1 | `BrainView.jsx` | no `reread()` after a failed call | killed (29 passed, 1 failed) | `a failure is said in words and the page shows the state that is really there` |
-| W2 | `BrainView.jsx` | confirm button not `disabled` while busy | killed | `cannot be pressed twice while the call is open, and says that it works` |
-| W3 | `BrainView.jsx` | switch `disabled={false}` always | killed (4 failed) | the four `the switch is disabled, with the reason beside it` cases |
-| W4 | `BrainView.jsx` | stale-read guard `if (open !== mine) return` to `if (false) return` | killed | `an older read that ends after the switch never puts the old state back` |
+| R1 | `brain_routes.rs` | the `confirmed` check to `if false` | killed (13 passed, 1 failed) | `a_request_that_is_not_the_confirmed_one_never_runs_the_program` |
+| R2 | `brain_routes.rs` | `state == wanted` to `if true` | killed | `a_program_that_changes_nothing_or_cannot_start_is_an_error_whatever_it_exits_with` |
+| R3 | `brain_routes.rs` | `Brain::new` keeps an empty home | killed | `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program` |
+| R4 | `brain_routes.rs` | `HOME_BINS` order swapped | killed | `the_program_is_looked_for_on_path_then_in_cargo_bin_then_in_local_bin` |
+| R5 | `brain_routes.rs` | `kill_group` to `child.kill()` and `wait()` | killed | `a_slow_program_is_killed_at_the_limit_with_what_it_started` |
+| R6 | `brain_routes.rs` | a busy run waits on the lock instead of 409 | killed | `a_second_call_during_a_run_is_a_409_and_the_next_one_runs` |
+| R7 | `brain_routes.rs` | unknown-field check to `if false` | killed | `a_request_that_is_not_the_confirmed_one_never_runs_the_program` |
+| R8 | `brain_routes.rs` | no own process group | killed | `a_slow_program_is_killed_at_the_limit_with_what_it_started` |
+| R9 | `brain_routes.rs` | `HOME` not passed to the program | killed (6 failed) | the switch, unchanged-state and 409 tests |
+| R10 | `brain_routes.rs` | `GET` `program` always true | killed (2 failed) | `brain_answers_the_shown_fields_...` and the path test |
+| R11 | `brain_routes.rs` | stdout and stderr `Stdio::inherit()` | **survived** the 14 `brain` tests; killed by `leak_rust.py` (exit 1, 6 failed checks) | finding 3 |
+| W1 | `BrainView.jsx` | no `reread()` after a failed call | killed (1 failed, 29 passed) | `a failure is said in words and the page shows the state that is really there` |
+| W2 | `BrainView.jsx` | confirm button not disabled when busy | killed | `cannot be pressed twice while the call is open, and says that it works` |
+| W3 | `BrainView.jsx` | switch never disabled | killed (4 failed) | the four disabled cases |
+| W4 | `BrainView.jsx` | stale-read guard off | killed | `an older read that ends after the switch never puts the old state back` |
+| W5 | `BrainView.jsx` | no "already running keep running" sentence | killed (2 failed) | `from on` and `from off` |
+| W6 | `web/src/api.js` | sends `confirmed: false` | killed (2 failed) | `from on` and `from off` |
+| W7 | `BrainView.jsx` | no-program reason dropped | killed (6 failed) | the disabled cases and others |
 
-My own inputs: all 13 malformed bodies of the route test, and the `program` / `args` smuggling bodies, are in the committed test; I added none (no test file may stay in the tree). Real server runs (tray, real HOME) were not done.
+My own inputs: the live calls in the security table (dup key, extra field, form content type, 2 MB body, `?token=`, bad host, foreign origin, no confirm, concurrent calls, same state twice, program that changes nothing). A first mutant run of the web file stopped after W1 because my script had a wrong `npx` path; I found `BrainView.jsx` modified, undid it with `git checkout -- web/src/BrainView.jsx` and ran all web mutants again. Final `git status --short`: empty.
 
 ### Commands run, with real output
 
-All Rust and leak commands ran with a temp HOME `/var/tmp/t144rev.VSCe/home` and `PATH=/usr/bin:/bin`. The installed `easy-brain` was never run and `~/.easy-brain/` was never written.
+All Rust, leak and server runs used a temp `HOME` (`/var/tmp/t144-qa/home`, and `/var/tmp/t144-qa/shome` for the served app) and `PATH=/usr/bin:/bin`, `CARGO_HOME` and `RUSTUP_HOME` set to the real ones, cargo by absolute path. The temp folder `/var/tmp/t144-qa` was removed at the end; the screenshots stay in `/var/tmp/t144-shots/`.
 
-1. `cd rust && env HOME=/var/tmp/t144rev.VSCe/home PATH=/usr/bin:/bin CARGO_HOME=/home/hungnguyenhuu/.cargo RUSTUP_HOME=/home/hungnguyenhuu/.rustup /home/hungnguyenhuu/.cargo/bin/cargo test --workspace --no-fail-fast`
-   - exit 101; 101 `test result` lines; sum of passed 1522, failed 1.
-   - The one failure: `test edge_store_python_values ... FAILED` (`crates/core/tests/workspaces_parity.rs:795:5`, the paths in the panic are under `~/.easy-brain/worktrees/.../T144/rust/target/tmp/`): the known hidden-folder failure. `error: 1 target failed: ... -p easy-personal-core --test workspaces_parity`. No other failure.
-   - New tests, all `ok`: `brain_routes::tests::the_switch_runs_the_program_with_one_word_and_answers_the_state_it_wrote`, `a_request_that_is_not_the_confirmed_one_never_runs_the_program`, `the_program_is_looked_for_on_path_then_in_cargo_bin_then_in_local_bin`, `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program`, `a_program_that_changes_nothing_or_cannot_start_is_an_error_whatever_it_exits_with`, `a_state_that_is_already_the_wanted_one_is_a_success`, `a_slow_program_is_killed_at_the_limit_with_what_it_started`, `the_limit_is_ten_seconds`, `a_second_call_during_a_run_is_a_409_and_the_next_one_runs`, `the_programs_output_is_in_no_answer`. The M7 run printed `test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 502 filtered out; finished in 1.02s`.
-2. `cd web && npm test` → `Test Files  52 passed (52)`, `Tests  1742 passed (1742)`.
-3. `cd web && npm run build` → `✓ built in 577ms` (only the known chunk-size warning).
-4. `cd rust && env -u CLAUDE_CONFIG_DIR HOME=/var/tmp/t144rev.VSCe/home PATH=/usr/bin:/bin /home/hungnguyenhuu/workspace/pets/hungnguyen111/easy-personal-mcp/rust/parity/.venv/bin/python parity/leak_rust.py` → exit 0; `check T144 brain switch that works  ok (status 200)`; `check T144 brain switch that changes nothing  ok (status 502)`; `check T144 the fake easy-brain ran twice with `off`  ok`; `leak check: 0 hits over 42 canaries, 1508 surfaces, 3290499 bytes`.
-5. `python3 scripts/lane_check.py tasks/TASK_GUIDE_T144.md main...HEAD` → output above.
-6. NOT RUN (hook refusal): `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`.
-7. NOT RUN (hook refusal): the screenshots.
+1. `cd rust && /home/hungnguyenhuu/.cargo/bin/cargo fmt --check` (alone) gave no output, `exit=0`.
+2. `cd rust && /home/hungnguyenhuu/.cargo/bin/cargo clippy --workspace --all-targets -- -D warnings` (alone) gave `Finished dev profile [unoptimized + debuginfo] target(s) in 3.74s`, `exit=0`.
+3. `cargo test --workspace --no-fail-fast` gave 101 `test result` lines, 1521 passed and 2 failed (the 1522nd is the flake, which passed on its own rerun):
+   - `edge_store_python_values ... FAILED` at `crates/core/tests/workspaces_parity.rs:795:5`: the known hidden-folder failure.
+   - `session_procs::tests::a_force_stop_sends_sigkill_after_the_same_checks ... FAILED`: `called Result::unwrap() on an Err value: Os { code: 26, kind: ExecutableFileBusy, message: "Text file busy" }` at `session_procs.rs:505:14`. Alone: `test result: ok. 1 passed`. Second run of the app's tests: `test result: ok. 512 passed; 0 failed ... finished in 54.33s`.
+   - All ten new tests `ok`: `brain_routes::tests::the_switch_runs_the_program_with_one_word_and_answers_the_state_it_wrote`, `a_request_that_is_not_the_confirmed_one_never_runs_the_program`, `the_program_is_looked_for_on_path_then_in_cargo_bin_then_in_local_bin`, `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program`, `a_program_that_changes_nothing_or_cannot_start_is_an_error_whatever_it_exits_with`, `a_state_that_is_already_the_wanted_one_is_a_success`, `a_slow_program_is_killed_at_the_limit_with_what_it_started`, `the_limit_is_ten_seconds`, `a_second_call_during_a_run_is_a_409_and_the_next_one_runs`, `the_programs_output_is_in_no_answer`.
+4. `cd web && npm test` gave `Tests  1742 passed (1742)`.
+5. `cd web && npm run build` gave `✓ built in 738ms` (only the known chunk-size warning).
+6. `cd rust && <main checkout>/rust/parity/.venv/bin/python parity/leak_rust.py` (`CLAUDE_CONFIG_DIR` unset) gave exit 0, `check T144 brain switch that works  ok (status 200)`, `check T144 brain switch that changes nothing  ok (status 502)`, `check T144 the fake easy-brain ran twice with `off`  ok`, `leak check: 0 hits over 42 canaries, 1508 surfaces, 3293227 bytes`.
+7. Live server (`easy-personal-rs serve --no-ingest --static-dir ...` from this commit; environment checked in `/proc/<pid>/environ` first; stopped by its PID): the curl results are in the security table (403 x4, 400, 400, 415, 413, 200, 200, 409). The server log held only `dashboard: http://127.0.0.1:...` and `Ctrl-C to stop.` after the calls.
+8. Screenshots and measurements by Chrome headless and the DevTools protocol: see the UX section. Chrome was stopped by its PID; no background work is left.
+9. Mutants: see the table.
+10. `python3 scripts/lane_check.py tasks/TASK_GUIDE_T144.md main...c768fab`: above.
 
----
+No hook or gate refused any command in this run.
 
-### After the review (Supervisor, not the reviewer)
+### Earlier review (ad9f297)
 
-The findings above are for `ad9f297` and are left as written. The commit that adds this file also changes code, and **no reviewer has seen that change**: it needs a fresh review.
-
-- Finding 1 fixed: `Brain::new` now drops an empty home (it was in `Brain::system`), pinned in `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program`. Red before the fix: `left: Some("")`, `right: None`.
-- Finding 4 fixed: the confirm for off says "easy-brain stops starting and sending work until you turn it on again."; the page test pins both confirm texts. Red before the fix: 1 failed, 29 passed.
-- Finding 6: the guide's edge cases and "Implementation done, test first" are ticked; the other completion items are still open.
-- Findings 2 and 3 open: screenshots, `cargo fmt --check` and `cargo clippy` wait for the owner's answer about the refused commands. They were not run on this change.
-- Findings 5 and 7 open, no change made.
-- Run on this change: `cargo test -p easy-personal-rs` 0 failed (512 in the app's own tests); `npm test` 52 files, 1742 passed; `npm run build` built. Not run again: the core crate's tests and the leak run.
+Verdict was `fail (incomplete review, no code defect at P0 or P1)`. It could not run `cargo fmt --check`, `cargo clippy` and the screenshots: the pre-bash hook ("Auto-mode gate - cannot push/merge ... cannot tell") refused a one-line `mktemp` plus fmt plus clippy and a heredoc script that built the fixture, and that run's rules forbade another form. Its findings, as I see them in this commit:
+- Finding 1 (no test for an empty `HOME`): fixed. `Brain::new` filters the empty home and `a_folder_a_plain_file_no_home_and_an_empty_path_entry_give_no_program` pins it; my mutant R3 (the old M7) is killed.
+- Finding 2 and 3 (screenshots, fmt, clippy not run): done in this review, all clean (above).
+- Finding 4 (confirm wording for off): fixed; it now reads "easy-brain stops starting and sending work until you turn it on again." (seen in the screenshots).
+- Finding 5 (query token not in the guard test): still open, P3 (finding 4 here); I ran it live: 403.
+- Finding 6 (guide checklists): the edge cases are ticked; the stale "writes.rs pin lists" row remains (finding 5 here).
+- Finding 7 (lane C1): still open (finding 5 here).
 
 ## Evidence
 
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/app/src/brain_routes.rs` (10 tests in `mod tests`), `rust/crates/app/src/api_tests.rs` (brain answer with `program`), `web/src/BrainView.test.jsx` (describe "the on/off switch (T144, FR-144)", 30 tests in the file), `rust/parity/leak_rust.py` (T144 checks). cargo: 1522 passed across the workspace, `brain_routes` 10 passed 0 failed; vitest: `Tests  1742 passed (1742)`; leak: `check T144 brain switch that works  ok (status 200)`. |
-| Verification command run | ☐ pass / ☐ fail | Incomplete, not ticked. Run: `cargo test --workspace --no-fail-fast` 1522 passed and 1 failed (`edge_store_python_values`, the known hidden-folder failure, `workspaces_parity.rs:795:5`); `leak_rust.py` `leak check: 0 hits over 42 canaries, 1508 surfaces, 3290499 bytes`; `npm test` `Tests  1742 passed (1742)`; `npm run build` `✓ built in 577ms`. NOT run: `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings` (pre-bash hook refusal, text in the review above, no retry). |
-| Negative cases hold | ☑ pass | Eleven one-line mutants, each with `git diff --stat` = `1 file changed, 1 insertion(+), 1 deletion(-)` before the verdict (M7: `1 deletion(-)`): M1 to M6 and W1 to W4 killed by named tests (table above). M7 (empty HOME filter) survived: finding 1, P2. Every mutant undone with `git checkout -- <file>`; `git status --short` empty. |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/app/src/brain_routes.rs` (10 tests in `mod tests`, all `ok`), `rust/crates/app/src/api_tests.rs` (brain answer with `program`), `web/src/BrainView.test.jsx` (describe "the on/off switch (T144, FR-144)", 30 tests in the file), `rust/parity/leak_rust.py` (T144 checks). Output: `test result: ok. 14 passed; 0 failed ... 498 filtered out` for the filter `brain`; vitest `Tests  1742 passed (1742)`; leak `check T144 brain switch that works  ok (status 200)`. |
+| Verification command run | ☑ pass | Each part run on its own with a temp HOME: `cargo fmt --check` exit 0; `cargo clippy --workspace --all-targets -- -D warnings` `Finished` exit 0; `cargo test --workspace --no-fail-fast` 1521 passed, 2 failed, both reported: `edge_store_python_values` (known hidden-folder failure, `workspaces_parity.rs:795:5`, passes in the main checkout per the run notes, not run there by me) and `session_procs::...a_force_stop_sends_sigkill_after_the_same_checks` (`Text file busy`, passes alone, app tests 512 passed on the rerun; finding 1); `leak_rust.py` `leak check: 0 hits over 42 canaries, 1508 surfaces, 3293227 bytes`; `npm test` `Tests  1742 passed (1742)`; `npm run build` `✓ built in 738ms`. Ticked pass because the only failures are the machine's known one and a flake that passed on rerun; read it with that caveat. |
+| Negative cases hold | ☑ pass | Eighteen one-line mutants, each with `git diff --stat` = `1 file changed, 1 insertion(+), 1 deletion(-)` (W1: `1 deletion(-)`) before its verdict: R1 to R10 and W1 to W7 killed by named tests; R11 (stdout and stderr inherit) survived the unit tests and was killed by `leak_rust.py` (exit 1, `6 failed checks`). Every mutant undone with `git checkout -- <file>`; final `git status --short` empty. Live refusals: 403, 400, 415, 413, 409, 502. |
 | verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
-| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | Read: the 13 changed files, `claude_cli.rs` helpers, `agent_routes.rs::object`, `writes.rs::fail`, `server.rs` guard tests, core `brain.rs` read, `web/src/App.jsx`, the CSS tokens. `git grep -l "api/brain"` for stale references. Skipped: unrelated routes, store, MCP, Python package (no change there). |
-| Full smoke suite still green (no regression) | ☑ pass | cargo workspace: only the known hidden-folder failure (`edge_store_python_values`, which passes in the main checkout per the run notes; not re-run on main by me); vitest 52 files, 1742 passed; leak 0 hits. |
-| **Companion score (easy-verifier)** | ☑ N/A | No easy-verifier tool was run by me. |
-| **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☐ N/A | Not checked: no screenshot was taken (hook refused the fixture command; no retry). Page behaviour is covered by vitest only. |
-| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass | Method: read `git diff main...HEAD -- web/src/brain.css` and `tokens.css`. The added rules use `var(--space-3)` only, no `#`, `rgb(` or `hsl(` (the file's own test `styles the view with tokens only` passes inside `npm test`); the JSX reuses `.card`, `.actions`, `.muted`, `.field-error`, `.primary`, all defined in `app.css`; `--fs-note` is `1rem`. No new colour. Not a visual check. |
-| **UI: Responsiveness at target viewports** | ☐ pass / ☐ fail / ☐ N/A | Not checked: no screenshot at 375 or 1280 (see Visual regression). |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | Read: the 13 changed files, `claude_cli.rs` helpers, `agent_routes.rs::object`, `writes.rs::fail`, core `brain.rs`, `App.jsx`, every `Api::new` user in tests, `server.rs` guard tests; grep for old wording across the docs. Skipped: unrelated routes, store, MCP, Python package (no change there). |
+| Full smoke suite still green (no regression) | ☑ pass | Same as the verification row: workspace tests 1521 passed with the known hidden-folder failure and one flake that passed alone and in a second full app run (512 passed); vitest 52 files 1742 passed; leak 0 hits. |
+| **Companion score (easy-verifier)** | ☑ N/A | Filled by the Supervisor: no score. The MCP `score` call (scope changes, ref `main...HEAD`) answered "target repository path does not exist" for this worktree; `easy_verifier` is not importable (`ModuleNotFoundError`); stopped at rung 3 of the `score` skill. |
+| **UI: Visual regression (diff or verdict pasted)** | ☑ pass | Twelve screenshots read one by one, six states at 375 and 1280, in `/var/tmp/t144-shots/` (`1-default-on`, `2-confirm-open`, `3-in-progress`, `4-after-success-off`, `5-program-fails`, `6-no-program`, each `-375.png` and `-1280.png`). Verdict: pass for all six rows of the UI table; no earlier screenshot exists to diff against, so this is a read verdict, not a pixel diff. One `fail (older)` of T143 (tile notes 14px at 375), P3. |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass | Method: read `git diff main...c768fab -- web/src/brain.css` (only `var(--space-3)`, `min-height: 44px`, no `#`, `rgb(`, `hsl(`; the file's test `styles the view with tokens only` passes inside `npm test`); the JSX reuses `.card`, `.actions`, `.muted`, `.field-error`, `.primary`; computed font sizes in Chrome at 375: buttons 16px, `.muted` 16px, `td` 16px, `.kpi-note` 14px (older). No new colour. |
+| **UI: Responsiveness at target viewports** | ☑ pass | 375 and 1280, all six states: measured `scrollWidth` = window width in each (375/375 and 1280/1280); buttons 44px high at 375; the reason text drops below the disabled switch at 375 and sits beside it at 1280; no clipped control in any screenshot. |
 
 ---
 
 ## Demonstration
 
-**BEFORE** (on `main`, captured 2026-12-03T05:07:04Z from the repo; the route does not exist):
+> The task changes executable code, so BEFORE is a pasted capture. It was taken from the repo at review time (not before the implementation commit): on `main` the route has no code, shown from the source of `main`, not by running a server.
+
+**BEFORE** (captured 2026-12-03T07:42:50Z from the repo; the route does not exist on `main`):
 
 ```
 $ git show main:rust/crates/app/src/api.rs | grep -n '"/api/brain'
 324:        .route("/api/brain", get(brain_page))
-$ git show main:rust/crates/app/src/main.rs | grep -c brain_routes
-0
-$ git grep -n "brain/state" main -- rust
-(no output)
+$ git grep -c "brain/state" main -- rust
+(no output, exit=1: no file of rust/ on main holds "brain/state")
 ```
 
-On main only `GET /api/brain` is routed, so `POST /api/brain/state` has no route (the router answers 404 or 405 as for any unknown path).
+On `main` only `GET /api/brain` is routed, so `POST /api/brain/state` has no route (the router answers as for any unknown path).
 
-**AFTER** (commit `ad9f297`, from the leak run, which starts the real `easy-personal-rs serve` with a fake `easy-brain` in a temp home, and from the route tests):
+**AFTER** (commit `c768fab`; a live `easy-personal-rs serve` from this commit over a temp home with a fake `easy-brain`, and the leak run):
 
 ```
-check T144 brain switch that works  ok (status 200)
-check T144 brain switch that changes nothing  ok (status 502)
-check T144 the fake easy-brain ran twice with `off`  ok
-surface api brain switch no token POST /api/brain/state -> 403: 246 bytes
-surface api brain switch foreign origin POST /api/brain/state -> 403: 246 bytes
-leak check: 0 hits over 42 canaries, 1508 surfaces, 3290499 bytes
-test brain_routes::tests::the_switch_runs_the_program_with_one_word_and_answers_the_state_it_wrote ... ok
+POST /api/brain/state {"on":false,"confirmed":true}            -> {"state":"off"} 200   (argv.log: off)
+POST /api/brain/state {"on":true,"confirmed":true}             -> {"state":"on"} 200    (argv.log: on)
+POST /api/brain/state {"on":false}                             -> 400 confirmed must be true: this runs easy-brain on your computer
+POST /api/brain/state, no token / ?token= / foreign origin     -> 403 {"error":"forbidden"}
+two calls at once, fake sleeping 2 s                           -> 200 {"state":"off"} and 409 {"error":"easy-brain is already being turned on or off; ..."}
+fake that changes nothing                                      -> 502 easy-brain ran, but its state did not change
+leak check: 0 hits over 42 canaries, 1508 surfaces, 3293227 bytes
 ```
 
-**DELTA**: the owner can turn easy-brain on or off from the Brain page with one confirmed click; the page then shows the state that easy-brain wrote to `config.json`, and shows an error in words when the program is missing, slow or changes nothing.
+**DELTA**: the owner can turn easy-brain on or off from the Brain page with one confirmed click; the page then shows the state that easy-brain wrote to `config.json`, and shows an error in words when the program is missing, slow or changes nothing. The check on the real machine (turning the real brain off and on again) is pending for the owner.
 
-**WITNESS**: independent reviewer (fresh context, qa-expert), 2026-12-03 05:07 UTC to about 05:50 UTC, on commit `ad9f2976f934f678c486bdad6bf14c523f99df02`, in the worktree `/home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T144`. The implementing agent did not run any of the above. The real-machine check (turning the real brain off and on, then on again) is **pending for the owner**: the guide says to ask first, and I did not do it. No screenshot witness exists yet.
+**WITNESS**: the independent reviewer (fresh context, from the repo only), 2026-12-03, on commit `c768fabae953a70641ece26958b590b95fabb0f7`; the commands and outputs are above. `memory/event-trace/T144.jsonl` exists; I did not read it.
