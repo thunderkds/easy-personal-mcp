@@ -210,21 +210,61 @@ fn checkpoint(data: &Map<String, Value>) -> Read1<Value> {
     Ok(json!({
         "status": "ok",
         "at": field(data, "at", time)?.to_string(),
-        "report": report(field(data, "report", Value::as_str)?),
+        "report": report(
+            field(data, "report", Value::as_str)?,
+            data.get("report_lines").map(|lines| strings(lines).ok_or(Bad::Unreadable)).transpose()?,
+        ),
         "windows": windows,
         "windows_total": all.len(),
     }))
 }
 
-/// `{text, cut, hidden}`. The secret check sees the whole report, as written and with its hidden characters left out (a
-/// zero-width mark must not split a key past it); a match sends no text at all.
-fn report(raw: &str) -> Value {
-    let plain: String = raw.chars().filter(|&c| !hidden(c)).collect();
-    if looks_secret(raw) || looks_secret(&plain) {
-        return json!({"text": null, "cut": false, "hidden": true});
+fn strings(value: &Value) -> Option<Vec<&str>> {
+    value.as_array()?.iter().map(Value::as_str).collect()
+}
+
+/// `{text, lines, cut, hidden}`; `lines` is null when the file has no `report_lines` (optional, easy-brain T033). The secret
+/// check sees the whole of both, as written and with the hidden characters left out (a zero-width mark must not split a key
+/// past it); a match in either sends nothing of both. `cut` is true when either is cut.
+fn report(raw: &str, lines: Option<Vec<&str>>) -> Value {
+    // easy-brain writes a line break as the two characters `\n`: that `n` must not hide a key at a line's start
+    let broken = raw.replace("\\n", "\n");
+    let secret = |text: &str| {
+        let plain: String = text.chars().filter(|&c| !hidden(c)).collect();
+        looks_secret(text) || looks_secret(&plain)
+    };
+    if secret(raw) || broken.lines().any(secret) || lines.iter().flatten().any(|line| secret(line))
+    {
+        return json!({"text": null, "lines": null, "cut": false, "hidden": true});
     }
-    let (text, whole) = clean_block(raw, MAX_REPORT_CHARS);
-    json!({"text": text, "cut": !whole, "hidden": false})
+    let (text, mut whole) = clean_block(raw, MAX_REPORT_CHARS);
+    let lines = lines.map(|lines| {
+        let (lines, all) = cut_lines(&lines);
+        whole &= all;
+        lines
+    });
+    json!({"text": text, "lines": lines, "cut": !whole, "hidden": false})
+}
+
+/// The lines up to [`MAX_REPORT_CHARS`] in all, a line break counted as one, and whether that is all of them.
+fn cut_lines(lines: &[&str]) -> (Vec<String>, bool) {
+    let mut out = Vec::new();
+    let mut left = MAX_REPORT_CHARS;
+    for (i, raw) in lines.iter().enumerate() {
+        if i > 0 {
+            if left == 0 {
+                return (out, false);
+            }
+            left -= 1;
+        }
+        let (line, whole) = clean_block(raw, left);
+        left -= line.chars().count();
+        out.push(line);
+        if !whole {
+            return (out, false);
+        }
+    }
+    (out, true)
 }
 
 /// The newest [`MAX_RESTARTS`] good lines, newest first. A line that is not good is skipped, as is a last line with no
@@ -314,6 +354,14 @@ mod tests {
             self.put("checkpoint.json", &checkpoint_file(text).to_string());
             self.read()["checkpoint"]["report"].clone()
         }
+
+        /// The checkpoint's answer when the file also has `report_lines` (easy-brain T033).
+        fn lines(&self, text: &str, lines: Value) -> Value {
+            let mut data = checkpoint_file(text);
+            data["report_lines"] = lines;
+            self.put("checkpoint.json", &data.to_string());
+            self.read()["checkpoint"].clone()
+        }
     }
 
     impl Drop for Home {
@@ -365,7 +413,7 @@ mod tests {
                 "config": {"status": "ok", "state": "on", "repos": ["easy-kit"], "repos_total": 1},
                 "loop": {"status": "ok", "at": "2026-11-30T05:00:00Z", "stopped": false, "running": 2, "waiting": 1},
                 "checkpoint": {"status": "ok", "at": "2026-11-30T04:00:00Z",
-                    "report": {"text": "r: started T1", "cut": false, "hidden": false},
+                    "report": {"text": "r: started T1", "lines": null, "cut": false, "hidden": false},
                     "windows": [{"name": "r/T1", "repo": "r", "ticket": "T1", "branch": "b/one", "uncommitted": 2, "state": "running"}],
                     "windows_total": 1},
                 "restarts": {"status": "ok", "lines": [{"at": "2026-11-30T04:01:00Z", "window": "r/T1", "how": "resume"}]},
@@ -516,11 +564,11 @@ mod tests {
         let home = Home::good();
         assert_eq!(
             home.report(&"é ".repeat(2000)),
-            json!({"text": "é ".repeat(2000), "cut": false, "hidden": false})
+            json!({"text": "é ".repeat(2000), "lines": null, "cut": false, "hidden": false})
         );
         assert_eq!(
             home.report(&"é ".repeat(2001)),
-            json!({"text": "é ".repeat(2000), "cut": true, "hidden": false})
+            json!({"text": "é ".repeat(2000), "lines": null, "cut": true, "hidden": false})
         );
         assert_eq!(
             home.report("a\u{202e}b\u{1b}")["text"],
@@ -531,8 +579,9 @@ mod tests {
     #[test]
     fn a_secret_anywhere_in_the_report_hides_all_of_it_and_nothing_else() {
         let home = Home::good();
-        let hidden = json!({"text": null, "cut": false, "hidden": true});
+        let hidden = json!({"text": null, "lines": null, "cut": false, "hidden": true});
         assert_eq!(home.report("key sk-abc123"), hidden);
+        assert_eq!(home.report(r"r: the key is\nsk-abc123"), hidden);
         assert_eq!(
             home.report(&format!("{}sk-abc123", "x ".repeat(2500))),
             hidden
@@ -541,6 +590,69 @@ mod tests {
         let answer = home.read();
         assert_eq!(statuses(&answer), ["ok"; 4]);
         assert_eq!(answer["checkpoint"]["windows"][0]["name"], "r/T1");
+    }
+
+    #[test]
+    fn report_lines_are_sent_one_by_one_as_written() {
+        let home = Home::good();
+        let lines = json!(["r: x; y", r"q: failed: C:\new", "a\u{202e}b"]);
+        assert_eq!(
+            home.lines("r: x", lines)["report"],
+            json!({"text": "r: x", "lines": ["r: x; y", r"q: failed: C:\new", "a\\u{202e}b"], "cut": false, "hidden": false})
+        );
+        assert_eq!(home.lines("", json!([]))["report"]["lines"], json!([]));
+    }
+
+    #[test]
+    fn report_lines_share_one_cut_of_4000_characters() {
+        let home = Home::good();
+        let half = "é ".repeat(1000);
+        // a line break counts as one character
+        let fits = json!([half, "-".repeat(1999)]);
+        let report = home.lines("r", fits.clone())["report"].clone();
+        assert_eq!((&report["lines"], &report["cut"]), (&fits, &json!(false)));
+        let report = home.lines("r", json!([half, "-".repeat(2000), "y"]))["report"].clone();
+        assert_eq!((&report["lines"], &report["cut"]), (&fits, &json!(true)));
+        // the lines fit and the text does not: still cut
+        let report = home.lines(&"x ".repeat(2001), json!(["r"]))["report"].clone();
+        assert_eq!(
+            (&report["lines"], &report["cut"]),
+            (&json!(["r"]), &json!(true))
+        );
+        let many = home.lines("r", json!(vec![""; 10_000]))["report"].clone();
+        assert!(many["lines"].as_array().unwrap().len() <= MAX_REPORT_CHARS + 1);
+        assert_eq!(many["cut"], true);
+    }
+
+    #[test]
+    fn a_secret_only_in_report_lines_hides_the_text_and_the_lines() {
+        let home = Home::good();
+        let hidden = json!({"text": null, "lines": null, "cut": false, "hidden": true});
+        for lines in [
+            json!(["r: key sk-abc123"]),
+            json!(["r: the key is", "s\u{200b}k-abc123"]),
+            json!(["x ".repeat(2500), "key sk-abc123"]),
+        ] {
+            let answer = home.lines("r: fine", lines);
+            assert_eq!(answer["report"], hidden);
+            assert_eq!(answer["windows"][0]["name"], "r/T1");
+        }
+        // and a secret only in the text, past the cut
+        let text = format!("{}sk-abc123", "x ".repeat(2500));
+        assert_eq!(home.lines(&text, json!(["r: fine"]))["report"], hidden);
+    }
+
+    #[test]
+    fn report_lines_that_are_no_list_of_strings_make_only_the_checkpoint_unreadable() {
+        let home = Home::good();
+        for lines in [json!("r: x"), json!(["r: x", 1]), json!({}), json!(null)] {
+            assert_eq!(
+                home.lines("r", lines.clone()),
+                json!({"status": "unreadable"}),
+                "{lines}"
+            );
+            assert_eq!(statuses(&home.read()), ["ok", "ok", "unreadable", "ok"]);
+        }
     }
 
     #[test]

@@ -201,19 +201,125 @@ function Card({ id, title, part, file, children }) {
   )
 }
 
-/** The report is free text written by a model: text only, never split, never markup. */
-function Report({ at, report }) {
+const WAITS = 'waiting for the owner'
+const WHOLE = {
+  'no change': 'No change: nothing happened in any repo at the last turn.',
+  'brain is off': 'The brain was off at the last turn, so it did nothing.',
+}
+
+/** The `; ` parts of one repo's text; the part that holds "waiting for the owner:" goes on to the end, whole. */
+function split(text) {
+  const at = text.indexOf(`${WAITS}:`)
+  const before = text.lastIndexOf('; ', at)
+  const start = at < 0 ? text.length : before < 0 ? 0 : before + 2
+  return [...text.slice(0, start).split('; '), text.slice(start)].map((part) => part.trim()).filter(Boolean)
+}
+
+/** [{repo, text}]: `text` cut where a registered name and its ":" stand at the start or right after the two characters `\n`. */
+function byName(text, repos) {
+  const names = repos.filter(Boolean)
+  const found = []
+  const add = (at, skip) => {
+    const repo = names.find((name) => text.startsWith(`${name}:`, at + skip))
+    if (repo !== undefined) found.push({ repo, at, from: at + skip + repo.length + 1 })
+  }
+  add(0, 0)
+  for (let at = text.indexOf('\\n'); at >= 0; at = text.indexOf('\\n', at + 2)) add(at, 2)
+  if (found.length === 0) return []
+  const before = { repo: null, text: text.slice(0, found[0].at) }
+  return [before, ...found.map(({ repo, from }, i) => ({ repo, text: text.slice(from, found[i + 1]?.at) }))]
+}
+
+/**
+ * The report in blocks, or null when its shape is not known: [{repo, lines}], a repo once, `repo` null for lines of no registered
+ * repo. With `lines` (easy-brain's `report_lines`) each entry is one line and nothing is split (FR-146).
+ */
+function toBlocks({ text, lines }, repos) {
+  const pieces = lines?.length
+    ? lines.map((line) => {
+        const repo = repos.find((name) => name && line.startsWith(`${name}: `)) ?? null
+        return { repo, lines: [repo === null ? line : line.slice(repo.length + 2)] }
+      })
+    : byName(text, repos).map((piece) => ({ repo: piece.repo, lines: split(piece.text) }))
+  const blocks = new Map()
+  for (const { repo, lines: more } of pieces) if (more.length > 0) blocks.set(repo, [...(blocks.get(repo) ?? []), ...more])
+  return blocks.size > 0 ? [...blocks].map(([repo, all]) => ({ repo, lines: all })) : null
+}
+
+/** What waits for the owner (read-only). "Nothing waits" is said only of a whole report that names nothing, at a turn that counted nothing. */
+function NeedsYou({ blocks, report, waiting }) {
+  const items = (blocks ?? []).flatMap(({ repo, lines }) =>
+    lines.filter((line) => line.includes(`${WAITS}:`)).map((line) => ({ repo, part: split(line).at(-1) })),
+  )
+  const named = [report.text, ...(report.lines ?? [])].some((text) => text.includes(WAITS))
+  return (
+    <div className="brain-needs">
+      <h3>Needs you</h3>
+      {items.length > 0 && (
+        <ul>
+          {items.map(({ repo, part }, i) => (
+            <li key={i}>
+              {repo !== null && <strong>{repo}: </strong>}
+              {part}
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.cut ? (
+        <p>The report was cut, so something that waits for you can be missing here.</p>
+      ) : (
+        items.length === 0 && <p>{named || waiting > 0 ? 'Something may wait for you: read the full text.' : 'Nothing waits for you in this report.'}</p>
+      )}
+    </div>
+  )
+}
+
+const FullText = ({ text }) => (
+  <div className="brain-report" role="region" aria-label="Report text" tabIndex={0}>
+    {text}
+  </div>
+)
+
+/** The report is free text written by a model: drawn as text only, in blocks when its shape is known (FR-146), and whole on request. */
+function ReportText({ report, repos, waiting }) {
+  const sentence = Object.hasOwn(WHOLE, report.text.trim()) ? WHOLE[report.text.trim()] : null
+  const blocks = sentence ? null : toBlocks(report, repos)
+  return (
+    <>
+      <NeedsYou blocks={blocks} report={report} waiting={waiting} />
+      {sentence && <p>{sentence}</p>}
+      {blocks?.map(({ repo, lines }) => (
+        <div key={repo ?? ''} className="brain-block">
+          {repo !== null && <h3>{repo}</h3>}
+          <ul>
+            {lines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {sentence || blocks ? (
+        <details className="full-table brain-full">
+          <summary>Show full text</summary>
+          <FullText text={report.text} />
+        </details>
+      ) : (
+        <FullText text={report.text} />
+      )}
+    </>
+  )
+}
+
+function Report({ at, report, repos, waiting }) {
   return (
     <>
       <p className="muted">Written {when(at)}</p>
       {report.hidden ? (
         <p>Report hidden: it looks like it holds a secret</p>
-      ) : report.text.trim() === '' ? (
+      ) : report.text.trim() === '' && !report.lines?.length ? (
         <p className="muted">The report is empty.</p>
       ) : (
-        <div className="brain-report" role="region" aria-label="Report text" tabIndex={0}>
-          {report.text}
-        </div>
+        <ReportText report={report} repos={repos} waiting={waiting} />
       )}
       {report.cut && <p className="footnote">Cut: only the first 4,000 characters are shown.</p>}
     </>
@@ -318,7 +424,7 @@ function Page({ data, reread }) {
       <Tiles config={config} loop={loop} />
       <Switch data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
-        <Report {...checkpoint} />
+        <Report {...checkpoint} repos={config.repos ?? []} waiting={loop.waiting ?? 0} />
       </Card>
       <Card id="brain-windows" title="Windows" part={checkpoint} file="checkpoint.json">
         <Windows {...checkpoint} />

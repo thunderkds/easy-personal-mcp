@@ -84,6 +84,7 @@ QUESTION_PATTERNS = {
 BRAIN_OK = "brain guarded: "
 BRAIN_PATTERNS = {
     "brain_report": "LEAKCANARY brain report {t}",
+    "brain_line": "LEAKCANARY brain line {t}",  # T146: in `report_lines` only
     "brain_window": "LEAKCANARY-brain-window-{t}",
     "brain_branch": "LEAKCANARY-brain-branch-{t}",
     "brain_repo": "LEAKCANARY-brain-repo-{t}",
@@ -98,7 +99,7 @@ BRAIN_PATTERNS = {
     "brain_stdout": "LEAKCANARY-brain-stdout-{t}",  # T144: what the fake `easy-brain` prints
     "brain_stderr": "LEAKCANARY-brain-stderr-{t}",
 }
-BRAIN_SHOWN = {"brain_report", "brain_window", "brain_branch", "brain_repo"}
+BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo"}
 # T103 (FR-115, DDR-0006): strings of an app session. They may appear on the guarded `/api/app-sessions` answers (positive
 # control, labels start with `SESSION_OK`) and nowhere else: not in the store, a log, MCP, the CLI, `/api/alerts`, `/api/live`.
 SESSION_OK = "sessions guarded: "
@@ -1623,8 +1624,8 @@ def transcripts(run: Run, checks: list[str], port: int, token: str) -> None:
         checks.append(f"check T115 transcript {label} is {want}  {'ok' if status == want else 'FAILED'} (status {status})")
 
 
-def plant_brain(run: "Run", report: str) -> None:
-    """T143: easy-brain's files (`v` 1) in the home folder of every child of this run."""
+def plant_brain(run: "Run", report: str, line: str = "") -> None:
+    """T143: easy-brain's files (`v` 1) in the home folder of every child of this run. `line`: more text in `report_lines` only (T146)."""
     v, folder = run.b143.values, run.nowhere / ".easy-brain"
     folder.mkdir(mode=0o700, exist_ok=True)
     at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1633,7 +1634,7 @@ def plant_brain(run: "Run", report: str) -> None:
     files = {
         "config.json": {"v": 1, "restart_cap_per_hour": 2, "repos": [{"name": v["brain_repo"], "path": v["brain_path"], "restart_tag": "none"}]},
         "loop.json": {"v": 1, "at": at, "running": 1, "waiting": 1, "last": v["brain_last"], "stop_notified": False},
-        "checkpoint.json": {"v": 1, "at": at, "report": report, "windows": [window]},
+        "checkpoint.json": {"v": 1, "at": at, "report": report, "report_lines": [report, f"{v['brain_line']} {line}"], "windows": [window]},
         "restarts.jsonl": {"v": 1, "at": at, "window": v["brain_window"], "how": "resume"},
         "watch-reported.json": {"v": 1, "reported": [v["brain_reported"]]},
     }
@@ -1644,11 +1645,13 @@ def plant_brain(run: "Run", report: str) -> None:
 def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> None:
     """T143 (FR-142, FR-143): `GET /api/brain` shows the report and the names; a report with a secret past the cut shows no text."""
     v = run.b143.values
-    for label, report, want in (
-        ("whole report", v["brain_report"], BRAIN_SHOWN),
-        ("report with a secret", f"{v['brain_hidden_report']} {'x ' * 2500}{v['brain_secret']}", BRAIN_SHOWN - {"brain_report"}),
+    long_secret = f"{v['brain_hidden_report']} {'x ' * 2500}{v['brain_secret']}"
+    for label, report, line, want in (
+        ("whole report", v["brain_report"], "", BRAIN_SHOWN),
+        ("report with a secret", long_secret, "", BRAIN_SHOWN - {"brain_report", "brain_line"}),
+        ("secret only in report_lines", v["brain_report"], long_secret, BRAIN_SHOWN - {"brain_report", "brain_line"}),  # T146
     ):
-        plant_brain(run, report)
+        plant_brain(run, report, line)
         status, blob = request(port, "GET", "/api/brain", base)
         run.add(f"{BRAIN_OK}{label} -> {status}", blob)
         found = {name for name, _ in run.b143.find(blob)}
@@ -1690,7 +1693,7 @@ def brain_scan(run: "Run") -> tuple[list[str], list[str]]:
                 for _, form in Canaries({name: value}).find(text):
                     hits.append(f"HIT T143 {name} as {form} in [{label}]: {excerpt(text, name, value, form)}")
     guarded = sum(1 for label in run.out if label.startswith(BRAIN_OK))
-    return hits, [f"check T143 brain strings scanned  {'ok' if guarded == 2 else 'FAILED'} ({len(run.b143.values)} strings, {len(run.out) + len(run.live_only)} surfaces, {guarded} guarded answers)"]
+    return hits, [f"check T143 brain strings scanned  {'ok' if guarded == 3 else 'FAILED'} ({len(run.b143.values)} strings, {len(run.out) + len(run.live_only)} surfaces, {guarded} guarded answers)"]
 
 
 def transcript_scan(run: "Run") -> tuple[list[str], list[str]]:
