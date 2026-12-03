@@ -103,7 +103,7 @@ describe('the panel header (AC 4)', () => {
 })
 
 describe('the conversation (AC 2)', () => {
-  it('shows the owner\'s messages, the assistant text and each tool call as its label with its outcome, all as text', async () => {
+  it('shows the owner\'s messages, the assistant text and each tool call in words, all as text', async () => {
     const hostile = '<img src=x onerror="window.__pwned=1"> **not bold**'
     install({
       sessions: [appSession({
@@ -116,9 +116,7 @@ describe('the conversation (AC 2)', () => {
     expect(log().querySelector('.turn-assistant .turn-text').textContent).toBe('<img src=x onerror="window.__pwned=1"> not bold') // T151: Claude's ** is bold, its HTML stays text
     expect(log().querySelector('img')).toBeNull()
     expect(window.__pwned).toBeUndefined()
-    expect(within(log()).getByText('Bash · ls').nextSibling).toHaveTextContent('running')
-    expect(within(log()).getByText('mcp__github__list · github · list').nextSibling).toHaveTextContent('ok')
-    expect(within(log()).getByText('a tool').nextSibling).toHaveTextContent('error')
+    expect([...log().querySelectorAll('.turn-tool')].map((li) => li.textContent)).toEqual(['Running ls', 'Used github · list', 'Used a tool failed'])
     expect(within(log()).getAllByText(/^(You|Claude)$/).map((e) => e.textContent)).toEqual(['You', 'Claude'])
   })
 

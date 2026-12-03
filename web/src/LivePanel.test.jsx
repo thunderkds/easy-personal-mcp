@@ -132,7 +132,7 @@ describe('the conversation (AC 2)', () => {
     await open(liveServer({ pages: [page([entryUser(hostile), entryAssistant(hostile), entryTool('t1', { input: hostile, result: hostile })])] }))
     expect(await within(log()).findAllByText(hostile)).toHaveLength(1) // the owner's bubble, as typed
     expect(log().querySelector('.turn-assistant .turn-text').textContent).toBe('<img src=x onerror="window.__pwned=1"> not bold') // T151: Claude's ** is bold, its HTML stays text
-    fireEvent.click(within(log()).getByRole('button', { name: /Bash/ }))
+    fireEvent.click(within(log()).getByRole('button', { name: /^Ran ls/ }))
     expect(within(log()).getAllByText(hostile)).toHaveLength(3)
     expect(document.querySelector('#live-panel img')).toBeNull()
     expect(window.__pwned).toBeUndefined()
@@ -200,13 +200,13 @@ describe('the conversation (AC 2)', () => {
     expect(server.reads()).toHaveLength(before)
   })
 
-  it('a tool call is folded to its label; a click opens its input and result; an error is tagged', async () => {
+  it('a tool call is one closed line in words; a click opens its input and result; a failed one says so', async () => {
     await open(liveServer({ pages: [page([entryTool('t1', { name: 'Bash', label: 'ls', input: 'ls -la\n  indented', result: 'total 0', is_error: true }), entryTool('t2', { name: 'mcp__gh__list', label: { server: 'gh', tool: 'list' }, result: 'x' })])] }))
-    const fold = await within(log()).findByRole('button', { name: /Bash · ls/ })
+    const fold = await within(log()).findByRole('button', { name: /^Ran ls/ })
     expect(fold).toHaveAttribute('aria-expanded', 'false')
-    expect(within(log()).getByText('error')).toBeInTheDocument()
+    expect(within(log()).getByText('failed')).toBeInTheDocument()
     expect(within(log()).queryByText('total 0')).toBeNull()
-    expect(within(log()).getByRole('button', { name: /mcp__gh__list · gh · list/ })).toBeInTheDocument()
+    expect(within(log()).getByRole('button', { name: 'Used gh · list' })).toBeInTheDocument()
     fireEvent.click(fold)
     expect(fold).toHaveAttribute('aria-expanded', 'true')
     expect(within(log()).getByLabelText('Input of Bash · ls').textContent).toBe('ls -la\n  indented') // pre-wrap keeps the lines
@@ -302,8 +302,8 @@ describe('the conversation (AC 2)', () => {
       await open(server)
       await settle()
       await tick(TRANSCRIPT_POLL_MS)
-      expect(within(log()).getAllByRole('button', { name: /Bash/ })).toHaveLength(1)
-      fireEvent.click(fold(/Bash · ls/))
+      expect(within(log()).getAllByRole('button', { name: /^Ran ls/ })).toHaveLength(1)
+      fireEvent.click(fold(/^Ran ls/))
       expect(detail('Input', 'Bash · ls')).toHaveTextContent('ls -la')
       expect(detail('Result', 'Bash · ls')).toHaveTextContent('done now')
       expect(within(log()).queryByText('result of an earlier call')).toBeNull()
@@ -318,16 +318,16 @@ describe('the conversation (AC 2)', () => {
       expect(within(log()).getByRole('button', { name: /result of an earlier call/ })).toBeInTheDocument()
       await tick(TRANSCRIPT_POLL_MS)
       expect(within(log()).queryByText('result of an earlier call')).toBeNull()
-      expect(within(log()).getAllByRole('button', { name: /Bash · ls/ })).toHaveLength(1)
-      fireEvent.click(fold(/Bash · ls/))
+      expect(within(log()).getAllByRole('button', { name: /^Ran ls/ })).toHaveLength(1)
+      fireEvent.click(fold(/^Ran ls/))
       expect(detail('Input', 'Bash · ls')).toHaveTextContent('ls -la')
       expect(detail('Result', 'Bash · ls')).toHaveTextContent('the output') // a null result never replaces the one already shown
     })
 
-    it('a result without its call is shown as "result of an earlier call", with its error tag', async () => {
+    it('a result without its call is shown as "result of an earlier call", and says it failed', async () => {
       await open(liveServer({ pages: [page([{ kind: 'tool', id: 'gone', orphan: true, name: null, label: null, input: null, result: 'late output', is_error: true }])] }))
       const orphan = await within(log()).findByRole('button', { name: /result of an earlier call/ })
-      expect(within(log()).getByText('error')).toBeInTheDocument()
+      expect(within(log()).getByText('failed')).toBeInTheDocument()
       expect(within(log()).queryByText('a tool')).toBeNull()
       fireEvent.click(orphan)
       expect(detail('Result', 'result of an earlier call')).toHaveTextContent('late output')
@@ -338,7 +338,7 @@ describe('the conversation (AC 2)', () => {
   it('a long block scrolls inside itself, and a cut block says so', async () => {
     await open(liveServer({ pages: [page([entryUser('x'.repeat(16_000), { cut: true }), entryTool('t1', { result: 'y'.repeat(16_000), cut: true })])] }))
     expect(await within(log()).findAllByText('Cut at 16,000 characters')).toHaveLength(1)
-    fireEvent.click(within(log()).getByRole('button', { name: /Bash/ }))
+    fireEvent.click(within(log()).getByRole('button', { name: /^Ran ls/ }))
     expect(within(log()).getAllByText('Cut at 16,000 characters')).toHaveLength(2) // the tool call says it once, whichever block was cut
     expect(within(log()).getByLabelText('Result of Bash · ls')).toHaveClass('turn-pre') // max-height + overflow in CSS
   })
@@ -348,10 +348,10 @@ describe('the conversation (AC 2)', () => {
     const server = liveServer({ pages: [page([entryTool('t1', { result: null })], { next: 50 }), page([entryTool('t1', { result: 'done now' })], { next: 90 })] })
     await open(server)
     await settle()
-    fireEvent.click(within(log()).getByRole('button', { name: /Bash/ }))
-    expect(within(log()).getByText('No result yet.')).toBeInTheDocument()
+    fireEvent.click(within(log()).getByRole('button', { name: /^Ran ls/ }))
+    expect(within(log()).getByText('No result.')).toBeInTheDocument()
     await tick(TRANSCRIPT_POLL_MS)
-    expect(within(log()).getAllByRole('button', { name: /Bash/ })).toHaveLength(1) // not twice
+    expect(within(log()).getAllByRole('button', { name: /^Ran ls/ })).toHaveLength(1) // not twice
     expect(within(log()).getByText('done now')).toBeInTheDocument()
   })
 
@@ -456,13 +456,13 @@ describe('the conversation (AC 2)', () => {
     await settle()
     await tick(TRANSCRIPT_POLL_MS) // the result joins the call and two entries come: MAX_KEPT + 2, the trim cuts at the tool entry
     expect(within(log()).queryByText('gone two')).toBeNull()
-    expect(within(log()).getByRole('button', { name: /Bash · ls/ })).toBeInTheDocument()
+    expect(within(log()).getByRole('button', { name: /^Ran ls/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0)
     })
     expect(server.reads().find((r) => r.search.startsWith('?before')).search).toBe('?before=100') // not 60000: the call is not drawn twice
-    expect(within(log()).getAllByRole('button', { name: /Bash · ls/ })).toHaveLength(1)
+    expect(within(log()).getAllByRole('button', { name: /^Ran ls/ })).toHaveLength(1)
   })
 
   it('a tool call joined across a Load earlier page: the call on the earlier page fills the result that was alone', async () => {
@@ -475,8 +475,8 @@ describe('the conversation (AC 2)', () => {
     await open(server)
     fireEvent.click(await screen.findByRole('button', { name: 'Load earlier' }))
     await within(log()).findByText('older')
-    expect(within(log()).getAllByRole('button', { name: /Bash|result of an earlier call/ })).toHaveLength(1)
-    const fold = within(log()).getByRole('button', { name: /Bash · ls/ })
+    expect(within(log()).getAllByRole('button', { name: /^Ran ls|result of an earlier call/ })).toHaveLength(1)
+    const fold = within(log()).getByRole('button', { name: /^Ran ls/ })
     fireEvent.click(fold)
     expect(within(log()).getByLabelText('Input of Bash · ls')).toHaveTextContent('ls -la')
     expect(within(log()).getByLabelText('Result of Bash · ls')).toHaveTextContent('late output')
@@ -532,7 +532,7 @@ describe('the conversation (AC 2)', () => {
     const set = vi.spyOn(Storage.prototype, 'setItem')
     await open(liveServer({ pages: [page([entryUser('private words'), entryTool('t1', { result: 'secret output' })])] }))
     await within(log()).findByText('private words')
-    fireEvent.click(within(log()).getByRole('button', { name: /Bash/ }))
+    fireEvent.click(within(log()).getByRole('button', { name: /^Ran ls/ }))
     expect(set).not.toHaveBeenCalled()
     expect(JSON.stringify(Object.entries(window.localStorage))).not.toMatch(/private|secret output/)
     set.mockRestore()
@@ -791,7 +791,7 @@ describe('Stop of a terminal session (AC 5)', () => {
 describe('keyboard and phone (AC 7, 8)', () => {
   it('every control of the panel is a native button or box, reachable in order; Back returns the focus to the row', async () => {
     await open(liveServer({ pages: [page([entryTool('t1')])] }), { reply_bridge: true, proc: { busy: true } })
-    await within(log()).findByRole('button', { name: /Bash/ })
+    await within(log()).findByRole('button', { name: /^Ran ls/ })
     const controls = [...panel().querySelectorAll('button, textarea, input, [tabindex="0"]')]
     expect(controls.length).toBeGreaterThan(4)
     expect(panel().querySelectorAll('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])')).toHaveLength(0) // no positive tabindex

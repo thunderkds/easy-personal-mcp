@@ -1,6 +1,7 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getTranscript } from './api.js'
 import Markdown from './Markdown.jsx'
+import { groupSteps, isName, isSpawn, labelText, readTodos, stepState, stepWords, summary } from './steps.js'
 
 // The conversation of one open session (T118, FR-123, FR-128): read from the server on demand, every 2 s while this component is on the page, and
 // held in React state only. Nothing of it goes to `localStorage`, a URL or the console (DDR-0007). Every text is React text, never HTML.
@@ -8,15 +9,7 @@ export const TRANSCRIPT_POLL_MS = 2000
 export const CUT_NOTE = 'Cut at 16,000 characters'
 const NEAR_BOTTOM = 48 // px: a log scrolled further up than this is not pulled down by a new entry
 
-const isName = (v) => typeof v === 'string' && v !== ''
 const textOf = (v) => (typeof v === 'string' ? v : '')
-
-/** The call label as one line: a name, or "server · tool" for an MCP call; any other shape gives none. */
-function labelText(label) {
-  if (isName(label)) return label
-  if (label && typeof label === 'object' && isName(label.server) && isName(label.tool)) return `${label.server} · ${label.tool}`
-  return ''
-}
 
 const keep = (a, b) => (b === null || b === undefined ? a : b)
 /** A tool entry merged with the one already listed under its id, field by field: a null never replaces a value (a result may come before its call, or alone). */
@@ -165,37 +158,68 @@ function Block({ text, label }) {
   )
 }
 
-const TODO_MARK = { pending: ['○', 'pending'], in_progress: ['◐', 'in progress'], completed: ['●', 'done'] }
+const ICON = {
+  read: <path d="M4 1.8h5l3 3v9.4H4zM9 1.8v3h3" />,
+  edit: <path d="M3 13l.6-2.8 7.2-7.2 2.2 2.2-7.2 7.2z" />,
+  command: <path d="M2.5 4l4 4-4 4M8 12.5h5.5" />,
+  search: <path d="M11 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM10 10l3.5 3.5" />,
+  other: <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z" />,
+}
+ICON.agent = ICON.other
+const Icon = ({ kind }) => (
+  <svg className="turn-icon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {ICON[kind]}
+  </svg>
+)
+const Arrow = () => (
+  <svg className="turn-arrow" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 2.5L7.5 6 4 9.5" />
+  </svg>
+)
 
-/** The todos of a `TodoWrite` input (the server's pretty JSON text), or null when the text is anything else: the caller then shows the JSON (FR-133). */
-function readTodos(name, input) {
-  if (name !== 'TodoWrite' || typeof input !== 'string') return null
-  try {
-    const todos = JSON.parse(input)?.todos
-    if (!Array.isArray(todos)) return null
-    const ok = todos.every((t) => t && typeof t === 'object' && isName(t.content) && Object.hasOwn(TODO_MARK, t.status))
-    return ok ? todos.map((t) => ({ content: t.content, status: t.status })) : null
-  } catch {
-    return null // cut or escaped text is not JSON
-  }
+/** A call in words (FR-152): what moves while it runs, the words, and its state when the words do not say it. `e`: a tool entry, or an app session's own tool item. */
+export function StepWords({ e, state }) {
+  const { kind, text, name } = stepWords(e, state)
+  return (
+    <>
+      {state === 'running' ? <span className="spinner" aria-hidden="true" /> : <Icon kind={kind} />}
+      <span className="turn-words">
+        {text}
+        {name && <> <span className="turn-name">{name}</span></>}
+      </span>
+      {(kind === 'agent' || state === 'failed' || state === 'no result') && <> <span className="turn-state" data-state={state}>{state}</span></>}
+    </>
+  )
 }
 
-/** One tool call: folded to its label; a click opens its input and its result. A TodoWrite call with a readable list shows it as a checklist, always. */
-function Tool({ e, log, onOpenLog }) {
-  const [open, setOpen] = useState(false)
+/** The end of the conversation while its session, or the sub-agent whose log it is, works. */
+export const Working = () => (
+  <li className="turn turn-working">
+    <span className="turn-dots" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+    Claude is working
+  </li>
+)
+
+const TODO_MARK = { pending: ['○', 'pending'], in_progress: ['◐', 'in progress'], completed: ['●', 'done'] }
+
+/**
+ * One tool call: a closed line in words; a click opens its tool name, its input and its result. A TodoWrite call with a readable list shows it as a checklist,
+ * always. A sub-agent's call is a card with *Open log* when its log is known. `grouped`: it is a step of an open group.
+ */
+const Tool = memo(function Tool({ e, state, open, grouped, log, onToggle, onOpenLog }) {
   const todos = readTodos(e.name, e.input)
-  const orphan = e.orphan === true && !isName(e.name)
-  const label = orphan ? 'result of an earlier call' : [isName(e.name) ? e.name : 'a tool', labelText(e.label)].filter(Boolean).join(' · ')
+  const label = e.orphan === true && !isName(e.name) ? 'result of an earlier call' : [isName(e.name) ? e.name : 'a tool', labelText(e.label)].filter(Boolean).join(' · ')
   const input = textOf(e.input)
   const result = textOf(e.result)
   return (
-    <li className="turn turn-tool-call" data-error={e.is_error === true || undefined}>
-      <button type="button" className="turn-fold" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="live-arrow" aria-hidden="true">
-          {open ? '▾' : '▸'}
-        </span>
-        <span className="live-label">{label}</span>
-        {e.is_error === true && <span className="live-tag error">error</span>}
+    <li className={`turn turn-tool-call${isSpawn(e) ? ' turn-agent' : ''}`} data-grouped={grouped || undefined}>
+      <button type="button" className="turn-fold" data-k={e.k} aria-expanded={open} onClick={() => onToggle(e.k, grouped)}>
+        <StepWords e={e} state={state} />
+        <Arrow />
       </button>
       {log && (
         <button type="button" className="turn-open" onClick={() => onOpenLog(log)}>
@@ -217,19 +241,56 @@ function Tool({ e, log, onOpenLog }) {
       )}
       {open && (
         <div className="turn-detail">
+          <span className="turn-tool-name">{label}</span>
           {!todos && (
             <>
-              <span className="turn-who">Input</span>
+              <span className="turn-who">{e.name === 'Bash' ? 'Command' : 'Input'}</span>
               {input ? <Block text={input} label={`Input of ${label}`} /> : <span className="muted">No input.</span>}
             </>
           )}
           <span className="turn-who">Result</span>
-          {result ? <Block text={result} label={`Result of ${label}`} /> : <span className="muted">{e.result === null || e.result === undefined ? 'No result yet.' : 'Empty result.'}</span>}
+          {result ? <Block text={result} label={`Result of ${label}`} /> : <span className="muted">{e.result !== null && e.result !== undefined ? 'Empty result.' : state === 'running' ? 'No result yet.' : 'No result.'}</span>}
           {e.cut === true && <span className="muted turn-cut">{CUT_NOTE}</span>}
         </div>
       )}
     </li>
   )
+})
+
+/** Two or more finished calls in a row as one line. The steps of an open one are the next items of the log, so a step keeps its place on the page when it joins. */
+const Group = memo(function Group({ group, open, onToggle }) {
+  return (
+    <li className="turn turn-group">
+      <button type="button" className="turn-fold" data-group={group.key} aria-expanded={open} onClick={() => onToggle(group.steps, open)}>
+        <Icon kind={stepWords(group.steps[0], 'finished').kind} />
+        <span className="turn-words">{summary(group.steps)}</span>
+        <Arrow />
+      </button>
+    </li>
+  )
+})
+
+/** What the owner opened, by the entries' own keys `k`: steps that show their input, and steps whose group shows its steps. A group is open when one of its steps is in `groups`. */
+function useOpened() {
+  const [opened, setOpened] = useState({ steps: new Set(), groups: new Set() })
+  const change = (edit) =>
+    setOpened((old) => {
+      const next = { steps: new Set(old.steps), groups: new Set(old.groups) }
+      edit(next)
+      return next
+    })
+  const onStep = useCallback(
+    (k, grouped) =>
+      change(({ steps, groups }) => {
+        if (!steps.delete(k)) {
+          steps.add(k)
+          groups.add(k) // when this step joins a group later, the group is open round it
+        } else if (!grouped) groups.delete(k)
+      }),
+    [],
+  )
+  const onGroup = useCallback((list, open) => change(({ groups }) => list.forEach((e) => (open ? groups.delete(e.k) : groups.add(e.k)))), [])
+  return [opened, onStep, onGroup]
 }
 
 const WHO = { user: 'You', reply: 'Reply from the app', assistant: 'Claude', prompt: 'Prompt' }
@@ -255,16 +316,14 @@ export function Message({ kind, text, cut, prompted }) {
   )
 }
 
-const SPAWNS = ['Agent', 'Task'] // the tool names whose call starts a sub-agent (FR-130)
 const KINDS = ['user', 'reply', 'assistant', 'tool', 'skipped'] // the entry kinds the route gives (`kind`, FR-123); any other draws nothing
 export const undrawable = (n, m) => `${n} of ${m} entries cannot be shown on this page.` // AC 5: entries whose kind this page does not know
 
-const Entry = memo(function Entry({ e, prompted, log, onOpenLog }) {
+const Entry = memo(function Entry({ e, prompted, grouped }) {
   if (e.kind === 'user' || e.kind === 'reply' || e.kind === 'assistant') return <Message kind={e.kind} text={e.text} cut={e.cut} prompted={prompted} />
-  if (e.kind === 'tool') return <Tool e={e} log={log} onOpenLog={onOpenLog} />
   if (e.kind === 'skipped') {
     const n = Number.isInteger(e.count) && e.count > 0 ? e.count : 1
-    return <li className="turn muted turn-skipped">{n === 1 ? '1 other record' : `${n} other records`}</li>
+    return <li className="turn muted turn-skipped" data-grouped={grouped || undefined}>{n === 1 ? '1 other record' : `${n} other records`}</li>
   }
   return null // a kind this page does not know shows nothing
 })
@@ -272,11 +331,15 @@ const Entry = memo(function Entry({ e, prompted, log, onOpenLog }) {
 /**
  * The log of one session. `children` is drawn while the conversation loads and when it cannot be read (a gone file, an older server): the panel gives the tool
  * calls seen since the page opened. Give it `key={sessionId}`.
- * `agent` (FR-130): the id of the sub-agent whose log this is, none for the main thread. `logs`: a Map from a call id to the sub-agent id that call started;
- * an `Agent` / `Task` entry whose id is in it gets *Open log*, which calls `onOpenLog(agent id)`.
+ * `agent` (FR-130): the id of the sub-agent whose log this is, none for the main thread. `subs`: a Map from a call id to the sub-agent `{id, state}` that call
+ * started; an `Agent` / `Task` entry whose id is in it says that state and gets *Open log*, which calls `onOpenLog(agent id)`.
+ * `working` (FR-152): whoever writes this log works now; a call with no result is running only then.
  */
-export default function Transcript({ sessionId, agent, logs, onOpenLog, children }) {
+export default function Transcript({ sessionId, agent, subs, working = false, onOpenLog, children }) {
   const [t, loadEarlier] = useTranscript(sessionId, agent)
+  const [opened, onStep, onGroup] = useOpened()
+  const lines = useMemo(() => groupSteps(t.entries), [t.entries])
+  const focused = useRef(null) // the closed or open line of a step that has the focus
   const log = useRef(null)
   const stick = useRef(true) // a log at the bottom follows new entries; one scrolled up stays where the owner left it
   const last = t.entries.at(-1)?.k
@@ -284,7 +347,20 @@ export default function Transcript({ sessionId, agent, logs, onOpenLog, children
   useEffect(() => {
     const el = log.current
     if (el && stick.current) el.scrollTop = el.scrollHeight
-  }, [last])
+  }, [last, working])
+  const follow = (el) => {
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
+  }
+  useLayoutEffect(() => {
+    if (log.current) follow(log.current) // a line opened at the bottom is being read: the next entry does not pull it away
+  }, [opened])
+  useLayoutEffect(() => {
+    const el = focused.current
+    if (!el || el.isConnected) return
+    focused.current = null
+    const group = lines.find((x) => x.steps?.some((e) => String(e.k) === el.dataset.k))
+    if (group && document.activeElement === document.body) log.current?.querySelector(`[data-group="${group.key}"]`)?.focus({ preventScroll: true }) // it went into a closed group
+  }, [lines])
   if (t.status === 'loading')
     return (
       <>
@@ -299,6 +375,12 @@ export default function Transcript({ sessionId, agent, logs, onOpenLog, children
         {children}
       </>
     )
+  const draw = (e, grouped) => {
+    if (e.kind !== 'tool') return <Entry key={e.k} e={e} prompted={isName(agent)} grouped={grouped} />
+    const sub = isSpawn(e) && isName(e.id) ? subs?.get(e.id) : undefined
+    const state = isSpawn(e) && e.is_error !== true ? (sub?.state ?? 'state unknown') : stepState(e, working)
+    return <Tool key={e.k} e={e} state={state} open={opened.steps.has(e.k)} grouped={grouped} log={sub?.id} onToggle={onStep} onOpenLog={onOpenLog} />
+  }
   return (
     <>
       {t.stale && <p role="status" className="muted">Cannot refresh the conversation right now. Showing the last answer.</p>}
@@ -308,9 +390,12 @@ export default function Transcript({ sessionId, agent, logs, onOpenLog, children
         aria-label="Conversation"
         className="session-log"
         tabIndex={0}
-        onScroll={(ev) => {
-          const el = ev.currentTarget
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM
+        onScroll={(ev) => follow(ev.currentTarget)}
+        onFocus={(ev) => {
+          focused.current = ev.target.dataset.k ? ev.target : null
+        }}
+        onBlur={() => {
+          focused.current = null
         }}
       >
         {t.start !== null && t.start > 0 && (
@@ -322,9 +407,12 @@ export default function Transcript({ sessionId, agent, logs, onOpenLog, children
         )}
         {t.entries.length === 0 && <li className="muted">Nothing yet.</li>}
         {unknown > 0 && <li className="muted">{undrawable(unknown, t.entries.length)}</li>}
-        {t.entries.map((e) => (
-          <Entry key={e.k} e={e} prompted={isName(agent)} log={e.kind === 'tool' && SPAWNS.includes(e.name) && isName(e.id) ? logs?.get(e.id) : undefined} onOpenLog={onOpenLog} />
-        ))}
+        {lines.flatMap((line) => { // one flat list: a step that joins a group stays the same item of the page, with its focus and its scroll place
+          if (line.entry) return draw(line.entry, false)
+          const open = line.steps.some((e) => opened.groups.has(e.k))
+          return [<Group key={line.key} group={line} open={open} onToggle={onGroup} />, ...(open ? line.entries.map((e) => draw(e, true)) : [])]
+        })}
+        {working && <Working />}
       </ol>
     </>
   )

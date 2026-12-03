@@ -8,7 +8,7 @@ import { PendingAnswer } from './PendingAnswer.jsx'
 import PromptCard, { readPrompt } from './PromptCard.jsx'
 import SessionName, { titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
-import { Message } from './Transcript.jsx'
+import { Message, StepWords, Working } from './Transcript.jsx'
 
 // The one panel of the Live view (T118, FR-128): header, the conversation, the cards pinned above the composer, the composer and the controls,
 // for an app session and for a terminal session alike. The text is React text, never HTML; it is held in React state only: nothing is written to
@@ -26,11 +26,10 @@ const ID_CHARS = 8
 
 const isEnded = (a) => a.state === 'ended'
 
-/** The call label as one line of text: a name, or "server · tool" for an MCP call; anything else gives none. */
-function labelText(label) {
-  if (typeof label === 'string') return label
-  if (label && typeof label === 'object' && typeof label.server === 'string' && typeof label.tool === 'string') return `${label.server} · ${label.tool}`
-  return ''
+/** Claude works in this session now (FR-152): an app session by its state; a terminal session by its process file, unless it waits for the owner. */
+function isWorking(s, app) {
+  if (app) return app.state === 'working'
+  return s.proc?.busy === true && !s.pending && !s.reply && !s.attention.some((a) => a.state === 'waiting' || a.state === 'your_turn')
 }
 
 /** The answer fields of a prompt card as the route takes them: a question's answers by its text, else allow or deny with the note. */
@@ -79,19 +78,14 @@ function PendingPrompt({ item, sessionId, onChange }) {
 }
 
 /** One item of an app session's own conversation (shown before its Claude session id is known). A pending prompt is one line here. */
-function Turn({ item }) {
+function Turn({ item, working }) {
   if (item.kind === 'user' || item.kind === 'assistant') return <Message kind={item.kind} text={item.text} />
-  if (item.kind === 'tool') {
-    const label = labelText(item.label)
+  if (item.kind === 'tool')
     return (
       <li className="turn turn-tool">
-        <span className="live-label">{[typeof item.name === 'string' ? item.name : 'a tool', label].filter(Boolean).join(' · ')}</span>
-        <span className="live-tag" data-outcome={item.outcome}>
-          {typeof item.outcome === 'string' ? item.outcome : ''}
-        </span>
+        <StepWords e={item} state={item.outcome === 'error' ? 'failed' : item.outcome !== 'running' ? 'finished' : working ? 'running' : 'no result'} />
       </li>
     )
-  }
   if (item.kind !== 'prompt') return null
   const what = { question: 'Question', plan: 'Plan', tool: 'Permission request' }[item.type] ?? 'Prompt'
   return (
@@ -392,6 +386,7 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
   const appState = app ? (ended ? `${STATES.ended}${app.reason ? `: ${app.reason}` : ''}` : (STATES[app.state] ?? '')) : ''
   const termState = s.proc ? (s.proc.busy ? 'busy' : 'idle') : ''
   const branch = app ? (app.worktree ? (app.branch ?? 'not created') : null) : typeof s.branch === 'string' && s.branch ? s.branch : null
+  const working = !gone && isWorking(s, app)
   const fork = !app && s.last_ts ? now - Date.parse(s.last_ts) < 120_000 : false // the server's resume check: a record in the last 2 minutes
   return (
     <section
@@ -495,15 +490,16 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
       {!app && id && onResume && fork && <p className="muted live-fork-note">{FORK_NOTE}</p>}
       {lead}
       {id ? (
-        <Conversation key={id} sessionId={id}>
+        <Conversation key={id} sessionId={id} working={working} live={!gone && !ended}>
           {fallback}
         </Conversation>
       ) : (
         <ol role="log" aria-label="Conversation" className="session-log" tabIndex={0}>
           {(app?.items ?? []).length === 0 && <li className="muted">The conversation shows when Claude starts the session.</li>}
           {(app?.items ?? []).map((item, i) => (
-            <Turn key={item.kind === 'prompt' && item.prompt_id ? `p-${item.prompt_id}` : i} item={item} />
+            <Turn key={item.kind === 'prompt' && item.prompt_id ? `p-${item.prompt_id}` : i} item={item} working={working} />
           ))}
+          {working && <Working />}
         </ol>
       )}
       {!gone && (s.pending || pending.length > 0 || notice) && (
