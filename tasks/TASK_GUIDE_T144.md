@@ -93,10 +93,10 @@ Give the program search the home and the `PATH` as inputs, as `find_claude` does
 
 ## Edge Case Checklist
 
-- [ ] The switch is already in the wanted state (easy-brain changed elsewhere): success, not "unchanged" — compare with the wanted state
-- [ ] An empty `PATH` entry or an empty `HOME` never finds a program in the current folder
-- [ ] `config.json` is missing or not supported: the switch is disabled
-- [ ] Stale references: README and `PROJECT_SPEC.md` tab or route lists
+- [x] The switch is already in the wanted state (easy-brain changed elsewhere): success, not "unchanged" — compare with the wanted state
+- [x] An empty `PATH` entry or an empty `HOME` never finds a program in the current folder
+- [x] `config.json` is missing or not supported: the switch is disabled
+- [x] Stale references: README and `PROJECT_SPEC.md` tab or route lists
 
 ## Files to Change (Predicted)
 
@@ -120,7 +120,7 @@ Route tests with a fake program in a temp home, page tests. On the real machine,
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
+- [x] Implementation done, test first
 - [ ] `code-review` run; `security-review` run (Medium risk)
 - [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T144.md`
 - [ ] `verify` run on the real app

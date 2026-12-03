@@ -57,20 +57,19 @@ pub(crate) struct Brain {
 }
 
 impl Brain {
-    /// The real one: this process's `HOME` (an empty one is none) and `PATH`.
+    /// The real one: this process's `HOME` and `PATH`.
     pub(crate) fn system() -> Self {
         Brain::new(
-            std::env::var_os("HOME")
-                .filter(|home| !home.is_empty())
-                .map(PathBuf::from),
+            std::env::var_os("HOME").map(PathBuf::from),
             std::env::var_os("PATH"),
             LIMIT,
         )
     }
 
+    /// An empty `home` is none.
     pub(crate) fn new(home: Option<PathBuf>, search: Option<OsString>, limit: Duration) -> Self {
         Brain {
-            home,
+            home: home.filter(|home| !home.as_os_str().is_empty()),
             search,
             limit,
             run: Mutex::new(()),
@@ -387,6 +386,8 @@ mod tests {
             let brain = Brain::new(None, Some(search.into()), LIMIT);
             assert_eq!(brain.program(), None, "{search:?}");
         }
+        // an empty `HOME` is no home: joined, it would give `.cargo/bin/easy-brain` under the current folder
+        assert_eq!(Brain::new(Some(PathBuf::new()), None, LIMIT).home, None);
         let exe = home.put("pathdir", "");
         assert_eq!(home.brain(LIMIT).program(), Some(exe));
     }

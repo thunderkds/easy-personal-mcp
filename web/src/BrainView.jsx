@@ -147,7 +147,7 @@ function Switch({ data, reread }) {
       <div className="card brain-confirm" role="group" aria-labelledby={id}>
         <h2 id={id} ref={heading} tabIndex={-1}>{`Turn the brain ${asked}?`}</h2>
         <p>
-          {asked === 'off' ? 'easy-brain starts and sends no more work until you turn it on again.' : 'easy-brain may start and send work again.'} Sessions that are
+          {asked === 'off' ? 'easy-brain stops starting and sending work until you turn it on again.' : 'easy-brain may start and send work again.'} Sessions that are
           already running keep running.
         </p>
         <div className="actions">

@@ -292,6 +292,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     await click(first)
     expect(server.posts()).toHaveLength(0)
     const ask = screen.getByRole('group', { name: `${first}?` })
+    expect(ask).toHaveTextContent(on ? 'easy-brain may start and send work again.' : 'easy-brain stops starting and sending work until you turn it on again.')
     expect(ask).toHaveTextContent('Sessions that are already running keep running.')
     expect(screen.getByRole('heading', { name: `${first}?` })).toHaveFocus()
     const gets = server.gets()
