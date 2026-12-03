@@ -69,9 +69,9 @@ Read `PROJECT_SPEC.md`, this file, `docs/ddr/0012-brain-page-files-only.md`, PRD
 (cd rust && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && python3 parity/leak_rust.py) && (cd web && npm test && npm run build)
 ```
 
-### Evidence
+### Evidence (filled by reviewer at Stage 4/5)
 
-Filled by the reviewer in `tasks/TASK_REVIEW_T144.md`.
+> **Moved.** Filled by the reviewer at Stage 4/5 in `tasks/TASK_REVIEW_T144.md`.
 
 ## UI / Design Acceptance Criteria
 
