@@ -16,9 +16,9 @@
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
 
 ### In Progress
-- [ ] **T146** — Brain page 4 — Readable report with a read-only "Needs you" block | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T146.md` (2026-12-03); Depends on T144; PRD FR-146, question 51, DDR-0012; plan name EP-1; run it before T145; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T146`, branch `T146` from `main` (`04635f8`)
 
 ### Ready for Review
+- [ ] **T146** — Brain page 4 — Readable report with a read-only "Needs you" block | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T146.md` (2026-12-03); Depends on T144; PRD FR-146, question 51, DDR-0012; plan name EP-1; run it before T145; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T146`, branch `T146` from `main` (`04635f8`); reviewed PASS on `c92b492` (`tasks/TASK_REVIEW_T146.md`)
 
 ### Done
 - [x] **T144** — Brain page 2 — on/off switch that runs the installed `easy-brain` | Supervisor | C1 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T144.md` (2026-12-02); Depends on T143; PRD FR-144, DDR-0012; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T144`, branch `T144` from `main` (`28cd45a`); reviewed PASS on `c768fab` (`tasks/TASK_REVIEW_T144.md`); auto verify pass on `14af5c8`; merged `d42a949` (local, not pushed) by the brain, because the merge gate did not find the verify record from the worktree session; Done 2026-12-03 by hand, allowed by the owner: Gate 5 refused only because the test runs are in the worktree's trace file; the check on the real brain is open (owner)
