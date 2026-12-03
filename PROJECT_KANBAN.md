@@ -9,7 +9,6 @@
 ## Board
 
 ### Todo
-- [ ] **T146** — Brain page 4 — Readable report with a read-only "Needs you" block | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T146.md` (2026-12-03); Depends on T144; PRD FR-146, question 51, DDR-0012; plan name EP-1; run it before T145
 - [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
 - [ ] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files)
 - [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3
@@ -17,6 +16,7 @@
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
 
 ### In Progress
+- [ ] **T146** — Brain page 4 — Readable report with a read-only "Needs you" block | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T146.md` (2026-12-03); Depends on T144; PRD FR-146, question 51, DDR-0012; plan name EP-1; run it before T145; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T146`, branch `T146` from `main` (`04635f8`)
 
 ### Ready for Review
 
