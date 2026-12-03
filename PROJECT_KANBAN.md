@@ -9,13 +9,13 @@
 ## Board
 
 ### Todo
-- [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012
 - [ ] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files)
 - [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3
 - [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
 
 ### In Progress
+- [ ] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T145`, branch `T145` from `main` (`787654c`)
 
 ### Ready for Review
 
