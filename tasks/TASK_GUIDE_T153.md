@@ -43,7 +43,7 @@ Those are the owner's decisions. Everything else in this guide is the Supervisor
 
 ## Dependencies & Reachability
 
-**Depends on**: T152, T154 — the steps and cards inside the frame (T152); the Brain chat place, which is the first thing of the list and stays so in the narrow column (T154)
+**Depends on**: T152 and T154 — the steps and cards inside the frame, and the Brain chat place, the first thing of the list
 
 **Entry point**: `<SessionPanel>` in `web/src/SessionPanel.jsx`, opened from a row of Live
 
