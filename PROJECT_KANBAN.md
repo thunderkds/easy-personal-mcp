@@ -17,9 +17,9 @@
 - [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`
 
 ### In Progress
-- [ ] **T151** — Live chat 1 — Chat look: bubbles and formatted text in the conversation | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T151.md` (2026-12-03); Depends on T145; PRD FR-151, question 52; design `docs/design/live-chat/`; branch `T151`; may run beside T147 to T150; started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T151`, branch `T151` from `main` (`3b36f51c`)
 
 ### Ready for Review
+- [ ] **T151** — Live chat 1 — Chat look: bubbles and formatted text in the conversation | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T151.md` (2026-12-03); Depends on T145; PRD FR-151, question 52; design `docs/design/live-chat/`; branch `T151`; may run beside T147 to T150; started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T151`, branch `T151` from `main` (`3b36f51c`); reviewed PASS on `76cc6f81` (`tasks/TASK_REVIEW_T151.md`)
 
 ### Done
 - [x] **T145** — Brain page 3 — Open the brain chat in Live | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T145.md` (2026-12-02); Depends on T143; PRD FR-145, DDR-0012; started 2026-12-03 ([admin], nothing pushed): worktree `easy-personal-mcp/T145`, branch `T145` from `main` (`787654c`); reviewed PASS on `48d97af` (`tasks/TASK_REVIEW_T145.md`); auto verify pass on `a9759e9`; merged `6f87e827` (local, not pushed) by the brain under the [admin] tag; Done 2026-12-03 by hand under the owner's rule (until T410 of the kit is finished): only the false Gate 5 message stopped the hook, because the test runs are in the worktree's trace file (`T145/memory/event-trace/T145.jsonl`), not in the main checkout's; open for the owner: one click with the real brain chat
