@@ -11,8 +11,11 @@
 ### Todo
 - [ ] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files)
 - [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3
-- [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4
+- [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4; waits for easy-brain's T036 to be installed (its question files, T034, are installed)
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
+- [ ] **T151** — Live chat 1 — Chat look: bubbles and formatted text in the conversation | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T151.md` (2026-12-03); Depends on T145; PRD FR-151, question 52; design `docs/design/live-chat/`; branch `T151`; may run beside T147 to T150
+- [ ] **T152** — Live chat 2 — Steps in plain words: one line for a run of steps, running steps, sub-agent cards | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T152.md` (2026-12-03); Depends on T151; PRD FR-152, question 52; design `docs/design/live-chat/`; branch `T152`
+- [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`
 
 ### In Progress
 
@@ -198,7 +201,7 @@
 
 ## Blocked
 
-- T149: waits for the question files of the other repo
+- T149: waits for easy-brain's T036 to be installed (its question files, T034, are installed)
 - T150: waits for the start and stop commands of the other repo
 
 ---

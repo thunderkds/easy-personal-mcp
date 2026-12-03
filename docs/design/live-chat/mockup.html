@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live as a chat screen (mock-up)</title>
+<style>
+@font-face{font-family:'Inter';font-weight:400;src:url('../../../web/src/fonts/inter-latin-400-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter';font-weight:500;src:url('../../../web/src/fonts/inter-latin-500-normal.woff2') format('woff2')}
+@font-face{font-family:'Inter';font-weight:600;src:url('../../../web/src/fonts/inter-latin-600-normal.woff2') format('woff2')}
+@font-face{font-family:'IBM Plex Mono';font-weight:400;src:url('../../../web/src/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2')}
+/* Colours, sizes and spaces are the app's own tokens (web/src/tokens.css). The app is dark only. */
+:root{color-scheme:dark;--font-sans:'Inter',system-ui,sans-serif;--font-mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+--fs-label:.875rem;--fs-body:1rem;--fs-section:1.125rem;--fs-h2:1.25rem;--space-1:.25rem;--space-2:.5rem;--space-3:.75rem;--space-4:1rem;--space-5:1.25rem;--space-6:1.5rem;--space-7:1.75rem;
+--radius:8px;--radius-sm:6px;--color-bg:#121413;--color-input:#0e100f;--color-raised:#181b1a;--color-selected:#1f2321;--color-border:#262b29;--color-divider:#1f2321;--color-control:#2c3230;
+--color-heading:#eaedea;--color-text:#dce0dd;--color-nav:#b5bcb7;--color-secondary:#abb3ae;--color-muted:#8c9590;--color-accent:#3cf5a8;--color-accent-soft:#3cf5a814;--color-accent-line:#3cf5a859;--color-link:#7eddb0;--color-amber:#e3b66b;--color-red:#e8968f;--bar:2.75rem}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--color-bg);color:var(--color-text);font:400 var(--fs-body)/1.5 var(--font-sans);overflow:hidden}
+button,select,textarea,input{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+:focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+.btn{min-height:34px;padding:0 14px;border:1px solid var(--color-control);border-radius:var(--radius-sm);background:none;color:var(--color-text)}
+.btn:hover{background:var(--color-raised)}
+.btn.primary{border-color:transparent;background:var(--color-accent);color:var(--color-input);font-weight:500}
+.btn.danger{color:var(--color-red)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* the strip that is not part of the app */
+.mock{display:flex;align-items:center;gap:var(--space-3);height:var(--bar);padding:0 var(--space-4);background:var(--color-selected);font-size:var(--fs-label);color:var(--color-secondary)}
+.mock span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mock button{min-height:30px;padding:0 10px;border:1px solid var(--color-control);border-radius:var(--radius-sm);background:none;white-space:nowrap}
+.mock button[aria-pressed=true]{border-color:var(--color-accent-line);color:var(--color-accent)}
+/* app shell */
+.shell{display:grid;grid-template-columns:14.5rem minmax(0,1fr);height:calc(100dvh - var(--bar))}
+.sidebar{display:flex;flex-direction:column;gap:var(--space-5);padding:var(--space-5) var(--space-4);border-right:1px solid var(--color-divider);overflow:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:0 var(--space-2);font-size:1.1875rem;font-weight:600;color:var(--color-heading)}
+.brand svg{color:var(--color-accent)}
+.nav small{display:block;padding:var(--space-2);font:400 var(--fs-label) var(--font-mono);color:var(--color-muted)}
+.nav a{display:block;padding:var(--space-2) 10px;border-radius:var(--radius-sm);color:var(--color-nav)}
+.nav a.on{background:var(--color-accent-soft);color:var(--color-accent);box-shadow:inset 0 0 0 1px var(--color-accent-line);font-weight:500}
+.content{display:flex;flex-direction:column;min-width:0;min-height:0}
+.topbar{display:flex;align-items:center;gap:14px;flex:none;height:3.5rem;padding:0 var(--space-5);border-bottom:1px solid var(--color-divider);font-size:var(--fs-section);font-weight:600;color:var(--color-heading)}
+.topbar em{margin-left:auto;padding:2px 10px;border:1px solid var(--color-control);border-radius:var(--radius-sm);font:400 var(--fs-label) var(--font-sans);color:var(--color-amber)}
+.topbar em.only-work{color:var(--color-secondary)}
+.menu{display:none;place-items:center;width:36px;height:36px;border:1px solid var(--color-control);border-radius:var(--radius-sm);background:none;color:var(--color-secondary)}
+.live{flex:1;display:grid;grid-template-columns:16rem minmax(0,1fr);min-height:0;min-width:0}
+.list{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-4) var(--space-3);border-right:1px solid var(--color-divider);overflow:auto}
+.list h2{display:flex;justify-content:space-between;align-items:center;margin:0 0 var(--space-2);padding:0 var(--space-2);font-size:var(--fs-section);color:var(--color-heading)}
+.list h2 .btn{font-size:var(--fs-body);font-weight:400}
+.row{display:block;width:100%;padding:var(--space-2) var(--space-3);border:1px solid transparent;border-radius:var(--radius);background:none;text-align:left}
+.row:hover{background:var(--color-raised)}
+.row.on{background:var(--color-selected)}
+.row b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--color-heading)}
+.row span{font-size:var(--fs-label);color:var(--color-muted)}
+.row .need{color:var(--color-amber)} .row .work{color:var(--color-accent)}
+/* chat */
+.chat{display:flex;flex-direction:column;min-width:0;min-height:0}
+.head{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-3) var(--space-5);border-bottom:1px solid var(--color-divider)}
+.head .name{flex:1;min-width:0}
+.head h1{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-body);font-weight:600;color:var(--color-heading)}
+.head p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--fs-label);color:var(--color-muted)}
+.back{display:none}
+.log{flex:1;min-height:0;overflow-y:auto;padding:var(--space-6) var(--space-5) var(--space-5);scrollbar-color:var(--color-control) transparent}
+.col{display:flex;flex-direction:column;gap:var(--space-5);width:100%;max-width:46rem;margin-inline:auto;min-width:0}
+.earlier{align-self:center;font-size:var(--fs-label);color:var(--color-secondary)}
+.you{align-self:flex-end;max-width:82%;padding:10px var(--space-4);border-radius:16px;background:var(--color-selected);color:var(--color-heading);white-space:pre-wrap;overflow-wrap:anywhere}
+.said{line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.said>*{margin:0 0 var(--space-3)} .said>*:last-child{margin-bottom:0}
+.said h2{margin-top:var(--space-1);font-size:var(--fs-section);line-height:1.4;color:var(--color-heading)}
+.said ul,.said ol{padding-left:1.4rem} .said li{margin:var(--space-1) 0} .said li::marker{color:var(--color-muted)}
+.said code{padding:1px 5px;border-radius:4px;background:var(--color-selected);font:400 .9375rem var(--font-mono)}
+pre{margin:0;padding:var(--space-3) var(--space-4);border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-input);font:400 .9375rem/1.55 var(--font-mono);color:var(--color-text);overflow:auto}
+.said pre code{padding:0;background:none}
+/* steps */
+.steps{display:flex;flex-direction:column;gap:2px;min-width:0}
+details>summary{display:flex;align-items:center;gap:10px;min-height:34px;padding:3px var(--space-2);margin-left:calc(-1*var(--space-2));border-radius:var(--radius-sm);color:var(--color-secondary);list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:hover{background:var(--color-raised);color:var(--color-text)}
+summary .ic{flex:none;width:16px;height:16px;color:var(--color-muted)}
+summary .what{min-width:0;overflow-wrap:anywhere} summary code{font:400 .9375rem var(--font-mono);color:var(--color-text)}
+summary .chev{flex:none;width:12px;height:12px;color:var(--color-muted);transition:transform .12s} details[open]>summary .chev{transform:rotate(90deg)}
+.bad{color:var(--color-red);font-size:var(--fs-label)}
+.in{display:flex;flex-direction:column;gap:var(--space-2);margin:var(--space-1) 0 var(--space-3) 7px;padding-left:var(--space-4);border-left:1px solid var(--color-control);min-width:0}
+.in pre{max-height:16rem;white-space:pre-wrap;overflow-wrap:anywhere}
+.in .lbl{font-size:var(--fs-label);color:var(--color-muted)}
+.spin{flex:none;width:14px;height:14px;margin:1px;border:2px solid var(--color-control);border-top-color:var(--color-accent);border-radius:50%;animation:s 1s linear infinite}
+@keyframes s{to{transform:rotate(1turn)}}
+.agent{display:flex;align-items:center;gap:10px;padding:10px var(--space-3);border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-raised);min-width:0}
+.agent div{flex:1;min-width:0} .agent b{display:block;font-weight:500;color:var(--color-heading)} .agent small{font-size:var(--fs-label);color:var(--color-muted)}
+.working{display:flex;align-items:center;gap:10px;color:var(--color-secondary)}
+.dots{display:inline-flex;gap:4px}.dots i{width:6px;height:6px;border-radius:50%;background:var(--color-accent);animation:d 1.2s infinite}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes d{0%,60%,100%{opacity:.25}30%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.spin,.dots i{animation:none}}
+/* bottom */
+.foot{padding:0 var(--space-5) var(--space-4)}
+.foot .col{gap:var(--space-3)}
+.ask{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:1px solid var(--color-amber);border-radius:12px;background:var(--color-raised)}
+.ask p{margin:0;font-weight:500;color:var(--color-heading)}
+.ask input{width:100%;height:36px;padding:0 10px;border:1px solid var(--color-control);border-radius:var(--radius-sm);background:var(--color-input)}
+.ask label{font-size:var(--fs-label);color:var(--color-muted)}
+.acts{display:flex;flex-wrap:wrap;gap:var(--space-2)} .acts .btn{padding-block:5px;text-align:left}
+.box{border:1px solid var(--color-control);border-radius:16px;background:var(--color-raised)}
+.box:focus-within{border-color:var(--color-accent-line)}
+.box textarea{display:block;width:100%;min-height:52px;padding:14px var(--space-4) 4px;border:0;outline:0;background:none;resize:none}
+.box textarea::placeholder{color:var(--color-muted);opacity:1}
+.tools{display:flex;align-items:center;gap:var(--space-1);padding:var(--space-2) var(--space-2) var(--space-2) var(--space-3)}
+.tools select{min-width:0;height:34px;padding:0 4px;border:0;border-radius:var(--radius-sm);background:var(--color-raised);font-size:var(--fs-label);color:var(--color-secondary)}
+.tools .sp{flex:1}
+.int svg{display:none}
+.send{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:10px;background:var(--color-accent);color:var(--color-input)}
+body[data-state=working] .only-ask,body[data-state=ask] .only-work{display:none!important}
+@media (max-width:1023px){.shell{grid-template-columns:minmax(0,1fr)}.sidebar{display:none}.menu{display:grid}}
+@media (max-width:767px){
+ .live{grid-template-columns:minmax(0,1fr)}.list{display:none}.back{display:grid;place-items:center;width:44px;height:44px;margin-left:-12px;border:0;background:none;color:var(--color-secondary)}
+ .head{gap:var(--space-2);padding:var(--space-1) var(--space-4)}.head .hide{display:none}.btn{min-height:44px}
+ .log{padding:var(--space-4)}.foot{padding:0 var(--space-3) var(--space-3)}.you{max-width:90%}
+ summary{min-height:44px}.send{width:44px;height:44px}.int{display:grid;place-items:center;width:44px;padding:0}.int span{display:none}.int svg{display:block}.tools select{height:44px}
+ .mock span{display:none}.mock button{flex:1}
+ .ask{padding:var(--space-3)} .ask input{height:44px}
+}
+</style>
+</head>
+<body data-state="ask">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="file" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4zM9 1.8v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+<symbol id="cmd" viewBox="0 0 16 16"><path d="M2.5 4l4 4-4 4M8 12.5h5.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="pen" viewBox="0 0 16 16"><path d="M3 13l.6-2.8 7.2-7.2 2.2 2.2-7.2 7.2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+<symbol id="chev" viewBox="0 0 12 12"><path d="M4 2.5L7.5 6 4 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+<div class="mock"><span>Mock-up with made-up data. This strip is not part of the app.</span>
+<button data-set="ask" aria-pressed="true">Asks permission</button><button data-set="working" aria-pressed="false">Working</button></div>
+<div class="shell">
+<aside class="sidebar">
+ <div class="brand"><svg width="24" height="24" viewBox="0 0 26 26" fill="none"><rect x="1.5" y="1.5" width="23" height="23" rx="5" stroke="currentColor" stroke-width="1.5"/><circle cx="13" cy="10" r="3.2" stroke="currentColor" stroke-width="1.4"/><path d="M7 19.5c1.2-3 3.4-4.4 6-4.4s4.8 1.4 6 4.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>Easy Personal</div>
+ <nav class="nav"><small>// work</small><a class="on">Live</a><a>Brain</a><a>Watch</a><a>Board</a><a>Changes</a><a>Scheduled</a><a>Memory</a><small>// usage</small><a>Usage</a><a>Warnings &amp; plan</a></nav>
+</aside>
+<div class="content"><header class="topbar"><button class="menu" aria-label="Menu"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>Live<em class="only-ask">1 needs you</em><em class="only-work">2 working</em></header>
+<div class="live">
+ <section class="list" aria-label="Sessions"><h2>Sessions <button class="btn">New</button></h2>
+  <button class="row on"><b>Fix cart rounding</b><span class="need only-ask">needs your answer</span><span class="work only-work">working</span></button>
+  <button class="row"><b>Weekly report page</b><span class="work">working</span></button>
+  <button class="row"><b>demo-api</b><span>idle · 4 min ago</span></button>
+  <button class="row"><b>Update the readme</b><span>idle · 12 min ago</span></button>
+ </section>
+ <section class="chat" aria-label="Session in demo-shop">
+  <header class="head"><button class="back" aria-label="Back to sessions"><svg width="20" height="20" viewBox="0 0 20 20"><path d="M12 4l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+   <div class="name"><h1>Fix cart rounding</h1><p>demo-shop · fix/cart-rounding</p></div>
+   <button class="btn hide">Changes</button><button class="btn">Details</button><button class="btn danger">Stop</button></header>
+  <div class="log" role="log" aria-label="Conversation" tabindex="0"><div class="col">
+   <button class="btn earlier">Load earlier</button>
+   <div class="you"><span class="sr">You</span>The cart total is sometimes one cent off when there is a discount. Find out why and fix it. Add a test first.</div>
+   <div class="said"><span class="sr">Claude</span><p>I will read the cart code and its tests first.</p></div>
+   <div class="steps">
+    <details><summary><svg class="ic"><use href="#file"/></svg><span class="what">Read 3 files, ran 1 command</span><svg class="chev"><use href="#chev"/></svg></summary>
+     <div class="in"><span>Read <code>cart.js</code></span><span>Read <code>discount.js</code></span><span>Read <code>cart.test.js</code></span><span>Ran <code>git</code></span></div></details>
+   </div>
+   <div class="said"><span class="sr">Claude</span><h2>Why the total is off</h2><p>The discount is rounded on <strong>each line</strong>, and then the lines are added. With three lines, the small errors add up.</p>
+    <ul><li><code>discount.js</code> rounds every line to two decimals</li><li><code>cart.js</code> adds the rounded lines</li><li>No test has more than one discounted line</li></ul>
+    <p>The fix is to count in cents and round once, at the end:</p>
+<pre><code>export function total(lines, percent) {
+  const cents = lines.reduce((sum, l) =&gt; sum + l.cents * l.count, 0)
+  return Math.round(cents * (1 - percent / 100))
+}</code></pre></div>
+   <div class="you"><span class="sr">You</span>Good. Go on.</div>
+   <div class="steps">
+    <details><summary><svg class="ic"><use href="#pen"/></svg><span class="what">Edited <code>cart.test.js</code></span><svg class="chev"><use href="#chev"/></svg></summary><div class="in"><span class="lbl">Input</span><pre>{ "file_path": "src/cart.test.js" }</pre></div></details>
+    <details open><summary><svg class="ic"><use href="#cmd"/></svg><span class="what">Ran <code>npm</code></span><span class="bad">failed</span><svg class="chev"><use href="#chev"/></svg></summary>
+     <div class="in"><span class="lbl">Command</span><pre>npm test -- cart.test.js</pre><span class="lbl">Result</span><pre>FAIL  src/cart.test.js
+  x rounds once for three discounted lines
+    expected 2699, received 2700
+
+Tests  1 failed, 6 passed (7)</pre></div></details>
+   </div>
+   <div class="said"><span class="sr">Claude</span><p>The new test fails for the right reason. Now I make the fix, and a sub-agent checks the other places that use a discount.</p></div>
+   <div class="steps">
+    <details><summary><svg class="ic"><use href="#pen"/></svg><span class="what">Edited 2 files</span><svg class="chev"><use href="#chev"/></svg></summary><div class="in"><span>Edited <code>cart.js</code></span><span>Edited <code>discount.js</code></span></div></details>
+    <details class="only-work"><summary><span class="spin"></span><span class="what">Running <code>npm</code></span><svg class="chev"><use href="#chev"/></svg></summary><div class="in"><span class="lbl">Command</span><pre>npm test</pre><span class="lbl">No result yet.</span></div></details>
+   </div>
+   <div class="agent"><span class="spin"></span><div><b>Sub-agent: code-reviewer</b><small>running</small></div><button class="btn">Open log</button></div>
+   <div class="working only-work" role="status"><span class="dots"><i></i><i></i><i></i></span>Claude is working</div>
+  </div></div>
+  <footer class="foot"><div class="col">
+   <section class="ask only-ask" aria-label="Permission request from the session"><p>Bash asks for permission</p><pre>npm install --save-dev fast-check</pre>
+    <label>Note to Claude (sent with Deny)<input type="text"></label>
+    <div class="acts"><button class="btn primary">Allow</button><button class="btn">Allow and don't ask again for Bash(npm install:*) — this project</button><button class="btn">Deny</button></div></section>
+   <div class="box"><textarea rows="1" aria-label="Message to Claude" placeholder="Message to Claude"></textarea>
+    <div class="tools"><select aria-label="Model"><option>opus</option></select><select aria-label="Mode"><option>default</option></select><select aria-label="Effort"><option>high</option></select><span class="sp"></span>
+     <button class="btn only-work int" aria-label="Interrupt"><span>Interrupt</span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor"/></svg></button><button class="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M9 15V3.5M4 8l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div></div>
+  </div></footer>
+ </section>
+</div></div></div>
+<script>
+const set=s=>{document.body.dataset.state=s;document.querySelectorAll('[data-set]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.set===s));const l=document.querySelector('.log');l.scrollTop=location.hash.includes('top')?0:l.scrollHeight}
+document.querySelectorAll('[data-set]').forEach(b=>b.onclick=()=>set(b.dataset.set))
+const go=()=>set(location.hash.includes('working')?'working':'ask');go();document.fonts.ready.then(go)
+</script>
+</body></html>

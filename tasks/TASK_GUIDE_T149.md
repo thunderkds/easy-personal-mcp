@@ -15,7 +15,7 @@
 
 Read `PROJECT_SPEC.md`, this file, `docs/ddr/0012-brain-page-files-only.md` (with its amendment), PRD FR-149, FR-148 and FR-116, and `questions/<id>.json` in the sibling repo's `easy-brain/docs/format.md`. **That file wins over this guide where they differ.** Read `memory/codebase-map.md` (C2). Read relevant files from `docs/legacy/` before making any code changes (the folder does not exist today).
 
-**Start condition**: the question files and `easy-brain answer` (its T034, PRD XR-3) are merged **and installed**, and `docs/format.md` on its `main` no longer calls `questions/<id>.json` a draft. If not, stop and say so.
+**Start condition**: the question files and `easy-brain answer` (its T034, PRD XR-3) are merged **and installed**, and `docs/format.md` on its `main` no longer calls `questions/<id>.json` a draft. Its T036 (`send --for` presses only the key that the open prompt shows for the owner's Yes or No) is installed too. On 2026-12-03 T034 is installed and T036 is not. If one is missing, stop and say so.
 
 ---
 
