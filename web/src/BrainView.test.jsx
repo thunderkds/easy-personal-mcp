@@ -570,3 +570,40 @@ it('styles the view with tokens only', () => {
   expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i)
   expect(css).not.toMatch(/font-size:\s*[\d.]+px/)
 })
+
+describe('names that look like a secret (T147, FR-147)', () => {
+  const NAME_HIDDEN = 'Name hidden: it looks like it holds a secret'
+  const hidden = { hidden: true }
+  const rows = async (name) => [...(await region(name)).querySelectorAll('tbody tr')].map((row) => texts(row.children))
+
+  it('the sentence stands in the place of each hidden name, and the rest of each row still shows', async () => {
+    const base = brain()
+    const [first, second] = base.checkpoint.windows
+    const windows = [{ ...first, name: hidden }, { ...first, branch: hidden }, { ...second, repo: hidden, ticket: hidden }]
+    await show(
+      brain({
+        config: { ...base.config, repos: [hidden, 'easy-kit'] },
+        checkpoint: { ...base.checkpoint, windows, windows_total: 3 },
+        restarts: { status: 'ok', lines: [{ ...base.restarts.lines[0], window: hidden }, base.restarts.lines[1]] },
+      }),
+    )
+    expect(await rows('Windows')).toEqual([
+      [NAME_HIDDEN, 'running', 'T1-fix', '3'],
+      ['kit/T1', 'running', NAME_HIDDEN, '3'],
+      ['mcp', 'lost', 'none', 'unknown'],
+    ])
+    expect((await rows('Last 10 restarts')).map((row) => row.slice(0, 2))).toEqual([
+      [NAME_HIDDEN, 'session resumed'],
+      ['mcp', 'other'],
+    ])
+    expect(texts((await region('Registered repos')).querySelectorAll('li'))).toEqual([NAME_HIDDEN, 'easy-kit'])
+  })
+
+  it.each([
+    ['report', null, [['a', [String.raw`x\n[object Object]: z`]], ['b', ['y']]]],
+    ['report_lines', ['a: x', '[object Object]: z', 'b: y'], [['a', ['x']], [null, ['[object Object]: z']], ['b', ['y']]]],
+  ])('a hidden repo is no name to split the %s at', async (_, lines, want) => {
+    await show(withReport({ text: String.raw`a: x\n[object Object]: z\nb: y`, lines }, { repos: [hidden, 'a', 'b'] }))
+    expect(blocks()).toEqual(want)
+  })
+})

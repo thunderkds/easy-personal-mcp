@@ -347,6 +347,9 @@ function Report({ at, report, repos, waiting }) {
   )
 }
 
+/** A window, repo or branch name, or the server's mark that it looks like a secret (FR-147). */
+const Name = ({ value }) => (value.hidden ? <span className="muted">Name hidden: it looks like it holds a secret</span> : value)
+
 const STATE_CHIP = { running: 'chip chip-ok', lost: 'chip chip-attention' }
 const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window replaced' }
 
@@ -398,9 +401,9 @@ function Windows({ at, windows, windows_total: total }) {
         <Table
           head={['Window', 'State', 'Branch', 'Uncommitted files']}
           rows={windows.map((w) => [
-            w.name,
+            <Name value={w.name} />,
             <span className={STATE_CHIP[w.state] ?? 'chip'}>{w.state}</span>,
-            w.branch ?? 'none',
+            <Name value={w.branch ?? 'none'} />,
             w.uncommitted ?? 'unknown',
           ])}
         />
@@ -412,7 +415,7 @@ function Windows({ at, windows, windows_total: total }) {
 
 function Restarts({ lines }) {
   if (lines.length === 0) return <p className="muted">No restart yet.</p>
-  return <Table head={['Window', 'How', 'When']} rows={lines.map((line) => [line.window, HOW[line.how] ?? line.how, when(line.at)])} />
+  return <Table head={['Window', 'How', 'When']} rows={lines.map((line) => [<Name value={line.window} />, HOW[line.how] ?? line.how, when(line.at)])} />
 }
 
 function Repos({ repos, repos_total: total }) {
@@ -421,7 +424,9 @@ function Repos({ repos, repos_total: total }) {
     <>
       <ul className="brain-repos">
         {repos.map((name, i) => (
-          <li key={i}>{name}</li>
+          <li key={i}>
+            <Name value={name} />
+          </li>
         ))}
       </ul>
       <More shown={repos.length} total={total} />
@@ -446,7 +451,7 @@ function Page({ data, reread, onOpenSession }) {
       <Switch data={data} reread={reread} />
       <Chat id={data.chat} onOpen={onOpenSession} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
-        <Report {...checkpoint} repos={config.repos ?? []} waiting={loop.waiting ?? 0} />
+        <Report {...checkpoint} repos={(config.repos ?? []).filter((name) => !name.hidden)} waiting={loop.waiting ?? 0} />
       </Card>
       <Card id="brain-windows" title="Windows" part={checkpoint} file="checkpoint.json">
         <Windows {...checkpoint} />

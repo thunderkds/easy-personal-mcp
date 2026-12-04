@@ -90,6 +90,12 @@ BRAIN_PATTERNS = {
     "brain_repo": "LEAKCANARY-brain-repo-{t}",
     "brain_hidden_report": "LEAKCANARY brain hidden {t}",
     "brain_secret": "sk-BCANARY{t}",
+    "brain_name_window": "sk-BCANARYwindow{t}",  # T147: one secret for each kind of name
+    "brain_name_repo": "sk-BCANARYrepo{t}",
+    "brain_name_ticket": "sk-BCANARYticket{t}",
+    "brain_name_branch": "sk-BCANARYbranch{t}",
+    "brain_name_restart": "sk-BCANARYrestart{t}",
+    "brain_name_registered": "sk-BCANARYregistered{t}",
     "brain_last": "LEAKCANARY brain last {t}",
     "brain_session": "LEAKCANARY-brain-session-{t}",
     "brain_cwd": "/work/LEAKCANARY-brain-cwd-{t}",
@@ -1624,8 +1630,9 @@ def transcripts(run: Run, checks: list[str], port: int, token: str) -> None:
         checks.append(f"check T115 transcript {label} is {want}  {'ok' if status == want else 'FAILED'} (status {status})")
 
 
-def plant_brain(run: "Run", report: str, line: str = "") -> None:
-    """T143: easy-brain's files (`v` 1) in the home folder of every child of this run. `line`: more text in `report_lines` only (T146)."""
+def plant_brain(run: "Run", report: str, line: str = "", secret_names: bool = False) -> None:
+    """T143: easy-brain's files (`v` 1) in the home folder of every child of this run. `line`: more text in `report_lines` only (T146).
+    `secret_names`: a secret in each kind of name (T147)."""
     v, folder = run.b143.values, run.nowhere / ".easy-brain"
     folder.mkdir(mode=0o700, exist_ok=True)
     at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -1638,6 +1645,10 @@ def plant_brain(run: "Run", report: str, line: str = "") -> None:
         "restarts.jsonl": {"v": 1, "at": at, "window": v["brain_window"], "how": "resume"},
         "watch-reported.json": {"v": 1, "reported": [v["brain_reported"]]},
     }
+    if secret_names:
+        window |= {"name": v["brain_name_window"], "repo": v["brain_name_repo"], "ticket": v["brain_name_ticket"], "branch": v["brain_name_branch"]}
+        files["restarts.jsonl"]["window"] = v["brain_name_restart"]
+        files["config.json"]["repos"].append({"name": v["brain_name_registered"]})
     for name, data in files.items():
         (folder / name).write_text(json.dumps(data) + "\n")
 
@@ -1656,6 +1667,12 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
         run.add(f"{BRAIN_OK}{label} -> {status}", blob)
         found = {name for name, _ in run.b143.find(blob)}
         checks.append(f"check T143 brain answer, {label}  {'ok' if status == 200 and found == want else 'FAILED'} (status {status}, {sorted(found)})")
+    plant_brain(run, v["brain_report"], secret_names=True)  # T147 (FR-147)
+    status, blob = request(port, "GET", "/api/brain", base)
+    run.add(f"{BRAIN_OK}secret names -> {status}", blob)
+    found, marks = {name for name, _ in run.b143.find(blob)}, as_text(blob).count('{"hidden":true}')
+    good = status == 200 and found == {"brain_report", "brain_line", "brain_repo"} and marks == 6
+    checks.append(f"check T147 brain answer, secret names  {'ok' if good else 'FAILED'} (status {status}, {marks} marks, {sorted(found)})")
     plant_brain(run, v["brain_report"])  # later children find the plain report
     # T144 (FR-144): the switch runs the program of this run's home folder, which prints both canaries; no answer holds them.
     # The children's `PATH` and `HOME` are this run's own, so the installed easy-brain is never found.
@@ -1693,7 +1710,7 @@ def brain_scan(run: "Run") -> tuple[list[str], list[str]]:
                 for _, form in Canaries({name: value}).find(text):
                     hits.append(f"HIT T143 {name} as {form} in [{label}]: {excerpt(text, name, value, form)}")
     guarded = sum(1 for label in run.out if label.startswith(BRAIN_OK))
-    return hits, [f"check T143 brain strings scanned  {'ok' if guarded == 3 else 'FAILED'} ({len(run.b143.values)} strings, {len(run.out) + len(run.live_only)} surfaces, {guarded} guarded answers)"]
+    return hits, [f"check T143 brain strings scanned  {'ok' if guarded == 4 else 'FAILED'} ({len(run.b143.values)} strings, {len(run.out) + len(run.live_only)} surfaces, {guarded} guarded answers)"]
 
 
 def transcript_scan(run: "Run") -> tuple[list[str], list[str]]:
