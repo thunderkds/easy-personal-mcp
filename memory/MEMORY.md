@@ -60,7 +60,7 @@
 - [Watch Stage 2; T070-T072, T078 merged](decisions.md#2026-11-15--watch-stage-2-t072-t077-t070-t072-and-t078-merged-done--any-merge-reachable-from-main) — FR-095..100; done = any merge reachable from main (ff hid T070); keychain lib; no claude under write lock
 - [Owner: T062 Ubuntu go, HUN-245 copy, T078 skip](decisions.md#2026-11-15--owner-decisions-relayed-by-the-second-supervisor-session-t062-go-ahead-ubuntu-only-hun-245--copy-t078-d-bus-skip-confirmed) — relayed by the second session; it builds T062 + HUN-245
 - [T136/T137 git diff view](decisions.md#2026-11-26--t136t137-git-diff-view-view-only-file-list-split-index-timestamp-accepted-owner) — DDR-0010, view only; split-index timestamp accepted; P3s in the review records
-- [Brain page acts (T145-T147 merged)](decisions.md#2026-12-03--brain-page-acts-t146-t150) — next T148-T150; guide `### Evidence` line needs `>`; never run the real `easy-brain`: temp `HOME`, fake program
+- [Brain page acts (T145-T148 merged)](decisions.md#2026-12-03--brain-page-acts-t146-t150) — next T149, T150 (use `Brain::run`); guide `### Evidence` line needs `>`; never run the real `easy-brain`: temp `HOME`, fake program
 ### Learnings
 - [T114: GNOME PATH, find_claude; cleanup vs merge gate](learnings.md#2026-11-18--t114-desktop-launched-app-has-gnomes-path-cleanup-vs-the-merge-gate) — menu apps lack ~/.local/bin; move merged rows to Done before removing worktrees; verify-result commit = review file only
 - [T115–T118 merge: gate traces, admin IDs](learnings.md#2026-11-18--t115t118-merge-the-merge-gate-checks-every-ready-for-review-tasks-trace) — every Ready for Review task needs an `npm test`-style traced run; `[admin]` IDs written in full; store_check needs `--test-threads=1` when /tmp is low
