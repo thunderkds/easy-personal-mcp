@@ -12,9 +12,9 @@
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
 
 ### In Progress
-- [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4; easy-brain's T034 and T036 are installed; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T149`, branch `T149` from `main` (`05435eed`)
 
 ### Ready for Review
+- [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4; easy-brain's T034 and T036 are installed; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T149`, branch `T149` from `main` (`05435eed`); reviewed PASS on `2d79106e` (round 3, no P0 or P1), `tasks/TASK_REVIEW_T149.md`
 - [ ] **T155** — Live chat 4 — Small open points of the chat frame: a page test that an open terminal panel is not marked as a chat; the FR-131 sentence in `PRD.md` that still says "panel header"; measure the text size on a phone (16 px, UX check B-e); *Back* scrolls the list to an old place when the chat was opened from an address or another page, or a terminal was docked back (owner, 2026-12-04) | Supervisor | C1 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T155.md` (2026-12-04); Depends on T153; PRD FR-131, FR-153; from `tasks/TASK_REVIEW_T153.md` § Open after this ticket; added by the brain 2026-12-04; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T155`, branch `T155` from `main` (`3f4781ed`) | Ready for Review 2026-12-04: second review PASS on `ab5302dc` (0 P0, 0 P1, 0 P2, 2 P3, both settled)
 
 ### Done
