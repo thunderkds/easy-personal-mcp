@@ -6,7 +6,7 @@
 **Assigned agent**: Supervisor (DDR-0011)
 **Agent guide**: `agents/frontend.md`
 
-> Track: extended, because it changes a UI component. One code file, one test file, one sentence of `PRD.md`, one measurement.
+> Track: extended, because it changes a UI component. One code file, two test files, one sentence of `PRD.md`, one measurement.
 > Risk Low: no request, no stored data and no row order changes. The only new behaviour is where the page is scrolled after *Back*.
 
 ---
@@ -19,12 +19,13 @@ Read `PROJECT_SPEC.md`, this file, `agents/frontend.md`, `tasks/TASK_REVIEW_T153
 
 ## Requirement (Pillar 1)
 
-The four points that the review of T153 left for this ticket (`tasks/TASK_REVIEW_T153.md` § Open after this ticket):
+Points 1 to 4 are what the review of T153 left for this ticket (`tasks/TASK_REVIEW_T153.md` § Open after this ticket). The owner added point 5 on 2026-12-04:
 
 1. P2: no test says that an open terminal panel is not marked as a chat (`web/src/LiveView.jsx:864`; the mutant without `!selected.term` stayed green).
 2. P2: `PRD.md:233`, FR-131 says in its note that the pickers are in the message box, and in its next sentence that they are in the panel header.
 3. P2, not checked: the body text size of 16 px at 375 px (UX check B-e) was not measured.
 4. P3: *Back* can scroll the list to an old place when the chat was opened from an address or by another page after an earlier open from the list (`web/src/LiveView.jsx:660,790,802`; by code read).
+5. The same old place after *Dock back* of a popped-out terminal (`web/src/LiveView.jsx:681`; by code read). The owner's yes, 2026-12-04: "as you recommend", to the question whether T155 may fix it too.
 
 **Restated intent**:
 > The chat frame of T153 stays as it is. Its one unpinned rule gets a test, its requirement says one thing, its text size on a phone is known, and *Back* never uses a scroll place from an earlier visit to the list.
@@ -32,15 +33,15 @@ The four points that the review of T153 left for this ticket (`tasks/TASK_REVIEW
 **Out of scope**:
 - The points that T153 left open with no ticket: the one failure of `LiveTerm.test.jsx`, the page test of `ChatLog`, the 8 px conversation in a window 400 px high, the group name in `LiveAppPanel.test.jsx:67`
 - Any change of a text size, a colour or the layout
-- *Dock back* of a terminal window (see the Cut list)
+- Anything else of *Pop out* and *Dock back*: the messages between the windows, the marks of the rows
 - The scroll place of the *Past* view
 
 **Requirement Refs**: FR-153, FR-131, FR-136, US-043, US-044.
 
 ### Requirement Fidelity Gate
-- [x] Restated intent matches the four recorded points and the board row; nothing is added
+- [x] Restated intent matches the four recorded points, the owner's yes to the fifth (2026-12-04) and the board row; nothing else is added
 - [x] Terms align with the glossary (*app session*, *Terminal session*)
-- [x] Every criterion traces to one of the four points
+- [x] Every criterion traces to one of the five points
 - [x] Refs exist in `PRD.md`
 
 ---
@@ -63,6 +64,7 @@ The four points that the review of T153 left for this ticket (`tasks/TASK_REVIEW
 | 4 | A chat that opens by itself (`wantedId`, `wantedApp`) with no session open before it: *Back* does not scroll the page to a place kept from an earlier open. The focus goes to the row, as today | point 4 |
 | 5 | A chat opened by a click in the list: *Back* scrolls to where the list was, as today | point 4, FR-153 |
 | 6 | A chat that opens by itself while another one is open: *Back* scrolls to where the list was before the first one, as today after a click on another row | point 4, FR-153 |
+| 7 | A terminal that *Dock back* opens with no session open before it: *Back* does not scroll the page to a place kept from an earlier open, and the focus goes to its row. With another session open, criterion 6 holds for it too | point 5, FR-136 |
 
 ## Evaluation & Acceptance
 
@@ -77,6 +79,8 @@ The four points that the review of T153 left for this ticket (`tasks/TASK_REVIEW
 | 5 | list scrolled to 500, row A clicked; `wantedApp` names B while A is open; *Back* | `scrollTo(0, 500)`, focus on B's row | page test |
 | 6 | a chat opened by `wantedId` as the first thing of the page; *Back* | no `scrollTo` | page test |
 | 7 | 375x812, an app session with a user message, a Claude answer with a paragraph and a list, a waiting card, and text typed in the box | `getComputedStyle(...).fontSize` of `.turn-user > .turn-text`, of a paragraph and a list item in `.md`, of the card's text (`.prompt-text` or `.prompt-summary`) and of the box's `textarea`, each written with its number | real app |
+| 8 | list scrolled to 500, the row of a terminal clicked, *Back* (`scrollTo(0, 500)`); then the message `{t: 'dock', id}` of its window; *Back* | the second *Back* calls `scrollTo` not at all; the focus is on the terminal's row; `docked` is answered as today | page test in `LiveTerm.test.jsx`, red before the code |
+| 9 | list scrolled to 500, row A clicked; the `dock` message of a terminal while A is open; *Back* | `scrollTo(0, 500)`, focus on the terminal's row | page test in `LiveTerm.test.jsx` |
 
 ### Verification Command
 
@@ -132,12 +136,11 @@ Nothing looks different after this ticket. No CSS file changes.
 
 **Pattern reference**: `onToggle` in `web/src/LiveView.jsx` (`if (openRef.current === null) place.current = window.scrollY`); the case "marks an open chat…" in `web/src/ChatFrame.test.jsx`; the terminal session mocks of `web/src/LiveTerm.test.jsx` ("a terminal panel takes the whole width").
 
-**Vital slice**: None — the whole surface is the slice; the ticket is four small points.
+**Vital slice**: None — the whole surface is the slice; the ticket is five small points.
 **Cut list**:
-- *Dock back* (`m.t === 'dock'`, `LiveView.jsx:681`) opens a terminal without setting `place` too. It is the same cause, but the recorded point names only the two wishes. It needs the owner's yes
 - A kept scroll place for each session, or for the *Past* view
 
-In the two effects for `wantedId` and `wantedApp`, set `place.current = 0` when no session is open (`openRef.current === null`). Zero means "no place": the effect on `backTo` then scrolls nowhere, and its `focus()` brings the row into view. Do not zero `place` on *Back* alone: a chat that ends with *Close* (`onClosed`) goes away without *Back* and would leave its place behind.
+In the two effects for `wantedId` and `wantedApp`, and where the `dock` message opens its terminal (`m.t === 'dock'`), set `place.current = 0` when no session is open (`openRef.current === null`). Zero means "no place": the effect on `backTo` then scrolls nowhere, and its `focus()` brings the row into view. Do not zero `place` on *Back* alone: a chat that ends with *Close* (`onClosed`) goes away without *Back* and would leave its place behind.
 
 Point 1 is a rule that holds today, so its test is green at once. Show that it can be red with the mutant, then undo the mutant.
 
@@ -161,8 +164,9 @@ If a body text is under 16 px, change nothing: write the number and the element 
 
 | File | Change |
 |---|---|
-| `web/src/LiveView.jsx` | `place.current` in the effects for `wantedId` and `wantedApp`; the comment beside `place` |
+| `web/src/LiveView.jsx` | `place.current` in the effects for `wantedId` and `wantedApp` and in the `dock` message; the comment beside `place` |
 | `web/src/ChatFrame.test.jsx` | new cases: the terminal panel has no chat mark; the place after *Back* |
+| `web/src/LiveTerm.test.jsx` | new cases: the place after *Dock back* and *Back* (it has the fake channel) |
 | `PRD.md` | FR-131: "The panel header of a running app session" becomes "The message box of a running app session" |
 | Pre-existing pin tests | `LiveTerm.test.jsx` ("a terminal panel takes the whole width", "a Chat panel keeps the split", "Dock back …", "the page asked to open a started terminal session"), `LiveAppPanel.test.jsx` ("a session that was just started …"), `LiveBrainChat.test.jsx` (`wantedId`), `App.test.jsx` (the start address; it stubs `window.scrollTo`) and the Back cases of `LiveView.test.jsx` and `LivePanel.test.jsx`: all stay as they are |
 
@@ -171,14 +175,14 @@ If a body text is under 16 px, change nothing: write the number and the element 
 | File | Reason |
 |---|---|
 | `web/src/*.css` | No look changes; a text size is the owner's choice |
-| `web/src/SessionPanel.jsx`, `web/src/ChatFrame.jsx`, `web/src/PastSessions.jsx`, `web/src/TermPanel.jsx`, `web/src/App.jsx` | Not needed for the four points |
+| `web/src/SessionPanel.jsx`, `web/src/ChatFrame.jsx`, `web/src/PastSessions.jsx`, `web/src/TermPanel.jsx`, `web/src/App.jsx` | Not needed for the five points |
 | `web/src/BrainView.jsx`, `web/src/brain.css`, `web/src/BrainView.test.jsx`, `web/src/api.js`, `rust/` | T149 and T150 work in them |
 | `src/`, `web/package.json`, `web/package-lock.json` | No server change, no new dependency |
 | `.claude/settings*.json`, `.claude/hooks/`, `skills/` | Kit-managed; standing owner rule |
 
 ## Test Plan
 
-Page tests first: Success Criteria 3 and 4 red before the code; 1, 5 and 6 pin what holds today. jsdom has no scrolling: stub `window.scrollTo`, set `window.scrollY`, and put both back after each case. Then the code, then the old tests, unchanged.
+Page tests first: Success Criteria 3, 4 and 8 red before the code; 1, 5, 6 and 9 pin what holds today. jsdom has no scrolling: stub `window.scrollTo`, set `window.scrollY`, and put both back after each case. Then the code, then the old tests, unchanged.
 
 Then the real app from this branch, with a temp `HOME` and `EASY_PERSONAL_HOME`, a made-up transcript folder (`EASY_PERSONAL_CLAUDE_PROJECTS`) and `PATH=/usr/bin:/bin`, at 375 and 1280 px, with a list long enough to scroll. Plain `chrome --screenshot` hangs on the live stream: drive the page over the browser's debug port, as earlier web tickets did. Read the font sizes with `getComputedStyle` there, not from the CSS.
 
