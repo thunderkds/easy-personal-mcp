@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import Conversation, { AGENTS_POLL_MS, stateOf } from './SubAgents.jsx'
 import { TRANSCRIPT_POLL_MS } from './Transcript.jsx'
-import { FakeEventSource, entryAssistant, entryTool, entryUser, liveRow, page, pastServer, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, entryAssistant, entryTool, entryUser, liveRow, openDetails, page, pastServer, snapshot, stream } from './test/liveStream.js'
 
 // Sub-agent logs in the panel (T125, FR-130). The routes are mocked as T124 built them: `GET /api/live/sessions/{id}/agents` gives
 // `{agents: [{id, type, parent_call, depth, finished, size, modified}], total}` and `.../transcript?agent=<id>` pages ONE file (offsets per file).
@@ -396,6 +396,7 @@ describe('in the Live and Past panels (AC 4)', () => {
     stream().emit('snapshot', snapshot([liveRow(SID)]))
     fireEvent.click(document.getElementById(`live-row-${SID}`))
     await screen.findByText('past main')
+    openDetails()
     expect(within(list()).getByRole('heading', { name: 'Sub-agents (1)' })).toBeInTheDocument()
     fireEvent.click(within(log()).getByRole('button', { name: 'Open log' }))
     expect(await screen.findByText('past sub says')).toBeInTheDocument()

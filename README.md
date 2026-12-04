@@ -216,6 +216,12 @@ Known limit: the warm start reads only files changed in the last hour, and only 
 
 The totals add up the listed session rows. The tab never shows message text, tool input or tool output, except the labels above. It shows only tool names, those labels, counts and times. Claude Code itself writes some records a little late, so an event can show up a second or two after it happened.
 
+#### An open session (Rust app)
+
+Click a row to open the session as a chat. The chat fills the window: a short header, the conversation, and the message box at the bottom. Only the conversation scrolls. A permission request, a question or a plan stands right above the message box. A long card scrolls as a whole, so *Allow* comes after the last line of the command. The list stays beside the chat as a narrow column with a **Filters** button that names the filters you set. On a phone the chat has the whole width, and the arrow goes back to the list.
+
+The header has the name, the project and branch, the state in words, **Changes**, **Details** and **Stop**. **Details** holds the rest: the session id, account, folder, changed files, *Rename*, *Context*, *Resume in app* or *Fork in app*, *Close* for an ended session, and the sub-agents. For a session you started in the app, the model, mode and effort are in the message box, beside **Interrupt** and **Send**. A past session opens in the same way, read-only.
+
 #### Terminal sessions (Rust app)
 
 **New session** offers **Chat** (the default) or **Terminal**. Terminal runs your own interactive `claude` in a terminal drawn inside the Live page (xterm), for the repo, account, model and permission mode you pick. There is no prompt field: a permission request or a question shows in the terminal, not as a card. A phone gets an on-screen key row (Esc, Tab, Ctrl-C, Enter, the arrows). Every page that opens the session can type, and the panel says how many pages are attached. The screen is shown and never stored: the app keeps it in memory while the session runs, and drops it when the session has ended and its panel is closed, and at exit. The page keeps nothing of it. **Stop** closes the terminal; quitting the tray ends the session. The Terminal choice shows only when the app has the terminal routes.

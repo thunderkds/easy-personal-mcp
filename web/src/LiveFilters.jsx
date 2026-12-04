@@ -8,6 +8,8 @@ export const STATES = [
   ['working', 'Working'],
   ['idle', 'Idle'],
 ]
+/** The word of a state filter that is set, else ''. */
+export const stateWord = (state) => (state === 'all' ? '' : (STATES.find(([v]) => v === state)?.[1] ?? ''))
 export const KINDS = ['terminal', 'app', 'headless']
 export const NO_FILTERS = { state: 'all', project: '', kind: '' }
 export const PROJECT_MAX = 255 // the server's limit for a project filter (FR-126)
@@ -83,6 +85,16 @@ export default function FilterBar({ facts, filters, onChange }) {
         Clear filters
       </button>
     </div>
+  )
+}
+
+/** The filters beside an open chat (T153), where the list is narrow: one button that names what is set and opens them. `set`: the words of each filter, or ''. */
+export function FilterFold({ set, open, onToggle }) {
+  const words = set.filter(Boolean).join(', ')
+  return (
+    <button type="button" className="filter-fold" aria-expanded={open} data-set={words !== '' || undefined} onClick={onToggle}>
+      {words === '' ? 'Filters' : `Filters: ${words}`}
+    </button>
   )
 }
 

@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { answerAppPrompt, closeAppSession, getAppContext, interruptAppSession, setAppEffort, setAppMode, setAppModel, stopAppSession, stopSession } from './api.js'
+import ChatFrame, { ChatLog } from './ChatFrame.jsx'
 import Composer, { why } from './Composer.jsx'
 import { ago } from './format.js'
 import { kindOf } from './LiveFilters.jsx'
@@ -10,7 +11,7 @@ import SessionName, { titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
 import { Message, StepWords, Working } from './Transcript.jsx'
 
-// The one panel of the Live view (T118, FR-128): header, the conversation, the cards pinned above the composer, the composer and the controls,
+// The one panel of the Live view (T118, FR-128; its frame T153, FR-153): a short header with Details, the conversation, the cards right above the composer, and the composer,
 // for an app session and for a terminal session alike. The text is React text, never HTML; it is held in React state only: nothing is written to
 // `localStorage`, a URL or the console, and an app session's text is dropped on the server when an ended session is closed (FR-115, FR-116).
 export const STATES = {
@@ -195,7 +196,7 @@ const STEER = {
 }
 
 /**
- * Model / Mode / Effort of a going app session (T126, FR-131), shown as pickers in the header. A change is sent at once (bypass only after the
+ * Model / Mode / Effort of a going app session (T126, FR-131), shown as pickers in its message box (T153). A change is sent at once (bypass only after the
  * second confirm); the picker shows the new value while the CLI answers, then the server's view, or goes back with the CLI's line on a refusal.
  * Effort `default` is the start choice "no flag": it cannot be chosen mid-session.
  */
@@ -228,21 +229,16 @@ function Steer({ app, onChange }) {
   return (
     <>
       {Object.entries(STEER).map(([key, { label, list }]) => (
-        <Fragment key={key}>
-          <dt>{label}</dt>
-          <dd>
-            <select aria-label={label} value={sending?.key === key ? sending.value : (app[key] ?? 'default')} disabled={sending !== null || bypass} onChange={pick(key)}>
-              {list.map((v) => (
-                <option key={v} value={v} disabled={key === 'effort' && v === 'default'}>
-                  {v}
-                </option>
-              ))}
-            </select>
-          </dd>
-        </Fragment>
+        <select key={key} aria-label={label} title={label} value={sending?.key === key ? sending.value : (app[key] ?? 'default')} disabled={sending !== null || bypass} onChange={pick(key)}>
+          {list.map((v) => (
+            <option key={v} value={v} disabled={key === 'effort' && v === 'default'}>
+              {v}
+            </option>
+          ))}
+        </select>
       ))}
       {bypass && (
-        <dd className="steer-bypass">
+        <div className="steer-bypass">
           <p className="prompt-cut">{BYPASS_NOTE}</p>
           <label className="check">
             <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} />I understand: no tool will ask me first
@@ -263,12 +259,12 @@ function Steer({ app, onChange }) {
               Cancel
             </button>
           </span>
-        </dd>
+        </div>
       )}
       {error && (
-        <dd role="alert" className="field-error">
+        <p role="alert" className="field-error">
           {error}
-        </dd>
+        </p>
       )}
     </>
   )
@@ -319,45 +315,46 @@ function ContextUse({ app }) {
   )
 }
 
-/** The three controls of an app session. `onChange(view)`: the session as the server now has it. */
-function AppControls({ app, onChange, onClosed }) {
-  const [error, setError] = useState('')
+/** The requests of an app session's controls, which stand in the box (Interrupt), the header (Stop) and Details (Close): one at a time over all three. */
+function useAct() {
+  const [error, setError] = useState({ at: null, text: '' })
   const [busy, setBusy] = useState(false)
   const open = useRef(false)
-  const ended = isEnded(app)
-  const act = async (request, done) => {
+  const act = async (at, request, done) => {
     if (open.current) return
     open.current = true
     setBusy(true)
-    setError('')
+    setError({ at: null, text: '' })
     try {
       done(await request())
     } catch (e) {
-      setError(why(e))
+      setError({ at, text: why(e) })
     } finally {
       open.current = false
       setBusy(false)
     }
   }
+  const alertAt = (at) =>
+    error.at === at && (
+      <p role="alert" className="field-error">
+        {error.text}
+      </p>
+    )
+  return { act, busy, alertAt }
+}
+
+/** Interrupt, beside Send. With nothing to interrupt it is off and the sheet leaves it out. */
+function Interrupt({ app, controls, onChange }) {
+  const off = isEnded(app) || app.state === 'stopping' || app.state === 'idle'
   return (
     <>
-      <button type="button" disabled={busy || ended || app.state === 'stopping' || app.state === 'idle'} onClick={() => act(() => interruptAppSession(app.id), onChange)}>
-        Interrupt
+      <button type="button" className="box-interrupt" aria-label="Interrupt" title="Interrupt" data-off={off || undefined} disabled={controls.busy || off} onClick={() => controls.act('interrupt', () => interruptAppSession(app.id), onChange)}>
+        <span>Interrupt</span>
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true" focusable="false">
+          <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
+        </svg>
       </button>
-      <button type="button" className="danger" disabled={busy || ended || app.state === 'stopping'} onClick={() => act(() => stopAppSession(app.id), onChange)}>
-        Stop
-      </button>
-      {!ended && app.state !== 'stopping' && <ContextUse app={app} />}
-      {ended && (
-        <button type="button" disabled={busy} onClick={() => act(() => closeAppSession(app.id), () => onClosed(app.id))}>
-          Close
-        </button>
-      )}
-      {error && (
-        <p role="alert" className="field-error">
-          {error}
-        </p>
-      )}
+      {controls.alertAt('interrupt')}
     </>
   )
 }
@@ -366,7 +363,7 @@ export const folderName = (folder) => String(folder ?? '').split('/').filter(Boo
 
 /**
  * `s`: the live session (an app session with no live row yet is built from its own view, `s.appOnly`). `app`: that app session's view, else null.
- * `now`: the clock the times are worked out against. `fallback`: drawn when the conversation cannot be read. `lead`: drawn above the conversation.
+ * `now`: the clock the times are worked out against. `fallback`: drawn when the conversation cannot be read. `lead`: drawn first of the cards, above the box.
  * `onOpenChanges({session, title})` (T137, FR-141): the Changes view of the session's folder.
  * `onChange(view)` and `onClosed(id)` take an app session's answers; `onEnd` is the terminal prompt's; `onResume({id, project, account, fork})`.
  * `onRenamed(id, name)`: the server's answer to a rename (the owner's name, or null when it was removed).
@@ -384,27 +381,30 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
   const title = titleOf({ name: s.name, claudeName: s.proc?.name, project, id }) // the owner's name, else Claude's, else the project and short id (FR-127)
   const ended = app ? isEnded(app) : false
   const appState = app ? (ended ? `${STATES.ended}${app.reason ? `: ${app.reason}` : ''}` : (STATES[app.state] ?? '')) : ''
-  const termState = s.proc ? (s.proc.busy ? 'busy' : 'idle') : ''
+  const asks = Boolean(s.pending) || s.attention.some((a) => a.state === 'waiting')
+  const termState = asks ? 'waiting for you' : s.attention.some((a) => a.state === 'your_turn') ? 'your turn' : s.proc ? (s.proc.busy ? 'busy' : 'idle') : `last record ${ago(s.last_ts, now)}`
   const branch = app ? (app.worktree ? (app.branch ?? 'not created') : null) : typeof s.branch === 'string' && s.branch ? s.branch : null
   const working = !gone && isWorking(s, app)
   const fork = !app && s.last_ts ? now - Date.parse(s.last_ts) < 120_000 : false // the server's resume check: a record in the last 2 minutes
-  return (
-    <section
-      id="live-panel"
-      className="card session-panel"
-      aria-label={`Session in ${project}`}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
-        if (typeof e.target.value === 'string' && e.target.value !== '') return // text in a box: Esc does not throw it away
-        onBack()
-      }}
-    >
-      <div className="session-head">
-        <button type="button" className="session-back" onClick={onBack}>
-          Back to sessions
-        </button>
-        <SessionName id={id} name={s.name} title={title} headingRef={heading} onSaved={(name) => id && onRenamed?.(id, name)} />
-      </div>
+  const steerable = app && !ended && !gone && app.state !== 'stopping'
+  const controls = useAct()
+  const state = gone
+    ? { text: 'not in the live list', data: 'idle' }
+    : app
+      ? { text: appState, data: app.state, live: true }
+      : { text: termState, data: asks ? 'waiting' : s.proc?.busy ? 'working' : 'idle', live: true }
+  const stop = app ? (
+    <>
+      <button type="button" className="danger" disabled={controls.busy || ended || app.state === 'stopping'} onClick={() => controls.act('stop', () => stopAppSession(app.id), onChange)}>
+        Stop
+      </button>
+      {controls.alertAt('stop')}
+    </>
+  ) : (
+    id && <StopTerminal s={s} />
+  )
+  const details = (
+    <>
       <dl className="session-facts">
         <dt>Project</dt>
         <dd>{project}</dd>
@@ -422,9 +422,7 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
         )}
         {app && (
           <>
-            {!ended && !gone && app.state !== 'stopping' ? (
-              <Steer app={app} onChange={onChange} />
-            ) : (
+            {!steerable && (
               <>
                 <dt>Model</dt>
                 <dd>{app.model}</dd>
@@ -463,60 +461,100 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
           </>
         )}
       </dl>
-      {gone && (
-        <p role="status" className="session-state session-gone">
-          This session is no longer active: it left the live list. Go back to sessions to close this panel.
-        </p>
-      )}
-      {!gone && (app ? appState : termState) && (
-        <p role="status" className="session-state" data-state={app ? app.state : s.proc?.busy ? 'working' : 'idle'}>
-          {app ? appState : termState}
-        </p>
-      )}
       <div className="actions">
-        {app && !gone && <AppControls app={app} onChange={onChange} onClosed={onClosed} />}
-        {!app && id && !gone && <StopTerminal s={s} />}
+        <SessionName id={id} name={s.name} title={title} onSaved={(name) => id && onRenamed?.(id, name)} />
+        {steerable && <ContextUse app={app} />}
+        {app && ended && !gone && (
+          <button type="button" disabled={controls.busy} onClick={() => controls.act('close', () => closeAppSession(app.id), () => onClosed(app.id))}>
+            Close
+          </button>
+        )}
         {!app && id && onResume && (
           <button type="button" onClick={() => onResume({ id, project: s.project, account: s.account, fork })}>
             {fork ? 'Fork in app' : 'Resume in app'}
           </button>
         )}
-        {id && onOpenChanges && !gone && (
-          <button type="button" onClick={() => onOpenChanges({ session: id, title })}>
-            Changes
-          </button>
-        )}
       </div>
       {!app && id && onResume && fork && <p className="muted live-fork-note">{FORK_NOTE}</p>}
-      {lead}
-      {id ? (
-        <Conversation key={id} sessionId={id} working={working} live={!gone && !ended}>
-          {fallback}
-        </Conversation>
-      ) : (
-        <ol role="log" aria-label="Conversation" className="session-log" tabIndex={0}>
-          {(app?.items ?? []).length === 0 && <li className="muted">The conversation shows when Claude starts the session.</li>}
-          {(app?.items ?? []).map((item, i) => (
-            <Turn key={item.kind === 'prompt' && item.prompt_id ? `p-${item.prompt_id}` : i} item={item} working={working} />
-          ))}
-          {working && <Working />}
-        </ol>
-      )}
-      {!gone && (s.pending || pending.length > 0 || notice) && (
-        <div className="session-prompts">
-          {s.pending && <PendingAnswer key={s.pending.id} sessionId={s.session_id} prompt={s.pending} onEnd={onEnd} />}
-          {pending.map((item, i) => (
-            <PendingPrompt key={item.prompt_id ?? `x-${i}`} item={item} sessionId={app.id} onChange={onChange} />
-          ))}
-          {notice && (
-            <p role="status" className="live-notice">
-              {notice}
-            </p>
-          )}
-        </div>
-      )}
-      {ended && <p className="muted">The session has ended. Close it to drop its text from this page.</p>}
-      {!gone && <Composer s={s} app={app} onChange={onChange} onOpenSettings={onOpenSettings} />}
+    </>
+  )
+  return (
+    <section
+      id="live-panel"
+      className="card session-panel chat-panel"
+      aria-label={`Session in ${project}`}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
+        if (typeof e.target.value === 'string' && e.target.value !== '') return // text in a box: Esc does not throw it away
+        onBack()
+      }}
+    >
+      <ChatFrame
+        title={title}
+        headingRef={heading}
+        where={[project, branch].filter(Boolean).join(' · ')}
+        state={state}
+        onBack={onBack}
+        onChanges={id && onOpenChanges && !gone ? () => onOpenChanges({ session: id, title }) : undefined}
+        actions={!gone && stop}
+        details={details}
+      >
+        {(listIn) => (
+          <>
+            <ChatLog>
+              {id ? (
+                <Conversation key={id} sessionId={id} working={working} live={!gone && !ended} listIn={listIn}>
+                  {fallback}
+                </Conversation>
+              ) : (
+                <ol role="log" aria-label="Conversation" className="session-log" tabIndex={0}>
+                  {(app?.items ?? []).length === 0 && <li className="muted">The conversation shows when Claude starts the session.</li>}
+                  {(app?.items ?? []).map((item, i) => (
+                    <Turn key={item.kind === 'prompt' && item.prompt_id ? `p-${item.prompt_id}` : i} item={item} working={working} />
+                  ))}
+                  {working && <Working />}
+                </ol>
+              )}
+            </ChatLog>
+            <div className="session-prompts">
+              {lead}
+              {!gone && s.pending && <PendingAnswer key={s.pending.id} sessionId={s.session_id} prompt={s.pending} onEnd={onEnd} />}
+              {!gone &&
+                pending.map((item, i) => (
+                  <PendingPrompt key={item.prompt_id ?? `x-${i}`} item={item} sessionId={app.id} onChange={onChange} />
+                ))}
+              {!gone && notice && (
+                <p role="status" className="live-notice">
+                  {notice}
+                </p>
+              )}
+            </div>
+            {gone && (
+              <p role="status" className="chat-line session-gone">
+                This session is no longer active: it left the live list. Go back to sessions to close this panel.
+              </p>
+            )}
+            {!gone && ended && <p className="chat-line">{`The session has ended${app.reason ? `: ${app.reason}` : ''}. Close it in Details to drop its text from this page.`}</p>}
+            {!gone && ended && controls.alertAt('close')}
+            {!gone && (
+              <Composer
+                s={s}
+                app={app}
+                tools={
+                  app && (
+                    <>
+                      {steerable && <Steer app={app} onChange={onChange} />}
+                      <Interrupt app={app} controls={controls} onChange={onChange} />
+                    </>
+                  )
+                }
+                onChange={onChange}
+                onOpenSettings={onOpenSettings}
+              />
+            )}
+          </>
+        )}
+      </ChatFrame>
     </section>
   )
 }

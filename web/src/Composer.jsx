@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { queueReply, sendAppMessage } from './api.js'
 import { MAX_BYTES, SIZE_HINT, byteLength } from './NewSession.jsx'
-import ReplyBox, { MAX_CHARS, ReplyMark, useAttending } from './ReplyBox.jsx'
+import ReplyBox, { GrowingText, MAX_CHARS, ReplyMark, useAttending } from './ReplyBox.jsx'
 
 // The one composer of the session panel (T118, FR-128): its action follows the session. An app session sends (FR-110); a terminal session that
 // holds a reply replies (FR-122, the existing ReplyBox); a busy terminal session with the bridge on queues (FR-125); with the bridge off it says
@@ -10,6 +10,7 @@ const FAILED = 'That did not go through. Try again.'
 export const BRIDGE_OFF = 'Sending to this terminal session needs the answer bridge for its account. Turn it on in Settings.'
 export const QUEUE_NOTE = 'sent at the turn end'
 const COUNT_FROM = 7000
+const SEND_HINT = 'Enter sends, Shift+Enter adds a line. Text that starts with / is sent as typed, so slash commands work.'
 
 /** The server's own words for a refused request (400, 404, 409), else the fallback. */
 export const why = (error, fallback = FAILED) => ((error.status === 400 || error.status === 404 || error.status === 409) && error.message ? error.message : fallback)
@@ -17,8 +18,8 @@ export const why = (error, fallback = FAILED) => ((error.status === 400 || error
 /** Enter sends, Shift+Enter makes a new line; an Enter that ends an input method composition does not send. */
 const isSend = (e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 // 229: Safari ends a composition with keyCode 229 and isComposing false
 
-/** The message box of an app session: Enter sends. Text that starts with `/` goes as typed (a slash command). */
-export function MessageBox({ session, onChange, text: held, onText }) {
+/** The message box of an app session: Enter sends. Text that starts with `/` goes as typed (a slash command). `tools`: the controls before Send (T153). */
+export function MessageBox({ session, onChange, text: held, onText, tools }) {
   const [own, setOwn] = useState('')
   const text = held ?? own // T121: the composer holds the text, so a change of state does not throw it away
   const setText = onText ?? setOwn
@@ -45,12 +46,14 @@ export function MessageBox({ session, onChange, text: held, onText }) {
     }
   }
   return (
-    <div className="message-box">
+    <div className="message-box" data-ended={(session.state === 'ended' && text === '') || undefined}>
       <label className="field" htmlFor={`message-${session.id}`}>
-        Message to Claude
-        <textarea
+        <span className="sr-only">Message to Claude</span>
+        <GrowingText
           id={`message-${session.id}`}
-          rows={3}
+          placeholder="Message to Claude"
+          title={SEND_HINT}
+          aria-describedby={`message-hint-${session.id}`}
           value={text}
           disabled={off}
           onChange={(e) => setText(e.target.value)}
@@ -62,7 +65,7 @@ export function MessageBox({ session, onChange, text: held, onText }) {
           }}
         />
       </label>
-      <p className="muted">Enter sends, Shift+Enter adds a line. Text that starts with / is sent as typed, so slash commands work.</p>
+      <p id={`message-hint-${session.id}`} className="sr-only">{SEND_HINT}</p>
       {tooBig && (
         <p role="alert" className="field-error">
           {`Too long to send. ${SIZE_HINT}`}
@@ -74,8 +77,11 @@ export function MessageBox({ session, onChange, text: held, onText }) {
         </p>
       )}
       <div className="actions">
-        <button type="button" className="primary" disabled={off || busy || tooBig || text.trim() === ''} onClick={send}>
-          Send
+        {tools}
+        <button type="button" className="primary box-send" aria-label="Send" title="Send" disabled={off || busy || tooBig || text.trim() === ''} onClick={send}>
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+            <path d="M9 14.5v-11M4.5 8L9 3.5 13.5 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
       </div>
     </div>
@@ -160,9 +166,8 @@ export function QueueBox({ sessionId, queued, text: held, onText }) {
         <>
           <label className="field" htmlFor={`queue-${sessionId}`}>
             {shown !== null ? 'Edit the queued text' : `Queue a message for session ${sessionId.slice(0, 8)}`}
-            <textarea
+            <GrowingText
               id={`queue-${sessionId}`}
-              rows={3}
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
@@ -205,10 +210,11 @@ export function QueueBox({ sessionId, queued, text: held, onText }) {
 const holdable = (s) => Boolean(s.replyBridge && !s.pending)
 
 /**
- * One composer for either kind. `s` is the live session, `app` the app session's view (or null), `onChange` takes the app session's answer.
+ * One composer for either kind. `s` is the live session, `app` the app session's view (or null), `onChange` takes the app session's answer, `tools` is what
+ * stands in an app session's box before Send.
  * A terminal session with no process file is taken as busy unless the server says it waits for you.
  */
-export default function Composer({ s, app, onChange, onOpenSettings }) {
+export default function Composer({ s, app, tools, onChange, onOpenSettings }) {
   // T121 (F5): the text lives here, not in the box of the moment, so working -> idle -> your turn -> working keeps what the owner typed; the focus
   // follows it into the next box (or stays on the composer while no box is shown).
   const [text, setText] = useState('')
@@ -233,7 +239,7 @@ export default function Composer({ s, app, onChange, onOpenSettings }) {
   useAttending(s.session_id, !app && !s.appOnly && holdable(s))
   const box = { text, onText: setText }
   let body = null
-  if (app) body = <MessageBox session={app} onChange={onChange} {...box} />
+  if (app) body = <MessageBox session={app} tools={tools} onChange={onChange} {...box} />
   else if (s.appOnly) return null
   else {
     const mark = holdable(s) ? <ReplyMark sessionId={s.session_id} marked={s.replyMarked} hold={s.reply !== null} /> : null

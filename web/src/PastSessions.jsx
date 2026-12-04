@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getPastSessions } from './api.js'
+import ChatFrame, { ChatLog } from './ChatFrame.jsx'
 import { why } from './Composer.jsx'
 import { ago, localTime } from './format.js'
-import { isProjectFilter } from './LiveFilters.jsx'
+import { FilterFold, isProjectFilter } from './LiveFilters.jsx'
 import SessionName, { ID_CHARS, titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
 
@@ -104,7 +105,7 @@ function PastPanel({ s, onBack, onResume, onRenamed, autoFocus }) {
   return (
     <section
       id="past-panel"
-      className="card session-panel"
+      className="card session-panel chat-panel"
       aria-label={`Past session in ${s.project || 'a project'}`}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
@@ -112,52 +113,64 @@ function PastPanel({ s, onBack, onResume, onRenamed, autoFocus }) {
         onBack()
       }}
     >
-      <div className="session-head">
-        <button type="button" className="session-back" onClick={onBack}>
-          Back to sessions
-        </button>
-        <SessionName id={s.id} name={s.name} title={title} headingRef={heading} onSaved={(name) => onRenamed(s.id, name)} />
-      </div>
-      <dl className="session-facts">
-        <dt>Project</dt>
-        <dd>{s.project || 'unknown'}</dd>
-        <dt>Kind</dt>
-        <dd>{s.kind ?? 'unknown'}</dd>
-        <dt>Session</dt>
-        <dd className="mono">{s.id}</dd>
-        <dt>Account</dt>
-        <dd>{s.account || 'unknown'}</dd>
-        {s.branch && (
+      <ChatFrame
+        title={title}
+        headingRef={heading}
+        where={[s.project || 'unknown', s.branch].filter(Boolean).join(' · ')}
+        state={{ text: 'Past session: read-only', data: 'idle' }}
+        onBack={onBack}
+        details={
           <>
-            <dt>Branch</dt>
-            <dd className="mono">{s.branch}</dd>
+            <dl className="session-facts">
+              <dt>Project</dt>
+              <dd>{s.project || 'unknown'}</dd>
+              <dt>Kind</dt>
+              <dd>{s.kind ?? 'unknown'}</dd>
+              <dt>Session</dt>
+              <dd className="mono">{s.id}</dd>
+              <dt>Account</dt>
+              <dd>{s.account || 'unknown'}</dd>
+              {s.branch && (
+                <>
+                  <dt>Branch</dt>
+                  <dd className="mono">{s.branch}</dd>
+                </>
+              )}
+              {s.model && (
+                <>
+                  <dt>Model</dt>
+                  <dd>{s.model}</dd>
+                </>
+              )}
+              <dt>First record</dt>
+              <dd>{s.first ? localTime(s.first) : 'unknown'}</dd>
+              <dt>Last record</dt>
+              <dd>{s.last ? localTime(s.last) : 'unknown'}</dd>
+            </dl>
+            <div className="actions">
+              <SessionName id={s.id} name={s.name} title={title} onSaved={(name) => onRenamed(s.id, name)} />
+            </div>
+          </>
+        }
+      >
+        {(listIn) => (
+          <>
+            <ChatLog>
+              <Conversation key={s.id} sessionId={s.id} listIn={listIn} />
+            </ChatLog>
+            {onResume && (
+              <div className="actions chat-line">
+                <button type="button" onClick={() => start(false)}>
+                  Resume in app
+                </button>
+                <button type="button" onClick={() => start(true)}>
+                  Fork in app
+                </button>
+              </div>
+            )}
           </>
         )}
-        {s.model && (
-          <>
-            <dt>Model</dt>
-            <dd>{s.model}</dd>
-          </>
-        )}
-        <dt>First record</dt>
-        <dd>{s.first ? localTime(s.first) : 'unknown'}</dd>
-        <dt>Last record</dt>
-        <dd>{s.last ? localTime(s.last) : 'unknown'}</dd>
-      </dl>
-      <p className="session-state" data-state="idle">
-        Past session: read-only
-      </p>
-      {onResume && (
-        <div className="actions">
-          <button type="button" onClick={() => start(false)}>
-            Resume in app
-          </button>
-          <button type="button" onClick={() => start(true)}>
-            Fork in app
-          </button>
-        </div>
-      )}
-      <Conversation key={s.id} sessionId={s.id} />
+      </ChatFrame>
     </section>
   )
 }
@@ -165,8 +178,9 @@ function PastPanel({ s, onBack, onResume, onRenamed, autoFocus }) {
 /**
  * `filters`: the Live view's `{state, project, kind}`; the project and kind of it apply here (a state is a live thing). `onFilters(patch)` changes them.
  * `onResume({id, project, account, fork})`: start an app session in the app's own flow; none when the server has no app sessions.
+ * `framed` (T153): an open session may take the window; not while the New session form needs the page.
  */
-export default function PastSessions({ filters, onFilters, onResume }) {
+export default function PastSessions({ filters, onFilters, onResume, framed = true }) {
   const [typed, setTyped] = useState(filters.project)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -209,6 +223,8 @@ export default function PastSessions({ filters, onFilters, onResume }) {
       return id
     })
   }, [])
+  const chat = selected !== null && framed
+  const [unfolded, setUnfolded] = useState(false) // the filters beside an open chat are folded until asked for
   const filtered = filters.project !== '' || filters.kind !== '' || from !== '' || to !== '' || older
   const clear = () => {
     setTyped('')
@@ -219,8 +235,9 @@ export default function PastSessions({ filters, onFilters, onResume }) {
   }
   return (
     <div className="past" aria-label="Past sessions" role="region">
-      <div className="live-split" data-open={selected ? 'true' : undefined}>
-        <div className="live-sessions">
+      <div className="live-split" data-open={selected ? 'true' : undefined} data-chat={chat ? 'true' : undefined}>
+        <div className="live-sessions" data-filters={unfolded || undefined}>
+          {chat && <FilterFold set={[filters.project, filters.kind, from && `from ${from}`, to && `to ${to}`]} open={unfolded} onToggle={() => setUnfolded((o) => !o)} />}
           <div className="live-filters" role="group" aria-label="Past filters">
             <label className="board-filter">
               Project

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import { answerBody } from './SessionPanel.jsx'
 import { readPrompt } from './PromptCard.jsx'
-import { FakeEventSource, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, openDetails, snapshot, stream } from './test/liveStream.js'
 import { appServer, appSession as baseSession, assistant, planPrompt, questionPrompt, tool, toolPrompt, user } from './test/appSessions.js'
 
 // The app session's side of the one Live panel (T118, FR-128): what the App sessions page held before (T104: header, conversation, message box,
@@ -68,15 +68,18 @@ describe('the panel header (AC 4)', () => {
   it('shows the session id, account, model, mode and folder', async () => {
     install({ sessions: [appSession({ session_id: 'sess-1111', model: 'opus', mode: 'acceptEdits' })] })
     await open()
+    openDetails()
     const facts = within(panel())
-    for (const [name, value] of [['Session', 'sess-1111'], ['Account', 'Claude personal'], ['Model', 'opus'], ['Mode', 'acceptEdits'], ['Folder', '/work/company']])
+    for (const [name, value] of [['Session', 'sess-1111'], ['Account', 'Claude personal'], ['Folder', '/work/company']])
       expect(facts.getByText(name, { selector: 'dt' }).nextSibling).toHaveTextContent(value)
+    for (const [name, value] of [['Model', 'opus'], ['Mode', 'acceptEdits']]) expect(facts.getByRole('combobox', { name })).toHaveValue(value) // T153: in the message box
     expect(facts.queryByText('Branch')).toBeNull() // not a worktree
   })
 
   it('before its first init the session id reads "starting", and no account reads as the default account', async () => {
     install({ sessions: [appSession({ session_id: null, account: null })] })
     await open()
+    openDetails()
     expect(within(panel()).getByText('Session', { selector: 'dt' }).nextSibling).toHaveTextContent('starting')
     expect(within(panel()).getByText('Account', { selector: 'dt' }).nextSibling).toHaveTextContent('Default Claude Code account')
   })
@@ -85,6 +88,7 @@ describe('the panel header (AC 4)', () => {
     const files = ['src/a.rs', 'README.md']
     install({ sessions: [appSession({ worktree: true, branch: 'easy/20261117-1210-ab12', changed_files: files, folder: '/data/worktrees/x' })] })
     await open()
+    openDetails()
     expect(within(panel()).getByText('Branch', { selector: 'dt' }).nextSibling).toHaveTextContent('easy/20261117-1210-ab12')
     expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(expect.arrayContaining(files))
   })
@@ -92,6 +96,7 @@ describe('the panel header (AC 4)', () => {
   it('a worktree with no change shows "none yet"', async () => {
     install({ sessions: [appSession({ worktree: true, branch: 'easy/b', changed_files: [] })] })
     await open()
+    openDetails()
     expect(within(panel()).getByText('Changed files', { selector: 'dt' }).nextSibling).toHaveTextContent('none yet')
   })
 
@@ -301,6 +306,7 @@ describe('Interrupt, Stop and Close (AC 2)', () => {
     await open()
     expect(screen.getByRole('button', { name: 'Interrupt' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Stop' })).toBeDisabled()
+    openDetails()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(screen.queryByRole('log')).toBeNull())
     expect(screen.queryByText('secret text')).toBeNull()

@@ -2,9 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SessionPanel from './SessionPanel.jsx'
 import { EFFORTS, MODELS } from './NewSession.jsx'
+import { openDetails } from './test/liveStream.js'
 
-// T126 (FR-131): Model / Mode / Effort pickers and Context in a going app session's header. Each change waits for the server, which waits for
-// the CLI's answer: on success the header takes the server's view, on a refusal the picker goes back and the CLI's line is shown.
+// T126 (FR-131), T153: Model / Mode / Effort pickers in a going app session's message box, and Context in Details. Each change waits for the server, which waits for
+// the CLI's answer: on success the box takes the server's view, on a refusal the picker goes back and the CLI's line is shown.
 const view = (over = {}) => ({
   id: 'a1',
   state: 'idle',
@@ -64,7 +65,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('the steering pickers (AC 5, U1)', () => {
-  it('show the current model, mode and effort in the header with the fixed lists', () => {
+  it('show the current model, mode and effort in the message box with the fixed lists', () => {
     vi.stubGlobal('fetch', server())
     mount(view({ model: 'opus[1m]', mode: 'plan', effort: 'high' }))
     expect(picker('Model')).toHaveValue('opus[1m]')
@@ -75,7 +76,7 @@ describe('the steering pickers (AC 5, U1)', () => {
     expect([...picker('Effort').options].map((o) => o.value)).toEqual(EFFORTS)
   })
 
-  it('a change sends the value with confirmed and the token, and the header takes the server answer', async () => {
+  it('a change sends the value with confirmed and the token, and the box takes the server answer', async () => {
     const fake = server()
     vi.stubGlobal('fetch', fake)
     mount()
@@ -140,6 +141,7 @@ describe('the steering pickers (AC 5, U1)', () => {
   it('an ended session shows the values as text, with no picker and no Context', () => {
     vi.stubGlobal('fetch', server())
     mount(view({ state: 'ended', reason: 'stopped', model: 'opus', effort: 'low' }))
+    openDetails()
     expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull()
     expect(screen.getByText('Effort', { selector: 'dt' }).nextSibling).toHaveTextContent('low')
     expect(screen.queryByRole('button', { name: 'Context' })).toBeNull()
@@ -150,6 +152,7 @@ describe('Context (AC 5)', () => {
   it('shows the numbers of the CLI answer on request', async () => {
     vi.stubGlobal('fetch', server())
     mount()
+    openDetails()
     fireEvent.click(screen.getByRole('button', { name: 'Context' }))
     const box = await screen.findByRole('region', { name: 'Context use' })
     expect(box).toHaveTextContent('27,501 of 1,000,000 tokens (3%)')

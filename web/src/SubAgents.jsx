@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { getAgents, getTranscript } from './api.js'
 import Transcript from './Transcript.jsx'
 
@@ -154,9 +155,10 @@ function Node({ a, kids, onOpen }) {
 /**
  * The conversation of one session: the breadcrumb `main › type › type`, the sub-agents list and the log that is open. `children` is the main thread's fallback
  * (Transcript's). Give it `key={sessionId}`: a new session starts at main (FR-130). The path is `[{id, type}]` from the main thread down.
+ * `listIn` (T153, FR-153): the element of Details the sub-agents list is drawn in, null while Details is closed; left out, the list stands above the log.
  * `working` (FR-152): the session works now. `live`: it is still there, so its sub-agents can run, also while it waits. A past session gives neither.
  */
-export default function Conversation({ sessionId, working = false, live = false, children }) {
+export default function Conversation({ sessionId, working = false, live = false, listIn, children }) {
   const [path, setPath] = useState([])
   const list = useAgents(sessionId)
   const owners = useOwners(sessionId, list.agents)
@@ -179,6 +181,28 @@ export default function Conversation({ sessionId, working = false, live = false,
   const showTrail = list.status === 'ready' || path.length > 0
   const count = list.total
   const works = open ? live && byId.has(open.id) && stateOf(byId.get(open.id)) === 'running' : working
+  const agents = (
+    <>
+      {list.status === 'ready' && (
+        <section aria-label="Sub-agents" className="agent-list">
+          <h3 className="agent-head">{`Sub-agents (${count})`}</h3>
+          {list.agents.length === 0 ? (
+            <p className="muted">No sub-agents in this session.</p>
+          ) : (
+            <>
+              {count > list.agents.length && <p className="muted">{`Showing the newest ${list.agents.length} of ${count}.`}</p>}
+              <ul className="agent-tree">
+                {roots.map((a) => (
+                  <Node key={a.id} a={a} kids={kids} onOpen={openFromList} />
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+      {list.status === 'error' && <p className="muted">The sub-agents cannot be listed right now.</p>}
+    </>
+  )
   return (
     <>
       {showTrail && (
@@ -208,24 +232,7 @@ export default function Conversation({ sessionId, working = false, live = false,
           </ol>
         </nav>
       )}
-      {list.status === 'ready' && (
-        <section aria-label="Sub-agents" className="agent-list">
-          <h3 className="agent-head">{`Sub-agents (${count})`}</h3>
-          {list.agents.length === 0 ? (
-            <p className="muted">No sub-agents in this session.</p>
-          ) : (
-            <>
-              {count > list.agents.length && <p className="muted">{`Showing the newest ${list.agents.length} of ${count}.`}</p>}
-              <ul className="agent-tree">
-                {roots.map((a) => (
-                  <Node key={a.id} a={a} kids={kids} onOpen={openFromList} />
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
-      )}
-      {list.status === 'error' && <p className="muted">The sub-agents cannot be listed right now.</p>}
+      {listIn === undefined ? agents : listIn && createPortal(agents, listIn)}
       <Transcript key={open?.id ?? 'main'} sessionId={sessionId} agent={open?.id} subs={subs} working={works} onOpenLog={openFromLog}>
         {open ? null : children}
       </Transcript>

@@ -7,6 +7,7 @@ import WorkspacesView from './WorkspacesView.jsx'
 import { OFF } from './NewSessionSheet.jsx'
 import { agentRunOff, agentRunOn, fakeFetch, workspaceOverrides } from './test/fixtures.js'
 import { appServer, appSession, questionPrompt } from './test/appSessions.js'
+import { openDetails } from './test/liveStream.js'
 
 // The entry points of the New session form (T104; T128: it is drawn in Live): the Live header, a workspace card on Workspaces, Resume / Fork in a Live panel.
 
@@ -189,6 +190,7 @@ describe('Live: New session (T128, FR-133)', () => {
     expect(await screen.findByRole('heading', { name: 'New session' })).toBeInTheDocument()
     stream().emit('snapshot', snapshot([row('99999999-terminal', { last_ts: new Date(Date.now() - 300_000).toISOString() })]))
     fireEvent.click(document.getElementById('live-row-99999999-terminal'))
+    openDetails()
     fireEvent.click(await screen.findByRole('button', { name: 'Resume in app' }))
     expect(await screen.findByRole('heading', { name: 'Resume session' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'New session' })).toBeNull()
@@ -209,6 +211,7 @@ describe('Live: app sessions are listed with the rest (T118)', () => {
     fireEvent.click(document.getElementById('live-row-app:a1'))
     expect(await screen.findByRole('button', { name: 'Interrupt' })).toBeInTheDocument()
     fireEvent.click(document.getElementById('live-row-99999999-terminal'))
+    openDetails()
     expect(screen.queryByRole('button', { name: 'Interrupt' })).toBeNull() // a terminal session has no Interrupt
   })
 
@@ -280,6 +283,8 @@ describe('Live: Resume in app and Fork in app', () => {
   const panelOf = (id) => {
     const row = li(id).querySelector('button.live-row')
     if (row.getAttribute('aria-expanded') !== 'true') fireEvent.click(row)
+    const details = screen.getByRole('button', { name: 'Details' }) // T153: Resume and Fork are there
+    if (details.getAttribute('aria-expanded') !== 'true') fireEvent.click(details)
     return within(document.getElementById('live-panel'))
   }
 
@@ -341,6 +346,7 @@ describe('Live: Resume in app and Fork in app', () => {
     await waitFor(() => expect(document.getElementById('live-row-app:a1')).not.toBeNull())
     fireEvent.click(document.getElementById('live-row-app:a1'))
     await screen.findByRole('button', { name: 'Interrupt' })
+    openDetails()
     expect(screen.queryByRole('button', { name: /^(Resume|Fork) in app$/ })).toBeNull()
     unmount()
     vi.stubGlobal('fetch', appServer({ list: null }))
@@ -379,6 +385,7 @@ describe('Live: Resume in app and Fork in app', () => {
     await waitFor(() => expect(stream()).toBeDefined())
     stream().emit('snapshot', snapshot([row('99999999-terminal', { last_ts: ago(300), project: 'alpha' })]))
     fireEvent.click(document.getElementById('live-row-99999999-terminal'))
+    openDetails()
     fireEvent.click(await screen.findByRole('button', { name: 'Resume in app' }))
     expect(await screen.findByRole('heading', { name: 'Resume session' })).toBeInTheDocument()
     expect(within(nav).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page')
@@ -399,6 +406,7 @@ describe('Live: Resume in app and Fork in app', () => {
     await waitFor(() => expect(stream()).toBeDefined())
     stream().emit('snapshot', snapshot([row('88888888-terminal', { last_ts: ago(10) })]))
     fireEvent.click(document.getElementById('live-row-88888888-terminal'))
+    openDetails()
     fireEvent.click(await screen.findByRole('button', { name: 'Fork in app' }))
     expect(await screen.findByRole('heading', { name: 'Fork session' })).toBeInTheDocument()
     expect(screen.getByText(FORK, { selector: '.prompt-cut' })).toBeInTheDocument()
