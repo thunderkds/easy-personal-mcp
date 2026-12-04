@@ -43,7 +43,7 @@ What was described to the owner for this part: only what the owner typed shows a
 
 ## Dependencies & Reachability
 
-**Depends on**: T153 — the chat frame. T150 may run at the same time; see *Overlap*
+**Depends on**: T153 — the chat frame
 
 **Entry point**: `GET /api/live/sessions/{id}/transcript`, drawn by `<Transcript>` in `web/src/Transcript.jsx`
 

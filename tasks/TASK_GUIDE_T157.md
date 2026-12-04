@@ -42,7 +42,7 @@ The owner, 2026-12-04: "it look messy and hard to control, I want it become like
 
 ## Dependencies & Reachability
 
-**Depends on**: T156 — it changes `appsession.css` and the conversation that stands above the box
+**Depends on**: T156 — the same style sheet and conversation
 
 **Entry point**: `<Composer>` in `web/src/Composer.jsx`, drawn in the panel of an open session
 
