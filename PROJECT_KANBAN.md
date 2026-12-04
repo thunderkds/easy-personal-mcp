@@ -10,6 +10,8 @@
 
 ### Todo
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
+- [ ] **T156** — Live chat 5 — Automatic messages fold into one line; only what the owner typed is "You" | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T156.md` (2026-12-04); Depends on T153; PRD FR-155, DDR-0007
+- [ ] **T157** — Live chat 6 — Message box of a terminal session like Claude's, and the name "Brain chat" | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T157.md` (2026-12-04); Depends on T156; PRD FR-156
 
 ### In Progress
 

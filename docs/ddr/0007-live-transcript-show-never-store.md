@@ -21,3 +21,6 @@ The owner asked on 2026-11-18 for the Live view to "work like claude native, whe
 
 ## Consequences
 The transcript format may change on any Claude Code release: unknown records are counted as `skipped`, never an error. Secrets inside tool output are visible in an open panel, as in the terminal; the leak gate proves they go nowhere else.
+
+## Amendment, 2026-12-04: automatic messages (T156, FR-155)
+The owner asked for a chat where automatic messages fold into one line that opens (PRD question 54). From T156 on, the same exception, under the same rules, covers messages that Claude Code marks as its own: loop ticks, messages between agents and queued messages. Before, they were only counted. System reminders and skill texts are still only counted. To tell a reply from the app from another Stop hook's feedback, the app keeps hashes and lengths of the texts it delivered, in memory only, never the texts.
