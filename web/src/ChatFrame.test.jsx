@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import { FILTERS_KEY } from './LiveFilters.jsx'
 import { FakeEventSource, entryAssistant, entryUser, liveRow, liveServer, page, pastServer, snapshot, stream } from './test/liveStream.js'
-import { appServer, appSession as baseSession, toolPrompt, user } from './test/appSessions.js'
+import { appServer, appSession as baseSession, termSession, toolPrompt, user } from './test/appSessions.js'
+import { FakeResizeObserver, FakeSocket } from './test/fakeXterm.js'
+
+vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./test/fakeXterm.js')).Terminal }))
+vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./test/fakeXterm.js')).FitAddon }))
 
 // T153 (FR-153): the place of each part of an open chat: a short header, Details, the conversation, the cards, the message box with model, mode, effort
 // and Interrupt; the list beside it without its bars (CSS) and with its filters folded. What a control sends is tested where it was before.
@@ -214,6 +218,76 @@ describe('the message box of an app session (AC 4, 5)', () => {
   })
 })
 
+// T155: an open chat leaves the page nothing to scroll, so Back brings the list back to where it was when a row of it was clicked. A chat that opens by
+// itself has no such place: Back must not use one of an earlier visit to the list. jsdom does not scroll: the place is set and the call is read.
+describe('where Back leaves the list (T155)', () => {
+  const C = 'cccccccc-1111-2222'
+  const row = (key) => document.getElementById(`live-row-${key}`)
+  const back = () => fireEvent.click(p().getByRole('button', { name: 'Back to sessions' }))
+  let props
+  let view
+  const want = (wish) => view.rerender(<LiveView {...props} {...wish} />)
+  /** Live with the terminal sessions A and B and the app session a1, all listed; the page is scrolled to 500. */
+  const list = async (wish = {}) => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('scrollY', 500)
+    vi.stubGlobal('fetch', appServer({ sessions: [app()] }))
+    props = { appSessions: true, onWantedUsed: vi.fn(), onWantedAppUsed: vi.fn() }
+    view = render(<LiveView {...props} {...wish} />)
+    show(liveRow(A), liveRow(B, { project: 'beta' }), liveRow(C, { project: 'gamma' }))
+    await waitFor(() => expect(row('app:a1')).not.toBeNull())
+  }
+
+  describe.each([
+    ['wantedApp', { wantedApp: 'a1' }, 'app:a1'],
+    ['wantedId', { wantedId: B }, B],
+  ])('a chat opened by %s', (_, wish, key) => {
+    it('after an earlier open from the list: Back scrolls nowhere and the focus goes to its row', async () => {
+      await list()
+      fireEvent.click(row(A))
+      back()
+      expect(window.scrollTo.mock.calls).toEqual([[0, 500]])
+      want(wish)
+      expect(row(key)).toHaveAttribute('aria-expanded', 'true')
+      back()
+      expect(window.scrollTo).toHaveBeenCalledTimes(1)
+      expect(row(key)).toHaveFocus()
+    })
+
+    it('while another chat is open: Back scrolls to where the list was before that one', async () => {
+      await list()
+      fireEvent.click(row(A))
+      want(wish)
+      expect(row(key)).toHaveAttribute('aria-expanded', 'true')
+      back()
+      expect(window.scrollTo.mock.calls).toEqual([[0, 500]])
+      expect(row(key)).toHaveFocus()
+    })
+
+    it('as the first thing of the page: Back scrolls nowhere', async () => {
+      await list(wish)
+      expect(row(key)).toHaveAttribute('aria-expanded', 'true')
+      back()
+      expect(window.scrollTo).not.toHaveBeenCalled()
+      expect(row(key)).toHaveFocus()
+    })
+  })
+
+  it('a chat that went away by Close leaves no place for the next one that opens by itself', async () => {
+    await list()
+    vi.stubGlobal('fetch', appServer({ sessions: [app({ state: 'ended', reason: 'stopped' })], routes: { 'POST /api/app-sessions/a1/close': () => ({ status: 200, body: { ok: true } }) } }))
+    fireEvent.click(row('app:a1'))
+    await p().findByText(/^The session has ended/)
+    toggleDetails()
+    fireEvent.click(within(details()).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(document.getElementById('live-panel')).toBeNull())
+    want({ wantedId: B })
+    back()
+    expect(window.scrollTo).not.toHaveBeenCalled()
+    expect(row(B)).toHaveFocus()
+  })
+})
+
 describe('a refused Close (review of 5435a6d6)', () => {
   it('is said at the line of the ended session, so it stays when Details is closed', async () => {
     await openApp(app({ state: 'ended', reason: 'stopped' }), { routes: { 'POST /api/app-sessions/a1/close': () => ({ status: 409, body: { error: 'still writing' } }) } })
@@ -274,6 +348,19 @@ describe('the frame (AC 1, 8, 9, 11, 12)', () => {
     expect(within(composer()).getByRole('textbox')).toBe(node)
     expect(node).toHaveValue('keep me')
     fireEvent.click(p().getByRole('button', { name: 'Back to sessions' }))
+    expect(split().dataset.chat).toBeUndefined()
+  })
+
+  it('does not mark an open terminal as a chat (T155)', async () => {
+    vi.stubGlobal('WebSocket', FakeSocket)
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver)
+    vi.stubGlobal('fetch', appServer({ sessions: [], terms: [termSession({ id: 't1' })] }))
+    render(<LiveView appSessions />)
+    show()
+    await waitFor(() => expect(document.getElementById('live-row-term:t1')).not.toBeNull())
+    fireEvent.click(document.getElementById('live-row-term:t1'))
+    await screen.findByRole('region', { name: /^Terminal session in / })
+    expect(split().dataset.term).toBe('true')
     expect(split().dataset.chat).toBeUndefined()
   })
 
