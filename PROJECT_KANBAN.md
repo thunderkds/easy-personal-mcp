@@ -203,7 +203,6 @@
 
 ## Blocked
 
-- T149: waits for easy-brain's T036 to be installed (its question files, T034, are installed)
 - T150: waits for the start and stop commands of the other repo
 
 ---
