@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import Conversation, { AGENTS_POLL_MS } from './SubAgents.jsx'
 import { TRANSCRIPT_POLL_MS } from './Transcript.jsx'
-import { FakeEventSource, entryAssistant, entrySkipped, entryTool, entryUser, liveRow, page, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, entryAssistant, entryAuto, entryNote, entryReply, entrySkipped, entryTool, entryUser, liveRow, page, snapshot, stream } from './test/liveStream.js'
 import { appServer, appSession, tool as appTool } from './test/appSessions.js'
 
 // The steps of a conversation in plain words (T152, FR-152), on the page: closed lines, groups, the running state, sub-agent cards. All data is made up.
@@ -378,6 +378,116 @@ describe('a sub-agent\'s call is a card', () => {
     await settle(AGENTS_POLL_MS)
     expect(lines()[0]).toBe('Ran npm no result')
     expect(within(log()).queryByText('Claude is working')).toBeNull()
+  })
+})
+
+describe('automatic messages (T156)', () => {
+  const autos = (from, n) => Array.from({ length: n }, (_, i) => entryAuto(`update ${from + i}`, { offset: (from + i) * 10 }))
+  const shown = () => [...log().querySelectorAll('.turn-auto > .turn-text')].map((p) => p.textContent)
+  const updates = (from, n) => autos(from, n).map((e) => e.text)
+
+  it('in a row are one closed line with their number, other records not counted', async () => {
+    await show({ pages: [page([...autos(1, 7), entrySkipped(3), ...autos(8, 5), entryAssistant('said'), ...autos(13, 1)])] })
+    expect(lines()).toEqual(['12 automatic updates', '1 automatic update'])
+    expect(log()).not.toHaveTextContent('update 3')
+    expect(log()).not.toHaveTextContent('other records')
+    const button = fold('12 automatic updates')
+    expect(button.tagName).toBe('BUTTON') // Enter and Space are the browser's own
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(shown()).toEqual(updates(1, 12))
+    expect(log()).toHaveTextContent('3 other records')
+    fireEvent.click(button)
+    expect(shown()).toEqual([])
+  })
+
+  it('stay open, with the focus, when messages join them and after Load earlier', async () => {
+    let more = []
+    await show({
+      pages: (q) => {
+        if (q.has('before')) return page(autos(7, 3), { start: 0 })
+        return q.has('after') ? page(more, { next: 140 }) : page(autos(10, 2), { start: 100, next: 120 })
+      },
+    })
+    const button = fold('2 automatic updates')
+    button.focus()
+    fireEvent.click(button)
+    more = autos(12, 2)
+    await settle(TRANSCRIPT_POLL_MS)
+    more = []
+    expect(lines()).toEqual(['4 automatic updates'])
+    expect(shown()).toEqual(updates(10, 4))
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await settle()
+    expect(lines()).toEqual(['7 automatic updates'])
+    expect(fold('7 automatic updates')).toBe(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(button).toHaveFocus()
+    expect(shown()).toEqual(updates(7, 7))
+  })
+
+  it('stay closed when messages join them', async () => {
+    await show({ pages: [page(autos(1, 1)), page(autos(2, 1)), page([])] })
+    await settle(TRANSCRIPT_POLL_MS)
+    expect(lines()).toEqual(['2 automatic updates'])
+    expect(shown()).toEqual([])
+  })
+
+  it('are text as sent: never HTML, never Markdown, with the note when cut', async () => {
+    const evil = '<img src=x onerror="window.__pwned=1">\n# no heading **bold** \\u{202e}'
+    await show({ pages: [page([entryAuto(evil, { cut: true })])] })
+    press('1 automatic update')
+    expect(shown()).toEqual([evil])
+    expect(log().querySelector('.turn-auto .turn-text').children).toHaveLength(0)
+    expect(window.__pwned).toBeUndefined()
+    expect(log()).toHaveTextContent('Cut at 16,000 characters')
+  })
+
+  it('part a line of steps', async () => {
+    await show({ pages: [page([read('t1', '/a'), read('t2', '/b'), entryAuto('x'), read('t3', '/c'), read('t4', '/d')])] })
+    expect(lines()).toEqual(['Read 2 files', '1 automatic update', 'Read 2 files'])
+  })
+})
+
+describe('who wrote a message (T156)', () => {
+  const bubbles = () => [...log().querySelectorAll('.turn-user > .turn-text')].map((p) => p.textContent)
+
+  it('a note is in full view under what is known of it, and is not the owner\'s', async () => {
+    await show({ pages: [page([entryUser('mine'), entryReply('sent'), entryNote('<b>who</b> knows'), entryNote('lint failed', { hook: true })])] })
+    const notes = [...log().querySelectorAll('.turn-note')]
+    expect(notes.map((n) => [...n.children].map((c) => c.textContent))).toEqual([
+      ['Not typed in this chat, or not known', '<b>who</b> knows'],
+      ['Stop hook feedback', 'lint failed'],
+    ])
+    for (const n of notes) expect(n.querySelector('.turn-who')).not.toHaveClass('sr-only')
+    expect(within(log()).getAllByText('You')).toHaveLength(1)
+    expect(within(log()).getAllByText('Reply from the app')).toHaveLength(1)
+  })
+
+  it('a text queued while Claude worked that comes again as a record of its own is shown once, in either order', async () => {
+    const typed = (text, id, offset) => entryUser(text, { id, offset })
+    let more = [typed('typed early', 'u-1', 50), typed('part one', 'u-2', 60), typed('part two', 'u-2', 60)] // one record of two blocks
+    await show({
+      pages: (q) => {
+        if (q.has('before')) return page([typed('part one', 'u-2', 1)], { start: 0 })
+        return q.has('after') ? page(more) : page([typed('typed early', 'u-1', 10)], { start: 10 })
+      },
+    })
+    await settle(TRANSCRIPT_POLL_MS)
+    more = []
+    expect(bubbles()).toEqual(['typed early', 'part one', 'part two'])
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await settle()
+    expect(bubbles()).toEqual(['typed early', 'part one', 'part two'])
+  })
+
+  it('the first message of a sub-agent\'s log is still its prompt', async () => {
+    await show({ pages: [page([agentCall('t1')])], agents: () => [listed('a1', 't1')], logs: { a1: page([entryUser('do it'), entryAuto('report')]) } })
+    fireEvent.click(within(log()).getByRole('button', { name: 'Open log' }))
+    await settle()
+    expect(within(log()).getByText('Prompt')).toBeInTheDocument()
+    expect(lines()).toEqual(['1 automatic update'])
   })
 })
 

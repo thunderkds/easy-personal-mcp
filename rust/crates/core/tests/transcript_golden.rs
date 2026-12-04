@@ -2,7 +2,7 @@
 //! `tasks/evidence-T110/SPIKE.md`) goes through the parser and must give `session.golden.json` exactly. Set
 //! `BLESS_TRANSCRIPT=1` to write the golden after an intended change, and read the diff.
 
-use easy_personal_core::transcript::{Window, parse};
+use easy_personal_core::transcript::{Window, nobody_knows, parse};
 use serde_json::{Value, json};
 use std::io::Cursor;
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ fn dir() -> PathBuf {
 
 fn answer(window: Window) -> Value {
     let bytes = std::fs::read(dir().join("session.jsonl")).unwrap();
-    let page = parse(&mut Cursor::new(bytes), window, false).unwrap();
+    let page = parse(&mut Cursor::new(bytes), window, false, &nobody_knows).unwrap();
     json!({"entries": page.entries, "next": page.next, "start": page.start, "complete": page.complete})
 }
 
@@ -38,7 +38,7 @@ fn the_first_view_is_the_whole_file_and_a_later_poll_gets_orphans() {
         .iter()
         .map(|e| e["kind"].as_str().unwrap())
         .collect();
-    for kind in ["user", "reply", "assistant", "tool", "skipped"] {
+    for kind in ["user", "auto", "note", "assistant", "tool", "skipped"] {
         assert!(kinds.contains(&kind), "{kind} missing in {kinds:?}");
     }
     // the poll that starts after the first call sees its result as an orphan with the same id
@@ -63,7 +63,7 @@ fn the_first_view_is_the_whole_file_and_a_later_poll_gets_orphans() {
 
 fn agent_answer(window: Window, sidechain: bool) -> Value {
     let bytes = std::fs::read(dir().join("agent.jsonl")).unwrap();
-    let page = parse(&mut Cursor::new(bytes), window, sidechain).unwrap();
+    let page = parse(&mut Cursor::new(bytes), window, sidechain, &nobody_knows).unwrap();
     json!({"entries": page.entries, "next": page.next, "start": page.start, "complete": page.complete})
 }
 
@@ -112,7 +112,7 @@ fn every_entry_names_its_kind_in_kind_and_never_in_type() {
         assert!(!entries.is_empty(), "{name}");
         for e in entries {
             assert!(
-                ["user", "reply", "assistant", "tool", "skipped"]
+                ["user", "auto", "note", "assistant", "tool", "skipped"]
                     .contains(&e["kind"].as_str().unwrap_or("")),
                 "{name}: {e}"
             );

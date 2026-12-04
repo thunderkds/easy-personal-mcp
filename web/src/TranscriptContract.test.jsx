@@ -21,13 +21,13 @@ async function show(read) {
   return screen.getByRole('log', { name: 'Conversation' })
 }
 
-/** Every group, then every step, opened: a closed line says a call in words, not by its tool name (T152). */
+/** Every group and every line of automatic messages, then every step, opened: a closed line says a call in words, not by its tool name (T152, T156). */
 function openAll(log) {
-  for (const closed of ['.turn-group', '.turn-tool-call']) for (const b of log.querySelectorAll(`${closed} > button[aria-expanded="false"]`)) fireEvent.click(b)
+  for (const closed of ['.turn-group', '.turn-autos', '.turn-tool-call']) for (const b of log.querySelectorAll(`${closed} > button[aria-expanded="false"]`)) fireEvent.click(b)
   expect(log.querySelector('[aria-expanded="false"]')).toBeNull()
 }
 const CANNOT = /entries cannot be shown on this page/
-const shownText = (e) => ['user', 'reply', 'assistant'].includes(e.kind)
+const shownText = (e) => ['user', 'reply', 'auto', 'note', 'assistant'].includes(e.kind)
 const toolName = (e) => e.kind === 'tool' && typeof e.name === 'string' && e.name !== ''
 
 describe('the page over the route\'s own answer', () => {
@@ -38,13 +38,26 @@ describe('the page over the route\'s own answer', () => {
     expect(log.textContent).not.toMatch(CANNOT)
     expect(answer.entries.some(shownText)).toBe(true)
     expect(answer.entries.some(toolName)).toBe(true)
-    for (const e of answer.entries.filter(shownText)) expect(log).toHaveTextContent(e.text)
+    for (const e of answer.entries.filter(shownText)) expect(log.textContent).toContain(e.text)
     for (const e of answer.entries.filter(toolName)) expect(within(log).getAllByText(new RegExp(`^${e.name}`)).length).toBeGreaterThan(0)
   })
 
   it('draws the skipped run of the main thread', async () => {
     const log = await show(golden('session'))
     expect(log).toHaveTextContent('2 other records')
+  })
+
+  it('draws an automatic message only when its line is opened, and tells who wrote the rest (T156)', async () => {
+    const { entries } = golden('session')
+    const texts = (kind) => entries.filter((e) => e.kind === kind).map((e) => e.text)
+    const log = await show(golden('session'))
+    const drawn = (kind) => [...log.querySelectorAll(`.turn-${kind} > .turn-text`)].map((p) => p.textContent)
+    expect(texts('auto')).toHaveLength(5)
+    for (const text of texts('auto')) expect(log.textContent).not.toContain(text)
+    expect(drawn('user')).toEqual(texts('user'))
+    expect(drawn('note')).toEqual(texts('note'))
+    openAll(log)
+    expect(drawn('auto')).toEqual(texts('auto'))
   })
 })
 

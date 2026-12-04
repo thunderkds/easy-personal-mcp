@@ -168,6 +168,7 @@ Facts checked on 2026-12-04 (`main` at `d08818d0`). The record counts are from t
 - 9 summaries have `isCompactSummary`. They are very long and are drawn as "You" today.
 - Queued while Claude worked: `queued_command` with `humanTurn` true and `origin.kind` `human` (6), `task-notification` (101), `peer` (16). In the files looked at for it, the text of such a record is in no `user` record.
 - **The runs are short.** Claude answers or runs a step between almost all automatic messages: 1,090 runs hold one message, 585 hold two, 7 hold more. So the line mostly says "1" or "2 automatic updates". Claude wrote 1,760 texts after automatic messages and 256 after typed ones; this ticket leaves them all in view. The owner has not decided whether they fold too; it is not part of this ticket.
+- Checked in the program itself, Claude Code 2.1.336 (2026-12-04, with the owner's yes): a `queued_command` keeps `prompt`, `origin` and `source_uuid` on the attachment, not on the record around it. A summary can carry one over again with `carriedByCompaction`; what its `source_uuid` is then was not checked.
 - No real *Stop hook feedback* record is in these files. The shape is from the T110 spike: `Stop hook feedback:\n<text>`, the same for the app's reply and for any other hook. **No field tells them apart**, so only the app's own knowledge can.
 - `origin` and `promptSource` are not documented by Claude Code and may change. That is why a missing or unknown marker never folds.
 

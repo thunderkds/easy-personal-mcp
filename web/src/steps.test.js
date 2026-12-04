@@ -15,7 +15,7 @@ const line = (e, state = 'finished') => {
   return [w.text, w.name].filter(Boolean).join(' ')
 }
 /** The lines of a list: a step or another entry by its key, a group by the keys of everything in it. */
-const shape = (entries) => groupSteps(entries).map((x) => (x.steps ? x.entries.map((e) => e.k - entries[0].k) : x.entry.k - entries[0].k))
+const shape = (entries) => groupSteps(entries).map((x) => (x.entries ? x.entries.map((e) => e.k - entries[0].k) : x.entry.k - entries[0].k))
 
 describe('the words of one step', () => {
   it.each([
@@ -115,7 +115,7 @@ describe('the groups', () => {
     const failed = () => bash('x', 'x', { is_error: true })
     expect(shape([read('/a'), failed(), read('/b'), read('/c')])).toEqual([0, 1, [2, 3]])
     expect(shape([read('/a'), read('/b'), bash('x', 'x', { result: null }), read('/c'), read('/d')])).toEqual([[0, 1], 2, [3, 4]])
-    for (const kind of ['user', 'reply', 'assistant']) expect(shape([read('/a'), text(kind), read('/b')])).toEqual([0, 1, 2])
+    for (const kind of ['user', 'reply', 'note', 'assistant']) expect(shape([read('/a'), text(kind), read('/b')])).toEqual([0, 1, 2])
   })
 
   it('a sub-agent\'s call and a todo list that can be read stand alone; a TodoWrite that cannot be read is a step as any other', () => {
@@ -145,5 +145,34 @@ describe('the groups', () => {
     const [group] = groupSteps(big)
     expect(summary(group.steps)).toBe('Edited 2000 files')
     expect(performance.now() - from).toBeLessThan(1000)
+  })
+})
+
+describe('the runs of automatic messages (T156)', () => {
+  const auto = () => text('auto')
+
+  it('one or more in a row are a line of their own; other records between them go along, those around it do not', () => {
+    expect(shape([auto()])).toEqual([[0]])
+    expect(shape([text('user'), skipped(), auto(), skipped(), skipped(), auto(), skipped(), text(), auto()])).toEqual([0, 1, [2, 3, 4, 5], 6, 7, [8]])
+    const [run] = groupSteps([auto(), skipped(), auto()])
+    expect(run.autos).toHaveLength(2) // the records are in the line, not in its number
+    expect(run.steps).toBeUndefined()
+  })
+
+  it('end a line of steps and start none: no step is lost and none is counted twice', () => {
+    expect(shape([read('/a'), read('/b'), auto(), read('/c'), read('/d')])).toEqual([[0, 1], [2], [3, 4]])
+    expect(shape([read('/a'), skipped(), auto(), skipped(), read('/b')])).toEqual([0, 1, [2], 3, 4])
+  })
+
+  it('are parted by everything that is seen', () => {
+    expect(shape([auto(), bash('x', 'x', { is_error: true }), auto()])).toEqual([[0], 1, [2]])
+    for (const kind of ['user', 'reply', 'note', 'assistant']) expect(shape([auto(), text(kind), auto()])).toEqual([[0], 1, [2]])
+  })
+
+  it('keep their key when one joins at the end and when older ones come in front', () => {
+    const [a, b, older] = [auto(), auto(), auto()]
+    const { key } = groupSteps([a])[0]
+    expect(groupSteps([a, b])[0].key).toBe(key)
+    expect(groupSteps([older, a, b])[0].key).toBe(key)
   })
 })

@@ -9,6 +9,9 @@
 //! not regular, unreadable or with an oversized line is a 404 `the transcript cannot be read`, never a 500.
 //! No `after` and no `before` is the first view: the newest entries. The guard in `server.rs` covers the route.
 //!
+//! T156 (FR-155): for a live session's main thread the answer bridge says which *Stop hook feedback* the app sent (it keeps hashes, no
+//! text); for a past session and a sub-agent's log nobody knows.
+//!
 //! T124 (FR-129, DDR-0008): `?agent=<id>` reads that session's sub-agent file `<main file stem>/subagents/agent-<id>.jsonl`
 //! with the same parser, caps and paging (its `isSidechain` records kept); `GET /api/live/sessions/{id}/agents` lists the
 //! folder. The agent id is checked by pattern and only ever joined under the session's own `subagents` folder, whose
@@ -148,6 +151,7 @@ pub(crate) async fn get(State(api): State<Api>, Path(id): Path<String>, uri: Uri
         return fail(StatusCode::NOT_FOUND, AGENT_UNREADABLE);
     };
     let from_tail = api.live_session_origin(id.as_str()).map(|(path, _)| path);
+    let live = from_tail.is_some();
     let outcome = tokio::task::spawn_blocking(move || {
         let main = match main_file(&api, id.as_str(), from_tail) {
             Ok(main) => main,
@@ -160,7 +164,14 @@ pub(crate) async fn get(State(api): State<Api>, Path(id): Path<String>, uri: Uri
                 None => return fail(StatusCode::NOT_FOUND, AGENT_UNREADABLE),
             },
         };
-        match transcript::read(&path, window, agent.is_some()) {
+        // FR-155: only the running app knows what it sent, and only to a live session's main thread
+        let asks = |text: &str, at: Option<i64>| api.answers.sent(id.as_str(), text, at);
+        let sent: transcript::AskSent = if live && agent.is_none() {
+            &asks
+        } else {
+            &transcript::nobody_knows
+        };
+        match transcript::read(&path, window, agent.is_some(), sent) {
             Ok(page) => answer(
                 StatusCode::OK,
                 &json!({"entries": page.entries, "next": page.next, "start": page.start,
@@ -900,5 +911,147 @@ mod tests {
         )
         .await;
         assert_eq!(status, 403);
+    }
+
+    // ---- T156 (FR-155): what the app sent, read back ----
+
+    fn stamp() -> String {
+        // the record is written after the hook ended, with the same clock
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string()
+    }
+
+    /// The *Stop hook feedback* record of any hook, the app's and another's.
+    fn feedback(text: &str) -> String {
+        format!(
+            "{}\n",
+            json!({"type": "user", "isMeta": true, "sessionId": SID, "cwd": "/w", "timestamp": stamp(), "entrypoint": "cli",
+                   "message": {"role": "user", "content": format!("Stop hook feedback:\n{text}")}})
+        )
+    }
+
+    /// A running app: the router, its bridge and its open answer socket in `dir`.
+    struct Running {
+        app: Router,
+        bridge: Arc<crate::answer_bridge::Bridge>,
+        dir: PathBuf,
+        _socket: crate::answer_bridge::Socket,
+    }
+
+    fn start(temp: &Temp) -> Running {
+        use easy_personal_core::clock::now_micros;
+        let mut tail = LiveTail::new(PriceTable::shipped().unwrap());
+        let roots = [Root {
+            account: Some(1),
+            projects: temp.0.clone(),
+        }];
+        tail.poll_once(&roots, now_micros(), None);
+        let tail = Arc::new(Mutex::new(tail));
+        let api = Api::new(|| Ok(no_store()), now_micros)
+            .with_live(Some(tail), Arc::new(AtomicBool::new(false)));
+        let bridge = Arc::clone(&api.answers);
+        bridge.set_reply_accounts([1].into());
+        let dir = temp.0.join("data");
+        let socket = crate::answer_bridge::Socket::listen(&dir, Arc::clone(&bridge))
+            .ok()
+            .unwrap();
+        Running {
+            app: router(TOKEN.into(), PORT, api),
+            bridge,
+            dir,
+            _socket: socket,
+        }
+    }
+
+    /// A fake `hook ask`: sends a `Stop` input and gives the `reason` it is answered with.
+    fn stop_hook(dir: &std::path::Path) -> std::thread::JoinHandle<String> {
+        use std::io::{BufRead, BufReader, Write};
+        let mut stream = std::os::unix::net::UnixStream::connect(dir.join("answer.sock")).unwrap();
+        std::thread::spawn(move || {
+            let input =
+                json!({"hook_event_name": "Stop", "session_id": SID, "stop_hook_active": false});
+            writeln!(stream, "{input}").unwrap();
+            let mut line = String::new();
+            BufReader::new(stream).read_line(&mut line).unwrap();
+            let reply: Value = serde_json::from_str(&line).unwrap();
+            reply["reason"].as_str().unwrap().to_string()
+        })
+    }
+
+    async fn told(app: &Router) -> Vec<(String, String)> {
+        let (status, body) = get(app, &url(SID, ""), &OK).await;
+        assert_eq!(status, 200, "{body}");
+        let entries = body["entries"].as_array().unwrap();
+        let text = |v: &Value| v.as_str().unwrap().to_string();
+        entries
+            .iter()
+            .map(|e| (text(&e["kind"]), text(&e["text"])))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_sent_text_is_a_reply_another_hooks_is_an_update_and_after_a_new_start_both_are_notes()
+     {
+        let temp = Temp::new();
+        let typed = line("user", "typed")
+            .replace("2026-01-19T23:00:00.000Z", &stamp())
+            .replace("\"type\":", "\"entrypoint\":\"cli\",\"type\":");
+        let before = typed + &feedback("from before the start");
+        std::fs::write(temp.file(), &before).unwrap();
+        let running = start(&temp);
+        // one text queued, one typed into a hold
+        running.bridge.queue_for_test(SID, "queued text");
+        assert_eq!(stop_hook(&running.dir).join().unwrap(), "queued text");
+        let _stream = running.bridge.subscribe();
+        running.bridge.watch(SID);
+        let hook = stop_hook(&running.dir);
+        let id = loop {
+            if let Some(hold) = running.bridge.view_all().2.get(SID) {
+                break hold["id"].as_str().unwrap().to_string();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert!(running.bridge.reply(&id, "typed reply"));
+        assert_eq!(hook.join().unwrap(), "typed reply");
+        let file = [
+            before,
+            feedback("queued text"),
+            feedback("typed reply"),
+            feedback("lint failed"),
+        ]
+        .concat();
+        std::fs::write(temp.file(), &file).unwrap();
+        let pair = |kind: &str, text: &str| (kind.to_string(), text.to_string());
+        assert_eq!(
+            told(&running.app).await,
+            [
+                pair("user", "typed"),
+                pair("note", "from before the start"),
+                pair("reply", "queued text"),
+                pair("reply", "typed reply"),
+                pair("auto", "Stop hook feedback:\nlint failed"),
+            ]
+        );
+        // the same records in a sub-agent's log say nothing about the app
+        let side = file.replace(
+            "\"isMeta\"",
+            "\"isSidechain\":true,\"agentId\":\"a\",\"isMeta\"",
+        );
+        std::fs::write(agents_folder(&temp.file()).join("agent-a1.jsonl"), side).unwrap();
+        let (_, body) = get(&running.app, &agent_url(SID, "a1", ""), &OK).await;
+        let kinds: Vec<&Value> = body["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| &e["kind"])
+            .collect();
+        assert_eq!(kinds, ["user", "note", "note", "note", "note"]);
+        drop(running);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let again = start(&temp);
+        let kinds: Vec<String> = told(&again.app).await.into_iter().map(|e| e.0).collect();
+        assert_eq!(kinds, ["user", "note", "note", "note", "note"]);
     }
 }

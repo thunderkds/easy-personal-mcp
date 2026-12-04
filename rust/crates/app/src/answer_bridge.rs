@@ -36,6 +36,10 @@
 //! a reply, a release, the last stream closing for 2 s, the hook process going away or the app stopping ends. A reply is
 //! `{"decision":"block","reason":"<text>"}` on the hook's stdout, which makes Claude Code start a new turn on the text. The
 //! last assistant text (`pending_reply.last`) and the reply text follow the text rule above.
+//!
+//! **What the app sent (T156, FR-155).** Claude Code writes a reply and any other Stop hook's feedback in the same way. So the
+//! [`Bridge`] keeps a hash and a length of each text it sent ([`SentTexts`]), and [`Bridge::sent`] tells the transcript route
+//! which is which. A text it cannot be sure about is `Unknown`, never another hook's.
 
 #![allow(clippy::result_large_err)] // a route's early answer is a `Response`, as in `agent_routes.rs`
 
@@ -53,9 +57,11 @@ use easy_personal_core::live::{
     QUESTION_MAX_CHARS, clean_ask, clean_block, clean_line, clean_typed,
 };
 use easy_personal_core::store::store_path;
+use easy_personal_core::transcript::Sent;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -103,6 +109,10 @@ const REPLY_MAX: usize = 8000;
 const MAX_HOLDS: usize = 16;
 /// T141 (FR-121): the sessions whose watch call is remembered at once.
 const MAX_WATCHED: usize = 64;
+
+/// T156 (FR-155): the sessions whose sent texts are known at once, and the texts of one.
+const MAX_SENT_SESSIONS: usize = 64;
+const MAX_SENT: usize = 200;
 
 /// How long the app waits for a hook thread to say whether it wrote a line to its socket (a write times out after
 /// [`REQUEST_WAIT`]).
@@ -537,6 +547,64 @@ struct Hold {
     reply: Sender<Delivery>,
 }
 
+/// FR-155 (T156): which texts the app sent as *Stop hook feedback*. Only a hash and a length of each, in memory: no text is kept
+/// after it was delivered (DDR-0007).
+#[derive(Default)]
+struct SentTexts {
+    /// Since when the app listens without a gap (microseconds since the epoch). `None`: it does not.
+    since: Option<i64>,
+    /// Per session, the one that was sent to last at the end; the texts of one, the newest at the end.
+    sessions: VecDeque<(String, VecDeque<(u64, usize)>)>,
+    /// A text was pushed out: one that is not listed may still be ours.
+    lost: bool,
+    /// The hashes' own key, new at every start.
+    key: RandomState,
+}
+
+impl SentTexts {
+    fn of(&self, text: &str) -> (u64, usize) {
+        let text = text.trim();
+        (self.key.hash_one(text), text.len())
+    }
+
+    /// Called before the write: a write that fails half way may still have reached the session.
+    fn add(&mut self, session_id: &str, text: &str) {
+        let text = self.of(text);
+        let at = self.sessions.iter().position(|(id, _)| id == session_id);
+        let (id, mut texts) = at
+            .and_then(|at| self.sessions.remove(at))
+            .unwrap_or_else(|| (session_id.to_string(), VecDeque::new()));
+        texts.retain(|t| *t != text);
+        texts.push_back(text);
+        if texts.len() > MAX_SENT {
+            texts.pop_front();
+            self.lost = true;
+        }
+        self.sessions.push_back((id, texts));
+        if self.sessions.len() > MAX_SENT_SESSIONS {
+            self.sessions.pop_front();
+            self.lost = true;
+        }
+    }
+
+    fn ask(&self, session_id: &str, text: &str, at: Option<i64>) -> Sent {
+        let known = |since| at.is_some_and(|at| (since..=now_micros()).contains(&at));
+        if !self.since.is_some_and(known) {
+            return Sent::Unknown;
+        }
+        let text = self.of(text);
+        let holds = |(_, texts): &(String, VecDeque<(u64, usize)>)| texts.contains(&text);
+        if self.sessions.iter().any(|s| s.0 == session_id && holds(s)) {
+            return Sent::Yes;
+        }
+        // sent to another session: this one can be its fork, which takes the records along
+        if self.lost || self.sessions.iter().any(holds) {
+            return Sent::Unknown;
+        }
+        Sent::No
+    }
+}
+
 #[derive(Default)]
 struct Held {
     pending: Vec<Pending>,
@@ -559,6 +627,8 @@ struct Held {
     /// How many times a queued text was cancelled or replaced: a failed write puts its text back only if this did not move.
     queue_edits: u64,
     answered: VecDeque<String>,
+    /// T156 (FR-155): what the app sent through a `Stop` hook; no text.
+    sent: SentTexts,
     /// Counts every change of the set, so the live stream sends a new snapshot.
     version: u64,
     closed: bool,
@@ -719,6 +789,7 @@ impl Bridge {
         state.marked.clear();
         state.watched.clear();
         state.queued.clear();
+        state.sent.since = None;
         if !state.pending.is_empty() || !state.holds.is_empty() {
             state.pending.clear();
             state.holds.clear();
@@ -830,7 +901,9 @@ impl Bridge {
                 return false;
             };
             state.version += 1;
-            state.holds.remove(at)
+            let hold = state.holds.remove(at);
+            state.sent.add(&hold.session_id, text);
+            hold
         };
         // `true` only when the hook's socket took the line: a hook that Esc killed a moment ago got nothing (a 409)
         deliver(
@@ -939,6 +1012,18 @@ impl Bridge {
         if state.marked.len() + state.queued.len() != before {
             state.version += 1;
         }
+    }
+
+    // ---- T156: which Stop hook feedback the app sent ----
+
+    /// The socket is open from now on.
+    fn listens(&self) {
+        self.lock().sent.since = Some(now_micros());
+    }
+
+    /// FR-155: did this app send `text` to `session_id`? `at`: the time of the record that holds it.
+    pub(crate) fn sent(&self, session_id: &str, text: &str, at: Option<i64>) -> Sent {
+        self.lock().sent.ask(session_id, text, at)
     }
 
     // ---- T116: process files and the queue ----
@@ -1273,6 +1358,7 @@ impl Socket {
             let _ = fs::remove_file(&path);
             return Err(Unavailable("the socket cannot be made private"));
         }
+        bridge.listens();
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let (stop, bridge) = (Arc::clone(&stop), Arc::clone(&bridge));
@@ -1373,6 +1459,7 @@ fn queued_for(stream: &mut UnixStream, input: &Value, bridge: &Bridge) -> Option
     if bridge.listed(session, false) != Some(true) {
         return None;
     }
+    bridge.lock().sent.add(session, &queued);
     let written = write_line(
         stream,
         &json!({"decision": "block", "reason": queued}).to_string(),
@@ -3637,5 +3724,118 @@ mod tests {
         bridge.set_account_dirs(vec![PathBuf::from("/x")]);
         assert!(bridge.procs_due(Duration::from_secs(60)).is_some());
         assert!(bridge.procs_due(Duration::from_secs(60)).is_none());
+    }
+
+    // ---- T156 (FR-155): which Stop hook feedback the app sent ----
+
+    /// A bridge that listens since a moment ago, the time of a record written now, and a `Stop` hook that takes what is queued.
+    fn listening() -> Bridge {
+        let bridge = Bridge::default();
+        bridge.listens();
+        bridge
+    }
+
+    fn take(bridge: &Bridge, session: &str, text: &str) {
+        bridge.queue(session, Some(text.into()));
+        let (mut ours, _theirs) = UnixStream::pair().unwrap();
+        assert_eq!(
+            queued_for(&mut ours, &stop_input(session, false, "x"), bridge),
+            Some(Some(()))
+        );
+    }
+
+    #[test]
+    fn a_sent_text_is_known_by_its_session_and_its_whole_text() {
+        let bridge = listening();
+        take(&bridge, "s1", "go on");
+        let now = || Some(now_micros());
+        assert_eq!(bridge.sent("s1", "go on", now()), Sent::Yes);
+        assert_eq!(bridge.sent("s1", " go on\n", now()), Sent::Yes);
+        for other in ["go", "go on!", "Go on", ""] {
+            assert_eq!(bridge.sent("s1", other, now()), Sent::No, "{other}");
+        }
+        // the same text in another session can be a copy of this one (a fork takes the records along)
+        assert_eq!(bridge.sent("s2", "go on", now()), Sent::Unknown);
+        assert_eq!(bridge.sent("s2", "lint failed", now()), Sent::No);
+        // sent twice: known, and nothing more is kept
+        take(&bridge, "s1", "go on");
+        assert_eq!(bridge.sent("s1", "go on", now()), Sent::Yes);
+        assert_eq!(bridge.lock().sent.sessions[0].1.len(), 1);
+    }
+
+    #[test]
+    fn without_a_time_inside_the_listening_nothing_is_known() {
+        let silent = Bridge::default();
+        assert_eq!(silent.sent("s1", "x", Some(now_micros())), Sent::Unknown);
+        let bridge = listening();
+        take(&bridge, "s1", "go on");
+        let since = bridge.lock().sent.since.unwrap();
+        for text in ["go on", "lint failed"] {
+            assert_eq!(bridge.sent("s1", text, None), Sent::Unknown);
+            assert_eq!(bridge.sent("s1", text, Some(since - 1)), Sent::Unknown);
+            let future = Some(now_micros() + 60_000_000);
+            assert_eq!(bridge.sent("s1", text, future), Sent::Unknown);
+        }
+        // the socket closed: nothing is known; open again: what lies before is not, what was sent is not forgotten
+        let between = now_micros();
+        bridge.close();
+        assert_eq!(
+            bridge.sent("s1", "lint failed", Some(between)),
+            Sent::Unknown
+        );
+        thread::sleep(MS(2));
+        bridge.listens();
+        assert_eq!(
+            bridge.sent("s1", "lint failed", Some(between)),
+            Sent::Unknown
+        );
+        assert_eq!(
+            bridge.sent("s1", "lint failed", Some(now_micros())),
+            Sent::No
+        );
+        assert_eq!(bridge.sent("s1", "go on", Some(now_micros())), Sent::Yes);
+    }
+
+    #[test]
+    fn a_failed_send_and_a_pushed_out_text_are_never_another_hooks() {
+        let bridge = listening();
+        bridge.queue("s1", Some("half way".into()));
+        let (mut ours, theirs) = UnixStream::pair().unwrap();
+        drop(theirs);
+        assert_eq!(
+            queued_for(&mut ours, &stop_input("s1", false, "x"), &bridge),
+            Some(None)
+        );
+        assert_ne!(bridge.sent("s1", "half way", Some(now_micros())), Sent::No);
+
+        let bridge = listening();
+        for i in 0..=MAX_SENT {
+            take(&bridge, "s1", &format!("text {i}"));
+        }
+        let now = || Some(now_micros());
+        assert_eq!(bridge.lock().sent.sessions[0].1.len(), MAX_SENT);
+        assert_eq!(bridge.sent("s1", "text 0", now()), Sent::Unknown);
+        assert_eq!(bridge.sent("s1", "text 1", now()), Sent::Yes);
+
+        let bridge = listening();
+        for i in 0..=MAX_SENT_SESSIONS {
+            take(&bridge, &format!("s{i}"), "mine");
+        }
+        assert_eq!(bridge.lock().sent.sessions.len(), MAX_SENT_SESSIONS);
+        assert_eq!(bridge.sent("s0", "anything", now()), Sent::Unknown);
+        assert_eq!(bridge.sent("s1", "mine", now()), Sent::Yes);
+    }
+
+    #[test]
+    fn a_reply_to_a_held_session_is_known_as_sent() {
+        let world = World::new("sent", WAIT);
+        world.bridge.watch("s1");
+        let hook = world.hook(&stop_input("s1", false, "x"));
+        let id = world.holding(1)["s1"]["id"].as_str().unwrap().to_string();
+        assert!(world.bridge.reply(&id, "go on"));
+        assert!(hook.join().unwrap().is_some());
+        let now = Some(now_micros());
+        assert_eq!(world.bridge.sent("s1", "go on", now), Sent::Yes);
+        assert_eq!(world.bridge.sent("s1", "lint failed", now), Sent::No);
     }
 }

@@ -8,12 +8,14 @@
     },
     {
       "cut": false,
+      "id": "00000000-0000-4000-8000-000000000002",
       "kind": "user",
       "offset": 420,
       "text": "<typed text>"
     },
     {
       "cut": false,
+      "id": "00000000-0000-4000-8000-000000000003",
       "kind": "user",
       "offset": 744,
       "text": "<typed block>"
@@ -78,7 +80,8 @@
     },
     {
       "cut": false,
-      "kind": "reply",
+      "hook": true,
+      "kind": "note",
       "offset": 5101,
       "text": "<reply from the app>"
     },
@@ -97,8 +100,85 @@
       "count": 2,
       "kind": "skipped",
       "offset": 6358
+    },
+    {
+      "cut": false,
+      "id": "00000000-0000-4000-8000-000000000017",
+      "kind": "user",
+      "offset": 7062,
+      "text": "/loop 10m <task>"
+    },
+    {
+      "cut": false,
+      "kind": "auto",
+      "offset": 7490,
+      "text": "<loop tick>"
+    },
+    {
+      "count": 1,
+      "kind": "skipped",
+      "offset": 7890
+    },
+    {
+      "cut": false,
+      "kind": "auto",
+      "offset": 8228,
+      "text": "<message of a helper>"
+    },
+    {
+      "cut": false,
+      "kind": "auto",
+      "offset": 8605,
+      "text": "<task-notification>\n<summary><report></summary>\n</task-notification>"
+    },
+    {
+      "cut": false,
+      "kind": "auto",
+      "offset": 9028,
+      "text": "<summary of the conversation>"
+    },
+    {
+      "cut": false,
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "kind": "user",
+      "offset": 9395,
+      "text": "<typed while Claude worked>"
+    },
+    {
+      "cut": false,
+      "kind": "auto",
+      "offset": 9836,
+      "text": "<queued report>"
+    },
+    {
+      "cut": false,
+      "hook": false,
+      "kind": "note",
+      "offset": 10277,
+      "text": "<queued by someone>"
+    },
+    {
+      "cut": false,
+      "hook": false,
+      "kind": "note",
+      "offset": 10718,
+      "text": "<bash-stdout><output></bash-stdout>"
+    },
+    {
+      "cut": false,
+      "id": "00000000-0000-4000-8000-000000000027",
+      "kind": "user",
+      "offset": 11065,
+      "text": "<typed, marked human>"
+    },
+    {
+      "cut": false,
+      "hook": false,
+      "kind": "note",
+      "offset": 11427,
+      "text": "<from a new origin>"
     }
   ],
-  "next": 7062,
+  "next": 11795,
   "start": 0
 }
