@@ -1,5 +1,5 @@
 # PROJECT_KANBAN.md
-**Last updated**: 2026-12-03
+**Last updated**: 2026-12-04
 
 > Board cache, pulled from the board by `python3 scripts/board_sync.py pull`. Do not edit it by hand:
 > the board is the source of truth, and the next pull overwrites this file.
@@ -11,12 +11,13 @@
 ### Todo
 - [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4; waits for easy-brain's T036 to be installed (its question files, T034, are installed)
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
-- [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152, T154; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`
+- [ ] **T155** — Live chat 4 — Small open points of the chat frame: a page test that an open terminal panel is not marked as a chat; the FR-131 sentence in `PRD.md` that still says "panel header"; measure the text size on a phone (16 px, UX check B-e); *Back* scrolls the list to an old place when the chat was opened from an address or another page | Supervisor | C1 | Risk: Low | P3 | no guide yet; Depends on T153; PRD FR-131, FR-153; from `tasks/TASK_REVIEW_T153.md` § Open after this ticket; added by the brain 2026-12-04
 
 ### In Progress
 - [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T148`, branch `T148` from `main` (`7b1794e8`)
 
 ### Ready for Review
+- [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152, T154; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T153`, branch `T153` from `main` (`1687c55c`) | Ready for Review 2026-12-04: second review PASS on `55cb9c8d` (0 P0, 0 P1, 3 P2, 5 P3; security-review no finding); open points in T155
 
 ### Done
 - [x] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files); started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T147`, branch `T147` from `main` (`55d658d5`); reviewed PASS on `dc028a9f` (`tasks/TASK_REVIEW_T147.md`); auto verify pass on `f76508f1`, accepted by the owner on 2026-12-04 (Q13: "Accept: the T147 verify pass counts and the brain merges it into the local main (no push)"; in the run one leak check was refused, and its report still gives 0 hits); merged `2430f6fd` (local, not pushed) by the brain; on it the web tests (2020 of 2020) and the Rust tests (1534 passed, 0 failed, 30 ignored) passed; Done 2026-12-04 by hand under the owner's rule (Q11): only the false Gate 5 message stopped the hook, because the test runs are in the worktree's trace file (`T147/memory/event-trace/T147.jsonl`), not in the main checkout's
