@@ -14,9 +14,9 @@
 - [ ] **T155** — Live chat 4 — Small open points of the chat frame: a page test that an open terminal panel is not marked as a chat; the FR-131 sentence in `PRD.md` that still says "panel header"; measure the text size on a phone (16 px, UX check B-e); *Back* scrolls the list to an old place when the chat was opened from an address or another page | Supervisor | C1 | Risk: Low | P3 | no guide yet; Depends on T153; PRD FR-131, FR-153; from `tasks/TASK_REVIEW_T153.md` § Open after this ticket; added by the brain 2026-12-04
 
 ### In Progress
-- [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T148`, branch `T148` from `main` (`7b1794e8`)
 
 ### Ready for Review
+- [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T148`, branch `T148` from `main` (`7b1794e8`) | Ready for Review 2026-12-04: review PASS on `bf724d80` (0 P0 to P2, 2 P3, one of them kit-side; security review no finding)
 - [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152, T154; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T153`, branch `T153` from `main` (`1687c55c`) | Ready for Review 2026-12-04: second review PASS on `55cb9c8d` (0 P0, 0 P1, 3 P2, 5 P3; security-review no finding); open points in T155
 
 ### Done
