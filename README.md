@@ -220,7 +220,7 @@ The totals add up the listed session rows. The tab never shows message text, too
 
 Click a row to open the session as a chat. The chat fills the window: a short header, the conversation, and the message box at the bottom. Only the conversation scrolls. A permission request, a question or a plan stands right above the message box. A long card scrolls as a whole, so *Allow* comes after the last line of the command. The list stays beside the chat as a narrow column with a **Filters** button that names the filters you set. On a phone the chat has the whole width, and the arrow goes back to the list.
 
-The header has the name, the project and branch, the state in words, **Changes**, **Details** and **Stop** (on a phone, *Changes* shows when *Details* is open). **Details** holds the rest: the session id, account, folder, changed files, *Rename*, *Context*, *Resume in app* or *Fork in app*, *Close* for an ended session, and the sub-agents. For a session you started in the app, the model, mode and effort are in the message box, beside **Interrupt** and **Send**. A past session opens in the same way, read-only.
+The header has the name, the project and branch, the state in words, **Changes**, **Details** and **Stop**. **Details** holds the rest: the session id, account, folder, changed files, *Rename*, *Context*, *Resume in app* or *Fork in app*, *Close* for an ended session, and the sub-agents. For a session you started in the app, the model, mode and effort are in the message box, beside **Interrupt** and **Send**. A past session opens in the same way, read-only.
 
 #### Terminal sessions (Rust app)
 

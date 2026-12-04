@@ -56,7 +56,7 @@ describe('the shown name (AC 2)', () => {
   })
 })
 
-describe('rename in the panel header (AC 2)', () => {
+describe('rename in the panel (AC 2)', () => {
   it('Rename opens an inline field with the focus; Enter saves through the route, the token in the header, and the header and the row show it at once', async () => {
     const server = pastServer()
     await open(server, { proc: { busy: false, name: 'claude name' } })

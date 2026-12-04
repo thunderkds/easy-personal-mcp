@@ -214,6 +214,20 @@ describe('the message box of an app session (AC 4, 5)', () => {
   })
 })
 
+describe('a refused Close (review of 5435a6d6)', () => {
+  it('is said at the line of the ended session, so it stays when Details is closed', async () => {
+    await openApp(app({ state: 'ended', reason: 'stopped' }), { routes: { 'POST /api/app-sessions/a1/close': () => ({ status: 409, body: { error: 'still writing' } }) } })
+    toggleDetails()
+    fireEvent.click(within(details()).getByRole('button', { name: 'Close' }))
+    const alert = await p().findByRole('alert')
+    expect(alert).toHaveTextContent('still writing')
+    toggleDetails()
+    expect(details()).toBeNull()
+    expect(p().getByRole('alert')).toHaveTextContent('still writing')
+    expect(before(screen.getByRole('log'), p().getByRole('alert'))).toBe(true)
+  })
+})
+
 describe('the cards and the box (AC 6, 7)', () => {
   it('a card comes and goes while the owner types: same box, text and focus; it stands between the conversation and the box', async () => {
     const card = { pending_answer: { id: 'p1', kind: 'permission', tool: 'Bash', input: 'ls', complete: true } }
@@ -335,6 +349,14 @@ describe('the rules of the frame (T153)', () => {
     expect(own).toContain('100dvh')
     expect(own).not.toContain('100vh')
     expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|animation|transition|font-size:\s*[\d.]/i)
+  })
+  it('Changes is in the header at every width (criterion 2)', () => {
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{[^{}]*\}/g).filter((r) => r.includes('.chat-changes'))
+    expect(rules.length).toBeGreaterThan(0)
+    expect(rules.filter((r) => /display: none|:has\(/.test(r))).toEqual([])
+  })
+  it('in a very low window the conversation keeps a few lines beside an open Details', () => {
+    expect(own.slice(own.indexOf('@media (max-height: 30rem)'))).toMatch(/\.chat-details ~ \.chat-log \{ min-height: \d(\.\d+)?rem; \}/)
   })
   it('a long card scrolls as a whole; no rule of any shape gives the command a height limit of its own (T106, T107)', () => {
     const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{[^{}]*\}/g)

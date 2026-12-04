@@ -87,7 +87,6 @@ main.live { container: live / inline-size; }
 .live-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; min-width: 0; }
 .live-split[data-open] .live-sessions { display: none; }
 .live-panel-col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.session-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
 .session-title { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-body); color: var(--color-heading); }
 .session-title:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .session-panel { min-width: 0; }
@@ -381,6 +380,7 @@ main.live:has(.live-split[data-chat]) > .live-status[data-link='live'] { display
 .live-split[data-chat] .session-prompts > * { flex: none; }
 .live-split[data-chat] .composer { position: static; flex: none; gap: var(--space-2); max-height: 60dvh; overflow-y: auto; border: 0; }
 .live-split[data-chat] .session-prompts:not(:empty) ~ .composer .grow::after, .live-split[data-chat] .session-prompts:not(:empty) ~ .composer .grow textarea { max-height: 15dvh; } /* something waits for the owner: it gets the room of a long text in the box */
+.live-split[data-chat] .chat-panel > [role='alert'] { flex: none; margin: 0; padding: 0 max(var(--space-5), calc((100% - 46rem) / 2)) var(--space-3); }
 .live-split[data-chat] .chat-line { flex: none; }
 body:has(.live-split[data-chat]) .toast-host { top: var(--space-2); bottom: auto; } /* never over the message box or the buttons of a card */
 main .filter-fold { align-self: stretch; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
@@ -413,13 +413,12 @@ main .filter-fold[data-set] { border-color: var(--color-accent-line); color: var
 .live-split[data-chat] .live-row .count { margin-left: 0; font-size: var(--fs-label); }
 .live-split[data-chat] .live-question { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--fs-label); }
 
-@media (max-width: 41.999rem) { /* a phone: name, Details and Stop on one line; project, branch and state on the next; Changes with Details */
+@media (max-width: 41.999rem) { /* a phone: name, Details and Stop on one line; project, branch, state and Changes on the next */
   .live-split[data-chat] .chat-head { gap: 0 var(--space-2); padding: var(--space-1) var(--space-3); }
   .live-split[data-chat] .chat-name { display: contents; }
   .live-split[data-chat] .session-title { flex: 1 1 0; }
-  .live-split[data-chat] .chat-where { flex: 1 0 100%; order: 2; }
-  .live-split[data-chat] .chat-changes { display: none; }
-  .live-split[data-chat] .chat-head:has([aria-expanded='true']) .chat-changes { display: block; order: 3; }
+  .live-split[data-chat] .chat-where { flex: 1 1 calc(100% - 7.5rem); align-self: center; order: 2; } /* too wide for the first line, with room for Changes beside it */
+  .live-split[data-chat] .chat-changes { order: 2; }
   .live-split[data-chat] .session-log, .live-split[data-chat] .session-prompts, .live-split[data-chat] .composer, .live-split[data-chat] .chat-line { padding-inline: var(--space-3); }
   .live-split[data-chat] .chat-details { padding-inline: var(--space-3); }
   .chat-panel .message-box .actions { gap: var(--space-1); }
@@ -434,6 +433,9 @@ main .filter-fold[data-set] { border-color: var(--color-accent-line); color: var
 @media (max-height: 30rem) { /* a very low window, or a phone with its keyboard up: the room is for the box, which scrolls inside before it leaves the window */
   .live-split[data-chat] .session-log { padding-block: var(--space-1); }
   .live-split[data-chat] .session-prompts { flex-shrink: 100; }
-  .live-split[data-chat] .composer { flex-shrink: 1; min-height: 6rem; }
+  .live-split[data-chat] .composer { flex-shrink: 1; min-height: 5rem; }
+  .live-split[data-chat] .chat-details { min-height: 2.5rem; }
+  .live-split[data-chat] .chat-details ~ .chat-log { min-height: 3rem; }
+  .live-split[data-chat] .chat-panel:has(.session-prompts:not(:empty)) .chat-log { min-height: 0; } /* something waits for the owner: it goes first */
 }
 @media (max-width: 63.999rem) and (max-height: 30rem) { .shell:has(.live-split[data-chat]) .status-chips { display: none; } }

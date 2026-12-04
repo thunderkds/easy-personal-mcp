@@ -469,7 +469,6 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
             Close
           </button>
         )}
-        {controls.alertAt('close')}
         {!app && id && onResume && (
           <button type="button" onClick={() => onResume({ id, project: s.project, account: s.account, fork })}>
             {fork ? 'Fork in app' : 'Resume in app'}
@@ -536,6 +535,7 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
               </p>
             )}
             {!gone && ended && <p className="chat-line">{`The session has ended${app.reason ? `: ${app.reason}` : ''}. Close it in Details to drop its text from this page.`}</p>}
+            {!gone && ended && controls.alertAt('close')}
             {!gone && (
               <Composer
                 s={s}
