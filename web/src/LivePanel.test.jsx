@@ -4,7 +4,7 @@ import LiveView from './LiveView.jsx'
 import { MAX_KEPT, TRANSCRIPT_POLL_MS } from './Transcript.jsx'
 import { BRIDGE_OFF, QUEUE_NOTE } from './Composer.jsx'
 import { FORCE_WAIT_MS, STILL_RUNNING, STOP_SENT } from './SessionPanel.jsx'
-import { FakeEventSource, entryAssistant, entryReply, entrySkipped, entryTool, entryUser, liveRow, liveServer, page, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, entryAssistant, entryReply, entrySkipped, entryTool, entryUser, liveRow, liveServer, openDetails, page, snapshot, stream } from './test/liveStream.js'
 
 // The reader of Claude's texts, counted and without its own `memo`: the page must not ask it again for a text that did not change (T151).
 const readText = vi.hoisted(() => vi.fn())
@@ -55,6 +55,7 @@ describe('header (AC 2)', () => {
     await open(server, { project: 'alpha', account: 'Claude work', branch: 'feat/live', proc: { busy: true, name: 'my review' } })
     const p = within(panel())
     expect(p.getByRole('heading', { name: 'my review' })).toBeInTheDocument()
+    openDetails()
     for (const [name, value] of [['Project', 'alpha'], ['Branch', 'feat/live'], ['Account', 'Claude work'], ['Kind', 'terminal'], ['Session', SID]])
       expect(p.getByText(name, { selector: 'dt' }).nextSibling).toHaveTextContent(value)
     expect(p.getByText('Last record', { selector: 'dt' }).nextSibling).toHaveTextContent(/ago|now|just|s$/)
@@ -69,11 +70,13 @@ describe('header (AC 2)', () => {
 
   it('the kind: terminal; headless when the entrypoint starts with sdk', async () => {
     await open(liveServer(), { entrypoint: 'cli' })
+    openDetails()
     expect(within(panel()).getByText('Kind', { selector: 'dt' }).nextSibling).toHaveTextContent('terminal')
   })
 
   it('a headless session says headless', async () => {
     await open(liveServer(), { entrypoint: 'sdk-cli' })
+    openDetails()
     expect(within(panel()).getByText('Kind', { selector: 'dt' }).nextSibling).toHaveTextContent('headless')
   })
 
@@ -782,6 +785,7 @@ describe('Stop of a terminal session (AC 5)', () => {
 
   it('a terminal session has Stop and Resume / Fork, and no Interrupt or Close', async () => {
     await open(liveServer({ pages: [page([])] }), {}, { appSessions: true, onResumeInApp: () => {} })
+    openDetails()
     expect(within(panel()).queryByRole('button', { name: 'Interrupt' })).toBeNull()
     expect(within(panel()).queryByRole('button', { name: 'Close' })).toBeNull()
     expect(within(panel()).getByRole('button', { name: 'Stop' })).toBeInTheDocument()

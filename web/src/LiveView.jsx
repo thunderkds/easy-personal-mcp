@@ -2,7 +2,7 @@ import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect
 import { accountLabel, endedWords, getAppSessions, getJson, getTermSessions, isExited, readToken } from './api.js'
 import Cost from './Cost.jsx'
 import { ago, compact, fmt } from './format.js'
-import FilterBar, { kindOf, loadFilters, passes, saveFilters } from './LiveFilters.jsx'
+import FilterBar, { FilterFold, kindOf, loadFilters, passes, saveFilters, stateWord } from './LiveFilters.jsx'
 import Loading from './Loading.jsx'
 import PastSessions from './PastSessions.jsx'
 import NewSessionSheet from './NewSessionSheet.jsx'
@@ -634,6 +634,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   const [focusPanel, setFocusPanel] = useState(false) // the panel was opened by the owner: the focus moves to its heading
   const [backTo, setBackTo] = useState(null) // the panel was closed: the focus goes back to this row
   const quietFocus = useRef(false)
+  const place = useRef(0) // how far the page was scrolled when a session was opened from the list
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(timer)
@@ -656,6 +657,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
         setOpenId(null)
         setBackTo(key)
       } else {
+        if (openRef.current === null) place.current = window.scrollY
         setOpenId(key)
         setOpened((n) => n + 1)
         setFocusPanel(true)
@@ -694,6 +696,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   }, [])
   useEffect(() => {
     if (backTo === null) return
+    if (place.current > 0) window.scrollTo(0, place.current) // an open chat leaves the page nothing to scroll (T153): the list comes back where it was
     quietFocus.current = true // our own focus move: it does not hold the list order (T121 round 2)
     document.getElementById(`live-row-${backTo}`)?.focus()
     quietFocus.current = false
@@ -857,6 +860,9 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       callsPct={share(e.s.tool_calls, maxCalls)}
     />
   )
+  // T153 (FR-153): an open chat takes the window, the list stays beside it. While the New session form is open the page is as it was before: nothing is covered.
+  const framed = selected !== null && !selected.term && form === null
+  const [unfolded, setUnfolded] = useState(false) // the filters beside an open chat are folded until asked for
   const closePanel = useCallback(() => selected && onToggle(selected.key), [selected, onToggle])
   const onClosed = useCallback(
     (id) => {
@@ -901,10 +907,10 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
           onOpenSettings={onOpenSettings}
         />
       )}
-      {view === 'past' && <PastSessions filters={filters} onFilters={changeFilters} onResume={appSessions && apps !== null ? onResumeInApp : undefined} />}
+      {view === 'past' && <PastSessions filters={filters} onFilters={changeFilters} onResume={appSessions && apps !== null ? onResumeInApp : undefined} framed={form === null} />}
       {view === 'live' && (
         <>
-      <div className="live-status">
+      <div className="live-status" data-link={link}>
         <p role="status">{STATUS[link]}</p>
         {link === 'closed' && (
           <button type="button" onClick={reconnect}>
@@ -926,8 +932,8 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
         <p className="muted">{`No active sessions. A session appears here when it wrote a record in the last ${Math.round(state.windowS / 60)} minutes.`}</p>
       )}
       {(entries.length > 0 || selected) && (
-        <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term ? 'true' : undefined}>
-          <div className="live-sessions">
+        <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term ? 'true' : undefined} data-chat={framed ? 'true' : undefined}>
+          <div className="live-sessions" data-filters={unfolded || undefined}>
             {brain && (
               <section className="live-brain" aria-labelledby="live-brain-chat">
                 <div className="live-brain-head">
@@ -937,6 +943,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
                 <ul className="live-list">{rowOf(brain)}</ul>
               </section>
             )}
+            {framed && <FilterFold set={[stateWord(filters.state), filters.kind, filters.project]} open={unfolded} onToggle={() => setUnfolded((o) => !o)} />}
             <FilterBar facts={facts} filters={filters} onChange={changeFilters} />
             {shown === 0 && (
               <p role="status" className="muted">

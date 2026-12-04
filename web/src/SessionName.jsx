@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { renameSession } from './api.js'
 import { why } from './Composer.jsx'
 
-// The name of a session in the panel header (T119, FR-127): the shown name, and an inline field to change it. Names are the owner's own typing, kept by
+// The name of a session (T119, FR-127): what is shown, and the control in Details that changes it. Names are the owner's own typing, kept by
 // the server in one owner-only file; the page holds nothing of them but the answer. React text only.
 export const NAME_MAX = 80
 export const ID_CHARS = 8
@@ -11,11 +11,11 @@ export const ID_CHARS = 8
 export const titleOf = ({ name, claudeName, project, id }) => name || claudeName || [project, typeof id === 'string' && id ? id.slice(0, ID_CHARS) : null].filter(Boolean).join(' ')
 
 /**
- * The heading and its Rename control. `name`: the owner's name now (null = none). `title`: what the heading shows. `id`: the session id (no id, no rename).
- * `onSaved(name)`: the server's answer, `null` when the name was removed. `headingRef`: the heading, so the panel can move the focus to it.
+ * The Rename control (T153: in Details, the heading is in the header). `name`: the owner's name now (null = none). `title`: what the heading shows. `id`: the
+ * session id (no id, no rename). `onSaved(name)`: the server's answer, `null` when the name was removed.
  * Enter saves (empty removes the name), Esc cancels without a request; Esc is not passed on, so it does not close the panel behind it.
  */
-export default function SessionName({ id, name, title, headingRef, onSaved }) {
+export default function SessionName({ id, name, title, onSaved }) {
   const [editing, setEditing] = useState(false)
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
@@ -96,15 +96,10 @@ export default function SessionName({ id, name, title, headingRef, onSaved }) {
       </div>
     )
   return (
-    <>
-      <h2 ref={headingRef} tabIndex={-1} className="session-title" title={title}>
-        {title}
-      </h2>
-      {id && (
-        <button ref={button} type="button" className="session-rename-button" onClick={edit}>
-          Rename
-        </button>
-      )}
-    </>
+    id && (
+      <button ref={button} type="button" className="session-rename-button" onClick={edit}>
+        Rename
+      </button>
+    )
   )
 }

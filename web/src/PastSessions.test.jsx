@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import { ALL_TIME_FROM, WINDOW_NOTE } from './PastSessions.jsx'
 import { appServer } from './test/appSessions.js'
-import { FakeEventSource, entryAssistant, entryUser, liveRow, page, pastServer, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, entryAssistant, entryUser, liveRow, openDetails, page, pastServer, snapshot, stream } from './test/liveStream.js'
 
 // The Past switch of the Live view (T119, FR-126, FR-128): past sessions from the store with the filters that fit, a date range, Load more, the 30-day
 // window and Show older, the read-only conversation, Resume / Fork. The routes are mocked as the T117 guide writes them; nothing leaves the test.
@@ -270,6 +270,8 @@ describe('a past session: read-only conversation, Resume, Fork (AC 3)', () => {
     expect(within(panel()).getByText('Past session: read-only')).toBeInTheDocument()
     for (const name of ['Stop', 'Interrupt', 'Close']) expect(within(panel()).queryByRole('button', { name })).toBeNull()
     expect(within(panel()).queryByRole('textbox')).toBeNull()
+    openDetails()
+    for (const name of ['Stop', 'Interrupt', 'Close']) expect(within(panel()).queryByRole('button', { name })).toBeNull()
     for (const [dt, dd] of [['Project', 'alpha'], ['Kind', 'terminal'], ['Session', A], ['Account', 'Claude work'], ['Branch', 'main'], ['Model', 'sonnet']]) expect(within(panel()).getByText(dt, { selector: 'dt' }).nextSibling).toHaveTextContent(dd)
   })
 
@@ -334,6 +336,7 @@ describe('rename in Past (AC 2)', () => {
     const s = pastServer({ past: () => answer([past(A)]) })
     await openPast(s)
     fireEvent.click(rowEl(A))
+    openDetails()
     fireEvent.click(within(panel()).getByRole('button', { name: 'Rename' }))
     const field = within(panel()).getByLabelText('Name')
     fireEvent.change(field, { target: { value: 'yesterday' } })
@@ -374,6 +377,7 @@ describe('a filter change with a past session open (Stage 4 review)', () => {
 
   it('keeps an open rename field through a filter change', async () => {
     const s = await open()
+    openDetails()
     fireEvent.click(within(panel()).getByRole('button', { name: 'Rename' }))
     fireEvent.change(within(panel()).getByLabelText('Name'), { target: { value: 'half typed' } })
     fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'headless' } })

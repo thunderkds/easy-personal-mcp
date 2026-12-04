@@ -1,5 +1,8 @@
 // T118: a hand-driven EventSource for the Live view tests, and the snapshot rows around it.
-import { act } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+
+/** Open Details of the open panel (T153): the facts, rename, Context, Resume / Fork, Close and the sub-agents list are there. */
+export const openDetails = () => fireEvent.click(screen.getByRole('button', { name: 'Details' }))
 
 export class FakeEventSource {
   static instances = []

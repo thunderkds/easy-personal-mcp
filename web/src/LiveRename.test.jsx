@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import { NAME_MAX } from './SessionName.jsx'
 import { appServer, appSession } from './test/appSessions.js'
-import { FakeEventSource, liveRow, pastServer, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, liveRow, openDetails, pastServer, snapshot, stream } from './test/liveStream.js'
 
-// Own names in the panel header (T119, FR-127): an inline field, Enter saves through PUT /api/sessions/{id}/name, Esc cancels, empty removes; the shown
-// name falls back to Claude's own, then to the project and the short id. The route is mocked as T117 answers it.
+// Own names in the panel (T119, FR-127; T153: the control is in Details, the name in the header): an inline field, Enter saves through
+// PUT /api/sessions/{id}/name, Esc cancels, empty removes; the shown name falls back to Claude's own, then to the project and the short id.
+// The route is mocked as T117 answers it.
 const SID = 'aaaaaaaa-1111-2222'
 const rowEl = () => document.getElementById(`live-row-${SID}`)
 const panel = () => screen.getByRole('region', { name: /^Session in / })
@@ -29,6 +30,7 @@ async function open(server, over = {}) {
   stream().emit('snapshot', snapshot([liveRow(SID, over)]))
   fireEvent.click(rowEl())
   await screen.findByRole('log', { name: 'Conversation' })
+  openDetails()
 }
 const type = (text) => fireEvent.change(field(), { target: { value: text } })
 const enter = () => fireEvent.keyDown(field(), { key: 'Enter' })
@@ -209,6 +211,7 @@ describe('rename in the panel header (AC 2)', () => {
       return el
     })
     fireEvent.click(row)
+    openDetails()
     expect(within(panel()).queryByRole('button', { name: 'Rename' })).toBeNull()
   })
 })

@@ -54,6 +54,15 @@ export function useAttending(sessionId, on) {
   }, [sessionId, on])
 }
 
+/** The text field of a message box: it is as high as its text, up to a limit of the sheet. The text is mirrored in an attribute, drawn unseen behind it. */
+export function GrowingText(props) {
+  return (
+    <span className="grow" data-text={`${props.value} `}>
+      <textarea rows={1} {...props} />
+    </span>
+  )
+}
+
 /** `reply`: the snapshot's `pending_reply` `{id, until, last}`. */
 export default function ReplyBox({ sessionId, reply, text: held, onText }) {
   const [own, setOwn] = useState('')
@@ -99,9 +108,9 @@ export default function ReplyBox({ sessionId, reply, text: held, onText }) {
       {reply.last && <p className="reply-last">{reply.last}</p>}
       <label className="field" htmlFor={`reply-${sessionId}`}>
         {label}
-        <textarea
+        <GrowingText
           id={`reply-${sessionId}`}
-          rows={3}
+          aria-describedby={`reply-hint-${sessionId}`}
           value={text}
           disabled={sent}
           onChange={(e) => setText(e.target.value)}
@@ -134,7 +143,7 @@ export default function ReplyBox({ sessionId, reply, text: held, onText }) {
         </button>
         <span className="muted reply-left">{`waits ${left(reply.until, now)} more`}</span>
       </div>
-      <p className="muted">Enter sends, Shift+Enter adds a line.</p>
+      <p id={`reply-hint-${sessionId}`} className="sr-only">Enter sends, Shift+Enter adds a line.</p>
     </div>
   )
 }
