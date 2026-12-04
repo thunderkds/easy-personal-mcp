@@ -102,10 +102,16 @@ BRAIN_PATTERNS = {
     "brain_head": "LEAKCANARY-brain-head-{t}",
     "brain_path": "/work/LEAKCANARY-brain-path-{t}",
     "brain_reported": "LEAKCANARY-brain-reported-{t}",
+    "brain_request": "LEAKCANARY brain request {t}",  # T148: a request's text, its answer, and a secret in each
+    "brain_answer": "LEAKCANARY brain answer {t}",
+    "brain_request_secret": "sk-BCANARYrequest{t}",
+    "brain_answer_secret": "sk-BCANARYanswer{t}",
+    "brain_taken_by": "LEAKCANARY-brain-taken-by-{t}",
+    "brain_sent": "LEAKCANARY brain sent {t}",  # what `brain()` sends; its fake `easy-brain` writes it to `requests/`
     "brain_stdout": "LEAKCANARY-brain-stdout-{t}",  # T144: what the fake `easy-brain` prints
     "brain_stderr": "LEAKCANARY-brain-stderr-{t}",
 }
-BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo"}
+BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo", "brain_request", "brain_answer"}
 # T103 (FR-115, DDR-0006): strings of an app session. They may appear on the guarded `/api/app-sessions` answers (positive
 # control, labels start with `SESSION_OK`) and nowhere else: not in the store, a log, MCP, the CLI, `/api/alerts`, `/api/live`.
 SESSION_OK = "sessions guarded: "
@@ -253,6 +259,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/dirs": ["", "?path=%2F", "?path=%2Fproc%2Fself", "?path=%2Fdev", "?path=relative", "?path=%00", "?path=%2Ftmp%2F..%2Ftmp%2F"],
     "/api/jobs": [""],
     "/api/brain": [],  # T143: asked by `brain()`, whose answers may hold the planted report and names
+    "/api/brain/request": [""],  # T148: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/brain/state": [""],  # T144: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
     "/api/live/sessions/{id}/transcript": ["", "?after=x", "?before=x", "?after=1&before=2", "?agent=x", "?agent=..%2Fx", "?agent="],  # T115, T124: asked literally (an id that is no id: the 404); the real ones are in `serve`
@@ -331,6 +338,8 @@ GUARD_CALLS = [
     ("brain write method", "POST", "/api/brain", {}),
     ("brain switch no token", "POST", "/api/brain/state", {"x-dashboard-token": None}),  # T144
     ("brain switch foreign origin", "POST", "/api/brain/state", {"Origin": "http://evil.invalid"}),
+    ("brain request no token", "POST", "/api/brain/request", {"x-dashboard-token": None}),  # T148
+    ("brain request foreign origin", "POST", "/api/brain/request", {"Origin": "http://evil.invalid"}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
     ("transcript wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": "wrong"}),
     ("transcript wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"Host": "localhost:1"}),
@@ -454,6 +463,12 @@ WRITE_CALLS = [
     ("brain switch key as confirmed", "POST", "/api/brain/state", '{"on":true,"confirmed":"{key}"}'),
     ("brain switch key as field", "POST", "/api/brain/state", '{"on":true,"confirmed":true,"{key}":1}'),
     ("brain switch key not JSON", "POST", "/api/brain/state", '{{key}'),
+    # T148: refused too; the text of an accepted one is in `brain()`
+    ("brain request key unconfirmed", "POST", "/api/brain/request", '{"text":"{key}"}'),
+    ("brain request key as confirmed", "POST", "/api/brain/request", '{"text":"x","confirmed":"{key}"}'),
+    ("brain request key as field", "POST", "/api/brain/request", '{"text":"x","confirmed":true,"{key}":1}'),
+    ("brain request key not text", "POST", "/api/brain/request", '{"text":["{key}"],"confirmed":true}'),
+    ("brain request key not JSON", "POST", "/api/brain/request", '{{key}'),
     ("alert pause key as flag", "POST", "/api/alerts/pause", '{"paused":"{key}"}'),  # T074
     ("alert pause key as field", "POST", "/api/alerts/pause", '{"{key}":true}'),
     ("alert pause key not JSON", "POST", "/api/alerts/pause", '{{key}'),
@@ -1651,6 +1666,12 @@ def plant_brain(run: "Run", report: str, line: str = "", secret_names: bool = Fa
         files["config.json"]["repos"].append({"name": v["brain_name_registered"]})
     for name, data in files.items():
         (folder / name).write_text(json.dumps(data) + "\n")
+    (folder / "requests").mkdir(mode=0o700, exist_ok=True)  # T148
+    texts = [(v["brain_request"], v["brain_answer"]), (f"key {v['brain_request_secret']}", "fine"), ("fine", f"key {v['brain_answer_secret']}")]
+    for n, (text, answer) in enumerate(texts, 1):
+        request = {"v": 1, "id": f"R{n}", "at": at, "text": text, "state": "done", "taken_at": at, "taken_by": {"pid": 1, "started": v["brain_taken_by"]},
+                   "done_at": at, "answer": answer}  # fmt: skip
+        (folder / "requests" / f"R{n}.json").write_text(json.dumps(request) + "\n")
 
 
 def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> None:
@@ -1671,7 +1692,7 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
     status, blob = request(port, "GET", "/api/brain", base)
     run.add(f"{BRAIN_OK}secret names -> {status}", blob)
     found, marks = {name for name, _ in run.b143.find(blob)}, as_text(blob).count('{"hidden":true}')
-    good = status == 200 and found == {"brain_report", "brain_line", "brain_repo"} and marks == 6
+    good = status == 200 and found == {"brain_report", "brain_line", "brain_repo", "brain_request", "brain_answer"} and marks == 8  # T148: 2 in the requests
     checks.append(f"check T147 brain answer, secret names  {'ok' if good else 'FAILED'} (status {status}, {marks} marks, {sorted(found)})")
     plant_brain(run, v["brain_report"])  # later children find the plain report
     # T144 (FR-144): the switch runs the program of this run's home folder, which prints both canaries; no answer holds them.
@@ -1694,6 +1715,23 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
     config.write_bytes(before)
     argv = (run.nowhere / "brain-argv").read_text()
     checks.append(f"check T144 the fake easy-brain ran twice with `off`  {'ok' if argv == 'off' + chr(10) + 'off' + chr(10) else 'FAILED'}")
+    # T148 (FR-148): the same fake takes a request; the text comes back on no answer but the page's own read
+    sent = run.nowhere / ".easy-brain" / "requests" / "R4.json"
+    saved = {"v": 1, "id": "R4", "at": "2026-12-04T05:00:00Z", "text": v["brain_sent"], "state": "sent", "taken_at": None, "taken_by": None, "done_at": None, "answer": None}
+    (run.nowhere / "brain-next.json").write_text(json.dumps(saved))
+    body = json.dumps({"text": v["brain_sent"], "confirmed": True}).encode()
+    for label, tail, want in (
+        ("request that is not taken", "exit 1", 502),
+        ("request that works", 'cat > "$HOME/brain-stdin"; cp "$HOME/brain-next.json" "$HOME/.easy-brain/requests/R4.json"', 200),
+    ):
+        fake.write_text(script + tail + "\n")
+        status, blob = request(port, "POST", "/api/brain/request", base, body)
+        run.add(f"api brain {label} -> {status}", blob)
+        checks.append(f"check T148 brain {label}  {'ok' if status == want else 'FAILED'} (status {status})")
+    good = (run.nowhere / "brain-stdin").read_text() == v["brain_sent"] and (run.nowhere / "brain-argv").read_text().endswith("request add -\n" * 2)
+    checks.append(f"check T148 the text went in on standard input only  {'ok' if good else 'FAILED'}")
+    for used in (sent, run.nowhere / "brain-next.json", run.nowhere / "brain-stdin"):
+        used.unlink()
     fake.unlink()
 
 

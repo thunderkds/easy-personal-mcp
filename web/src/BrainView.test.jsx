@@ -25,6 +25,7 @@ const brain = (over = {}) => ({
     windows_total: 2,
   },
   restarts: { status: 'ok', lines: [{ at: minutesAgo(130), window: 'kit/T1', how: 'resume' }, { at: minutesAgo(200), window: 'mcp', how: 'other' }] },
+  requests: { status: 'ok', list: [], total: 0 },
   ...over,
 })
 const reply = (body) => ({ ok: true, status: 200, json: async () => body })
@@ -605,5 +606,213 @@ describe('names that look like a secret (T147, FR-147)', () => {
   ])('a hidden repo is no name to split the %s at', async (_, lines, want) => {
     await show(withReport({ text: String.raw`a: x\n[object Object]: z\nb: y`, lines }, { repos: [hidden, 'a', 'b'] }))
     expect(blocks()).toEqual(want)
+  })
+})
+
+describe('the request box (T148, FR-148)', () => {
+  const SECRET = 'it looks like it holds a secret'
+  const item = (over = {}) => ({ id: 'R7', status: 'ok', at: minutesAgo(2), state: 'sent', text: 'Start T40', answer: null, ...over })
+  const listed = (...list) => ({ status: 'ok', list, total: list.length })
+  const failed = (status, error) => ({ ok: false, status, json: async () => ({ error }) })
+  const box = () => screen.getByRole('textbox', { name: 'Request to the brain' })
+  const button = () => screen.getByRole('button', { name: /^Send/ })
+  const rows = () => [...document.querySelectorAll('.brain-request')].map((row) => row.textContent)
+  const type = (value) => fireEvent.change(box(), { target: { value } })
+  const enter = (over) => act(async () => fireEvent.keyDown(box(), { key: 'Enter', ...over }))
+  /** A server whose `GET` answers `server.list`; `server.post` answers the send. */
+  const serve = async (post, list = []) => {
+    const server = { list, post }
+    const f = vi.fn(async (path, options) => (options?.method === 'POST' ? server.post(JSON.parse(options.body)) : reply(brain({ requests: listed(...server.list) }))))
+    vi.stubGlobal('fetch', f)
+    server.posts = () => f.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path, { body }]) => [path, JSON.parse(body)])
+    render(<BrainView />)
+    await region('Brain')
+    return server
+  }
+  const saves = (server, id = 'R7') => (server.post = ({ text }) => {
+    server.list = [item({ id, text: `${text} (as saved)` }), ...server.list]
+    return reply({ id })
+  })
+
+  it('stands between the tiles and the report, with one sentence while nothing was sent', async () => {
+    await show()
+    const card = await region('Requests')
+    expect((await region('Waiting for you')).compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(card.compareDocumentPosition(needs())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(card).toHaveTextContent('Nothing sent yet')
+    expect(within(card).queryByRole('list')).toBeNull()
+    expect(button()).toBeDisabled()
+  })
+
+  it("Send sends the text once, confirmed, and shows easy-brain's own text with its state and time", async () => {
+    const server = await serve()
+    saves(server)
+    type('Start T40\nthen T41')
+    await act(async () => fireEvent.click(button()))
+    expect(server.posts()).toEqual([['/api/brain/request', { text: 'Start T40\nthen T41', confirmed: true }]])
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toContain('Start T40\nthen T41 (as saved)')
+    expect(rows()[0]).toMatch(/^R7sent2 min ago \(/)
+    expect(box()).toHaveValue('')
+    expect(screen.getByRole('status')).toHaveTextContent('Sent as R7')
+    type('n')
+    expect(screen.queryByText('Sent as R7')).toBeNull()
+  })
+
+  it('Enter sends; Shift+Enter and an Enter that ends a composition do not', async () => {
+    const server = await serve()
+    saves(server)
+    type('   ')
+    await enter()
+    type('hello')
+    await enter({ shiftKey: true })
+    await enter({ isComposing: true })
+    await enter({ keyCode: 229 })
+    expect(server.posts()).toEqual([])
+    expect(fireEvent.keyDown(box(), { key: 'Enter', shiftKey: true })).toBe(true) // not prevented: the browser adds the line
+    await enter()
+    expect(server.posts()).toHaveLength(1)
+  })
+
+  it('Enter twice or a double click sends one request, and a text typed meanwhile stays', async () => {
+    let end
+    const server = await serve(() => new Promise((resolve) => (end = resolve)))
+    type('hello')
+    await act(async () => {
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      fireEvent.keyDown(box(), { key: 'Enter' })
+      fireEvent.click(button())
+    })
+    await enter()
+    expect(server.posts()).toHaveLength(1)
+    expect(button()).toBeDisabled()
+    expect(button()).toHaveTextContent('Sending…')
+    type('a new one')
+    await act(async () => end(reply({ id: 'R1' })))
+    expect(box()).toHaveValue('a new one')
+    expect(button()).toBeEnabled()
+  })
+
+  it.each([
+    [409, 'easy-brain is already running for this page. The request is not in the list', 'Could not send: easy-brain is already running for this page. The request is not in the list'],
+    [502, 'It is not known whether the request is in the list', 'Could not send: It is not known whether the request is in the list'],
+    [500, 'internal error', 'It is not known whether the request is in the list: the app did not answer. Look at the list before you send it again.'],
+  ])('a failure (%s) keeps the text and says whether the request is in the list', async (status, error, said) => {
+    const server = await serve(() => failed(status, error))
+    type('hello')
+    await enter()
+    expect(screen.getByRole('alert')).toHaveTextContent(said)
+    expect(box()).toHaveValue('hello')
+    saves(server)
+    await enter()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(box()).toHaveValue('')
+  })
+
+  it('no answer from the app at all: the text stays, and the list is read again', async () => {
+    const server = await serve(() => {
+      server.list = [item({ text: 'hello' })]
+      throw new TypeError('Failed to fetch')
+    })
+    type('hello')
+    await enter()
+    expect(screen.getByRole('alert')).toHaveTextContent('It is not known whether the request is in the list')
+    expect(box()).toHaveValue('hello')
+    expect(rows()).toHaveLength(1)
+  })
+
+  it('counts near the limit and refuses a longer text, in characters', async () => {
+    const server = await serve()
+    type('😀'.repeat(8_000))
+    expect(button()).toBeEnabled()
+    expect(screen.getByText('8,000 / 8,000')).toBeInTheDocument()
+    type('😀'.repeat(8_001))
+    expect(button()).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Too long to send: 8,001 / 8,000')
+    await enter()
+    expect(server.posts()).toEqual([])
+  })
+
+  it('a refresh keeps the typed text and the focus', async () => {
+    const server = await serve()
+    type('half a tho')
+    box().focus()
+    const node = box()
+    server.list = [item({ text: 'newer' })]
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    expect(rows()[0]).toContain('newer')
+    expect(box()).toBe(node)
+    expect(box()).toHaveValue('half a tho')
+    expect(box()).toHaveFocus()
+  })
+
+  it('shows sent, picked up, and done with the answer, as text only', async () => {
+    await show(brain({ requests: listed(
+      item({ id: 'R9', text: '<b>x</b> &amp;' }),
+      item({ id: 'R8', state: 'taken' }),
+      item({ id: 'R7', state: 'done', answer: 'T40 is <i>started</i>' }),
+    ) }))
+    expect(rows()[0]).toMatch(/^R9sent.*<b>x<\/b> &amp;$/)
+    expect(rows()[1]).toMatch(/^R8picked up/)
+    expect(rows()[2]).toMatch(/^R7done.*Start T40Answer: ?T40 is <i>started<\/i>$/)
+    expect(document.querySelector('.brain-request b, .brain-request i')).toBeNull()
+  })
+
+  describe('why a request waits', () => {
+    const PAUSED = 'The brain is paused: turn it on and it picks this up.'
+    const STOPPED = 'The loop has stopped, so the brain chat may not be running.'
+    const config = { ...brain().config, state: 'off' }
+    const loop = (stopped) => ({ ...brain().loop, stopped })
+    it.each([
+      ['sent, the brain is paused', 'sent', { config }, [PAUSED]],
+      ['sent, the loop has stopped', 'sent', { loop: loop(true) }, [STOPPED]],
+      ['sent, both', 'sent', { config, loop: loop(true) }, [PAUSED, STOPPED]],
+      ['sent, both fine', 'sent', {}, []],
+      ['sent, the loop is not known', 'sent', { loop: loop(null) }, []],
+      ['sent, no files', 'sent', { config: { status: 'missing' }, loop: { status: 'unreadable' } }, []],
+      ['picked up, the loop has stopped', 'taken', { loop: loop(true) }, [STOPPED]],
+      ['picked up, the brain is paused', 'taken', { config }, []],
+      ['done', 'done', { config, loop: loop(true) }, []],
+    ])('%s', async (_, state, over, want) => {
+      await show(brain({ ...over, requests: listed(item({ state, answer: state === 'done' ? 'ok' : null })) }))
+      expect([PAUSED, STOPPED].filter((reason) => rows()[0].includes(reason))).toEqual(want)
+    })
+  })
+
+  it('says it for a hidden text and a hidden answer; the rest of the row shows', async () => {
+    const hidden = { hidden: true }
+    await show(brain({ requests: listed(item({ text: hidden, state: 'done', answer: 'fine' }), item({ id: 'R6', state: 'done', answer: hidden })) }))
+    expect(rows()[0]).toMatch(/^R7done2 min ago/)
+    expect(rows()[0]).toContain(`Text hidden: ${SECRET}. It was sent as typed.`)
+    expect(rows()[0]).toContain('fine')
+    expect(rows()[1]).toContain('Start T40')
+    expect(rows()[1]).toContain(`Answer hidden: ${SECRET}`)
+  })
+
+  it('a bad file says so in its own row', async () => {
+    await show(brain({ requests: { status: 'ok', total: 25, list: [{ id: 'R9', status: 'unreadable' }, { id: 'R8', status: 'unsupported' }, item()] } }))
+    expect(rows()[0]).toContain('Cannot be read: requests/R9.json')
+    expect(rows()[1]).toContain('Not supported: requests/R8.json')
+    expect(rows()[2]).toContain('Start T40')
+    expect(await region('Requests')).toHaveTextContent('The newest 3 of 25 are shown.')
+  })
+
+  it('a long text can be scrolled with the keyboard, a short one is no stop', async () => {
+    await show(brain({ requests: listed(item({ text: 'x '.repeat(4_000) }), item({ id: 'R6' })) }))
+    const long = screen.getByRole('region', { name: 'Text of R7' })
+    expect(long).toHaveAttribute('tabindex', '0')
+    expect(screen.queryByRole('region', { name: 'Text of R6' })).toBeNull()
+  })
+
+  it.each([
+    ['an old easy-brain', { requests: { status: 'missing' } }, 'Update easy-brain to send requests. The box turns on by itself once the updated easy-brain has run.'],
+    ['a requests folder that is a link', { requests: { status: 'unreadable' } }, 'The folder ~/.easy-brain/requests cannot be read'],
+    ['no program', { program: false }, 'easy-brain was not found'],
+  ])('%s: the box is off, with the reason', async (_, over, reason) => {
+    await show(brain(over))
+    expect(box()).toBeDisabled()
+    expect(button()).toBeDisabled()
+    expect(box()).toHaveAccessibleDescription(expect.stringContaining(reason))
+    expect((await region('Requests')).textContent.includes('Nothing sent yet')).toBe(over.requests === undefined)
   })
 })

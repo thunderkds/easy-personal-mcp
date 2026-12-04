@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { getJson, turnBrain } from './api.js'
+import { addBrainRequest, getJson, turnBrain } from './api.js'
 import { CopyLine } from './CopyCommand.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
@@ -19,7 +19,7 @@ const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
 /**
  * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
  * `refresh()` reads now. A failed read keeps the last good `data` and its time: {status: 'loading'|'ready'|'error', data, readAt, message}.
- * `reread(state)` is for after the switch: an open read is too old and is dropped, `state` (when known) shows at once, and a new read starts.
+ * `reread(state)` is for after the switch or a sent request: an open read is too old and is dropped, `state` (when known) shows at once, and a new read starts.
  */
 function useBrain() {
   const [state, setState] = useState({ status: 'loading' })
@@ -106,10 +106,12 @@ function Tiles({ config, loop }) {
   )
 }
 
+const NO_PROGRAM = 'easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin.'
+
 /** Why the switch cannot be used, or null. */
 function noSwitch({ program, config }) {
   if (config.status !== 'ok') return why(config.status)[1]('config.json')
-  return program ? null : 'easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin.'
+  return program ? null : NO_PROGRAM
 }
 
 /**
@@ -209,6 +211,176 @@ function Chat({ id, onOpen }) {
       <p className="muted">To start it, run this in a terminal.</p>
       <CopyLine line="easy-brain chat" />
     </div>
+  )
+}
+
+const MAX_CHARS = 8000 // the server's limit, in characters
+const COUNT_FROM = 7000
+const count = (n) => `${n.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`
+const REQUEST_STATE = { sent: ['sent', 'chip'], taken: ['picked up', 'chip chip-ok'], done: ['done', 'chip'] }
+
+/** Why no request can be sent, or null. A missing folder: an easy-brain without the command, or an updated one that has not run yet. */
+function noBox({ program, requests }) {
+  if (requests.status === 'missing') return 'Update easy-brain to send requests. The box turns on by itself once the updated easy-brain has run.'
+  if (requests.status !== 'ok') return 'The folder ~/.easy-brain/requests cannot be read: it must be a real folder that you own.'
+  return program ? null : NO_PROGRAM
+}
+
+/** Why an open request waits, as far as it is known (FR-148). One that was picked up comes back by itself when its chat has ended. */
+function waits(state, config, loop) {
+  const reasons = []
+  if (state === 'sent' && config.state === 'off') reasons.push('The brain is paused: turn it on and it picks this up.')
+  if (state !== 'done' && loop.stopped) reasons.push('The loop has stopped, so the brain chat may not be running.')
+  return reasons.join(' ')
+}
+
+/** A request's text or answer: text only, a long one in a box that the keyboard can scroll. */
+function RequestText({ name, value }) {
+  const long = value.length > 600 || value.split('\n').length > 8
+  return (
+    <div className="brain-request-text" {...(long && { role: 'region', 'aria-label': name, tabIndex: 0 })}>
+      {value}
+    </div>
+  )
+}
+
+function RequestRow({ item, config, loop }) {
+  const { id, status, at, state, text, answer } = item
+  if (status !== 'ok') {
+    return (
+      <li className="brain-request">
+        <strong>{id}</strong>
+        <p className="muted">{why(status)[1](`requests/${id}.json`)}</p>
+      </li>
+    )
+  }
+  const [word, chip] = REQUEST_STATE[state]
+  const reason = waits(state, config, loop)
+  return (
+    <li className="brain-request">
+      <div className="brain-request-head">
+        <strong>{id}</strong>
+        <span className={chip}>{word}</span>
+        <span className="muted">{when(at)}</span>
+      </div>
+      {reason && <p className="brain-request-wait">{reason}</p>}
+      {text.hidden ? <p className="muted">Text hidden: it looks like it holds a secret. It was sent as typed.</p> : <RequestText name={`Text of ${id}`} value={text} />}
+      {answer !== null && (
+        <div className="brain-request-answer">
+          {answer.hidden ? (
+            <p className="muted">Answer hidden: it looks like it holds a secret</p>
+          ) : (
+            <>
+              <p className="muted">Answer:</p>
+              <RequestText name={`Answer of ${id}`} value={answer} />
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** Enter sends, Shift+Enter makes a new line; an Enter that ends an input method composition does not send (as in Live's composer). */
+const isSend = (e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229
+
+/**
+ * The request box (T148, FR-148): one call that runs `easy-brain request add -`. The text is held in this state only, and leaves the box when the
+ * server found the request in easy-brain's own files. `reread` then shows it from there, also after a failure.
+ */
+function RequestBox({ off, reread }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState('')
+  const [error, setError] = useState('')
+  const open = useRef(false) // `busy` is a render late for a second Enter
+  const id = useId()
+  const chars = Array.from(text).length
+  const ready = !off && !busy && chars <= MAX_CHARS && text.trim() !== ''
+
+  const send = async () => {
+    if (!ready || open.current) return
+    open.current = true
+    setBusy(true)
+    setSent('')
+    setError('')
+    try {
+      const answer = await addBrainRequest(text)
+      setText((now) => (now === text ? '' : now)) // a text typed while the call was out stays
+      setSent(`Sent as ${answer.id}`)
+    } catch (e) {
+      // no status, or the server's own crash: nobody looked at the list
+      const known = e.status && e.status !== 500
+      setError(known ? `Could not send: ${e.message}` : 'It is not known whether the request is in the list: the app did not answer. Look at the list before you send it again.')
+    }
+    open.current = false
+    setBusy(false)
+    reread()
+  }
+  return (
+    <div className="brain-box">
+      <label className="field" htmlFor={id}>
+        Request to the brain
+        <textarea
+          id={id}
+          rows={3}
+          value={text}
+          disabled={Boolean(off)}
+          aria-describedby={`${id}-note`}
+          onChange={(e) => {
+            setText(e.target.value)
+            setSent('')
+          }}
+          onKeyDown={(e) => {
+            if (isSend(e)) {
+              e.preventDefault()
+              send()
+            }
+          }}
+        />
+      </label>
+      <p id={`${id}-note`} className="muted">
+        {off ?? 'Enter sends, Shift+Enter adds a line. The brain chat takes it as your own words.'}
+      </p>
+      {chars >= COUNT_FROM && chars <= MAX_CHARS && <p className="muted">{count(chars)}</p>}
+      {chars > MAX_CHARS && (
+        <p role="alert" className="field-error">
+          Too long to send: {count(chars)}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="field-error">
+          {error}
+        </p>
+      )}
+      <div className="actions">
+        <button type="button" className="primary" disabled={!ready} onClick={send}>
+          {busy ? 'Sending…' : 'Send'}
+        </button>
+        <span role="status" className="muted">
+          {sent}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function Requests({ data, reread }) {
+  const { requests, config, loop } = data
+  return (
+    <section className="card" aria-labelledby="brain-requests">
+      <h2 id="brain-requests">Requests</h2>
+      <RequestBox off={noBox(data)} reread={reread} />
+      {requests.status === 'ok' && requests.list.length === 0 && <p className="muted">Nothing sent yet. A request stands here with its state and the brain&apos;s answer.</p>}
+      {requests.status === 'ok' && requests.list.length > 0 && (
+        <ul className="brain-requests">
+          {requests.list.map((item) => (
+            <RequestRow key={item.id} item={item} config={config} loop={loop} />
+          ))}
+        </ul>
+      )}
+      {requests.total > requests.list?.length && <p className="footnote">{`The newest ${requests.list.length} of ${requests.total} are shown.`}</p>}
+    </section>
   )
 }
 
@@ -450,6 +622,7 @@ function Page({ data, reread, onOpenSession }) {
       <Tiles config={config} loop={loop} />
       <Switch data={data} reread={reread} />
       <Chat id={data.chat} onOpen={onOpenSession} />
+      <Requests data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={(config.repos ?? []).filter((name) => !name.hidden)} waiting={loop.waiting ?? 0} />
       </Card>
@@ -467,8 +640,8 @@ function Page({ data, reread, onOpenSession }) {
 }
 
 /**
- * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, its on/off switch (T144, FR-144) and the way to the brain
- * chat (T145, FR-145). `onOpenSession(id)` opens Live on that session. It keeps nothing.
+ * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, its on/off switch (T144, FR-144), the way to the brain
+ * chat (T145, FR-145) and the request box (T148, FR-148). `onOpenSession(id)` opens Live on that session. It keeps nothing.
  */
 export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()

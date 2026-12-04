@@ -1,4 +1,4 @@
-/* The Brain view (T143, FR-143; T144, FR-144). Tokens only. Shares .card, .kpi-*, .chip, .table-frame and .table-wrap with app.css. */
+/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148). Tokens only. Shares .card, .kpi-*, .chip, .table-frame and .table-wrap with app.css. */
 main.brain { max-width: none; }
 .brain-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .brain-read { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
@@ -13,6 +13,17 @@ main.brain { max-width: none; }
 .brain-confirm h2, .brain-confirm p { margin: 0; }
 .brain .kpi-value { font-size: var(--fs-h2); }
 .brain-report { max-width: 80ch; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.brain-box { display: flex; flex-direction: column; gap: var(--space-2); max-width: 80ch; }
+.brain-box p, .brain-request p { margin: 0; overflow-wrap: anywhere; }
+.brain-box textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.brain-box .actions { align-items: center; }
+.brain-box button { min-height: 44px; }
+.brain-requests { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; max-width: 80ch; }
+.brain-request { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-block: var(--space-3); border-top: 1px solid var(--color-border); }
+.brain-request-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.brain-request-wait { color: var(--color-amber); }
+.brain-request-text { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.brain-request-answer { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-3); border-left: 1px solid var(--color-control); }
 .brain-needs, .brain-block { display: flex; flex-direction: column; gap: var(--space-2); max-width: 80ch; }
 .brain-needs { padding: var(--space-3) var(--space-4); border: 1px solid var(--color-control); border-radius: var(--radius); }
 .brain-needs:has(li) { border-color: var(--color-amber); }

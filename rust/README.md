@@ -1272,19 +1272,20 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 
 ## Brain page (T143, FR-142, FR-143, DDR-0012)
 
-`GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, the read runs no program, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
+`GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` and its `requests/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, the read runs no program, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
 
-- **Answer.** `{folder, program, chat, config, loop, checkpoint, restarts}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see the switch below). `chat` is a session id or `null` (see the brain chat below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
+- **Answer.** `{folder, program, chat, config, loop, checkpoint, restarts, requests}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see the switch below). `chat` is a session id or `null` (see the brain chat below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
   - `config`: `{state, repos, repos_total}`; `state` is `on` (also when the file has none) or `off`; `repos` are names only.
   - `loop` (`loop.json`): `{at, stopped, running, waiting}`; `stopped` is true when `at` is more than 600 s old, and `null` when `at` is more than 60 s ahead of the clock. `running` is `null` when easy-brain could not ask tmux.
   - `checkpoint`: `{at, report: {text, lines, cut, hidden}, windows, windows_total}`; a window is `{name, repo, ticket, branch, uncommitted, state}`.
   - `restarts` (`restarts.jsonl`): `{lines}`, the newest 10 good lines, newest first, each `{at, window, how}`.
+  - `requests` (T148, `requests/R<n>.json`): `{list, total}`, see the request box below.
 - **`status`.** `missing`; `unsupported` (`v` is another version; for `restarts.jsonl` one such line in the part read is enough); `unreadable` (a symlink, not a regular file, not your user's, over 1 MiB, not JSON, or a field the format requires is missing or of another type). One bad file never hides the others.
 - **Caps.** 100 windows and 100 repos (`*_total` says how many there are), 300 characters a name, the last 64 KiB of `restarts.jsonl` (whatever its size). A broken line and a last line with no newline are skipped.
 - **Report.** `text` is the file's `report`: free text, where easy-brain writes a line break as the two characters `\n`. `lines` (T146, FR-146) is its `report_lines`, or `null` when the file has none (easy-brain before its T033). The secret check sees the whole of both, as written and without their hidden characters; a match in either sends `{text: null, lines: null, hidden: true}`. Else each is cut at 4,000 characters (`cut` is true when one of them was), with hidden characters as escapes such as `\u{202e}`.
 - **Blocks (T146).** The server splits nothing; the page does. With `lines`, each entry is one line of the registered repo whose name stands before its first `: `. Without, a block starts where `<registered repo name>:` stands at the start or right after a `\n`, and its `; ` parts are lines; the part that holds `waiting for the owner:` goes on whole to the end of that repo's text. *Needs you* lists those parts and changes nothing. It says that nothing waits only when the report is whole, has no "waiting for the owner" and the last loop turn counted none. *Show full text* shows `text`; a report with no registered name in it shows as plain text.
 - **Names (T147, FR-147).** The same check runs on each window, repo, ticket and branch name by itself, also the windows of `restarts` and the `repos` of `config`, on the whole name before its cut. A match sends `{"hidden": true}` in the place of that name only, and the page says "Name hidden: it looks like it holds a secret". Any run of 32 or more letters and digits matches, so a branch named after a full commit hash is hidden. `null` keeps its meaning, and `state` and `how` are easy-brain's own words, not names.
-- **Never read or sent.** The checkpoint's session ids, folders, commits and `loop.json` `last` are in files that are read and are never put in the answer. No other file of the folder is opened.
+- **Never read or sent.** The checkpoint's session ids, folders, commits and `loop.json` `last` and a request's `taken_by` are in files that are read and are never put in the answer. No other file of the folder is opened.
 
 ### Open the brain chat (T145, FR-145)
 
@@ -1299,6 +1300,19 @@ The page's *Open the brain chat* selects that session in Live. With `null` the p
 - **Program.** The first executable file `easy-brain` on `PATH`, else in `~/.cargo/bin`, else in `~/.local/bin` (an app started from the menu has neither folder on its `PATH`). None found: 503.
 - **Run.** One argument, no shell, in a process group of its own, for at most 10 s: then the whole group is killed (504). One run at a time in this server (409). Its output goes to `/dev/null` and is never read.
 - **Answer.** `{"state": "on" | "off"}`, read again from `config.json`. A state that is not the wanted one is a 502, whatever the exit code; a switch that was already there is a success. A program that cannot start is a 502 too.
+
+### Request box (T148, FR-148)
+
+`requests` of `GET /api/brain` is `{status, list, total}`. `missing` means that there is no `requests/` folder: an easy-brain without the command, or an updated one that has not run yet. The page then says to update easy-brain, and the box is off. A link, or a folder that is not yours, is `unreadable`.
+
+- **List.** The newest 20 by number, newest first; `total` counts all. Each is `{id, status}`, and when that is `ok` also `{at, state, text, answer}`: `state` is `sent`, `taken` or `done`, `answer` a text or `null`. The rules for a file are those above, so one bad file is alone. A text of over 8,000 characters is against the format, so its file is `unreadable`.
+- **Secrets.** A text or an answer that looks like it holds a secret is `{"hidden": true}`, by itself; the rest of the row shows. It was still sent as typed. Other hidden characters show as escapes.
+- **Why it waits.** The page says it beside a request that is *sent* while the brain is off, and beside one that is *sent* or *picked up* while the loop has stopped.
+
+`POST /api/brain/request` `{"text": "...", "confirmed": true}` (guard, token and JSON content type; any other field is a 400) runs `easy-brain request add -`, with the text on its standard input only. The program, the 10 s limit, the one run at a time (shared with the switch) and the dropped output are those of the switch. A text with nothing to see in it, or over 8,000 characters, is a 400, and nothing runs. The text goes into no terminal and is not kept by the app.
+
+- **Answer.** `{"id": "R<n>"}`: a file with a higher number than any before the run holds the same text, both compared without hidden characters and white space, because easy-brain changes some of both. The file decides, also after a failure or the time limit; the exit code decides nothing.
+- **Errors.** Each ends with "The request is not in the list", or says that this is not known because easy-brain's files cannot be read after the run. No program or no readable `requests/`: 503, and nothing runs. Not taken: 502; easy-brain refuses a request when a `claude` process stands above it, so an app that was started from a Claude session cannot send one: start it from the menu.
 
 ## Git diff, view only (T136, FR-139, FR-140, DDR-0010)
 

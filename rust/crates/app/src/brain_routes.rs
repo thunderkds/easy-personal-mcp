@@ -1,6 +1,7 @@
-//! The Brain page's routes (DDR-0012): `GET /api/brain` (T143, FR-142) and `POST /api/brain/state` (T144, FR-144).
+//! The Brain page's routes (DDR-0012): `GET /api/brain` (T143, FR-142), `POST /api/brain/state` (T144, FR-144) and
+//! `POST /api/brain/request` (T148, FR-148).
 //!
-//! `GET` is the core's read of four files of `~/.easy-brain/` plus `program`: whether an `easy-brain` program was found, and
+//! `GET` is the core's read of four files of `~/.easy-brain/` and its `requests/` plus `program`: whether an `easy-brain` program was found, and
 //! `chat` (T145, FR-145): the id of the newest session of the live list that was started in `~/.easy-brain/home`, else null.
 //!
 //! `POST {"on": bool, "confirmed": true}` runs the installed `easy-brain on` or `easy-brain off`. It sits behind the guard in
@@ -9,10 +10,14 @@
 //!
 //! - The program is the first executable regular file `easy-brain` on `PATH`, else in `~/.cargo/bin`, else in `~/.local/bin`
 //!   (an app started from the menu has neither on its `PATH`, T114).
-//! - It runs with one argument, never a shell, in a process group of its own, for at most 10 s: then the whole group is
+//! - It runs with fixed arguments, never a shell, in a process group of its own, for at most 10 s: then the whole group is
 //!   killed. One run at a time (409). Its output goes to `/dev/null` and is never read (NFR-002).
 //! - The answer is the state read again from `config.json`, and a success only when that is the wanted one: the exit code
 //!   decides nothing. This app writes no file of easy-brain.
+//!
+//! `POST {"text": "...", "confirmed": true}` runs `easy-brain request add -` by the same rules, the text on standard input only. It
+//! answers the id of the new file in `requests/` that holds this text. The file decides, also when the run failed or was
+//! stopped; else the error says whether the request is in the list.
 
 #![allow(clippy::result_large_err)]
 
@@ -24,14 +29,15 @@ use crate::writes::fail;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use easy_personal_core::brain;
+use easy_personal_core::brain::{self, Bad, MAX_REQUEST_CHARS, request_key};
 use easy_personal_core::memgraph::transcript_start_folder;
 use serde_json::{Value, json};
 use std::ffi::OsString;
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Mutex, TryLockError};
+use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 const PROGRAM: &str = "easy-brain";
@@ -44,11 +50,24 @@ const POLL: Duration = Duration::from_millis(10);
 
 const NOT_FOUND: &str =
     "easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin; install it first";
-const BUSY: &str = "easy-brain is already being turned on or off; try again in a moment";
+const BUSY: &str = "easy-brain is already running for this page; try again in a moment";
 const NOT_RUN: &str = "easy-brain could not be started";
 const TOO_SLOW: &str = "easy-brain did not finish in time and was stopped";
 const UNCHANGED: &str =
     "easy-brain ran, but its state did not change; run it in a terminal to see why";
+
+const UNCONFIRMED: &str = "confirmed must be true: this runs easy-brain on your computer";
+
+const REFUSED: &str = "easy-brain did not take it; it refuses one when a Claude session started this app: then close it and start the app from the menu";
+const NO_REQUESTS: &str = "easy-brain has no requests/ folder; update easy-brain, and this works once the updated one has run";
+const UNREADABLE: &str =
+    "easy-brain's requests/ folder cannot be read: it must be a real folder that you own";
+/// Ends every error after which the request is surely not there.
+const NOT_LISTED: &str = "The request is not in the list";
+const NOT_KNOWN: &str = "It is not known whether the request is in the list, because easy-brain's requests cannot be read; look at the list before you send it again";
+
+/// The status and the text of a failure.
+type Failed = (StatusCode, &'static str);
 
 /// Where easy-brain is, and the one run at a time.
 pub(crate) struct Brain {
@@ -113,21 +132,29 @@ impl Brain {
         brain::read(self.home.as_deref(), now)
     }
 
-    /// Runs `easy-brain on` or `easy-brain off`; the state it left, or the status and text of the failure.
-    fn turn(&self, on: bool, now: i64) -> Result<&'static str, (StatusCode, &'static str)> {
-        let _one = match self.run.try_lock() {
-            Ok(one) => one,
-            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => return Err((StatusCode::CONFLICT, BUSY)),
-        };
+    /// The one run at a time: held over the run and the look at what it wrote.
+    fn one(&self) -> Result<MutexGuard<'_, ()>, Failed> {
+        match self.run.try_lock() {
+            Ok(one) => Ok(one),
+            Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => Err((StatusCode::CONFLICT, BUSY)),
+        }
+    }
+
+    /// Runs easy-brain with `args` and `input` on its standard input (none: empty). Ok when it ended by itself, whatever its
+    /// exit code. The caller holds [`Brain::one`].
+    fn run(&self, args: &[&str], input: Option<&str>) -> Result<(), Failed> {
         let program = self
             .program()
             .ok_or((StatusCode::SERVICE_UNAVAILABLE, NOT_FOUND))?;
-        let wanted = if on { "on" } else { "off" };
         let mut command = Command::new(program);
         command
-            .arg(wanted)
-            .stdin(Stdio::null())
+            .args(args)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0); // its own group: the limit kills what it started too
@@ -137,6 +164,10 @@ impl Brain {
         let mut child = command
             .spawn()
             .map_err(|_| (StatusCode::BAD_GATEWAY, NOT_RUN))?;
+        if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+            // at most 32,000 bytes, less than a pipe holds, so this does not wait; a program that does not read it is no error
+            let _ = stdin.write_all(input.as_bytes());
+        }
         let deadline = Instant::now() + self.limit;
         while !matches!(child.try_wait(), Ok(Some(_))) {
             if Instant::now() >= deadline {
@@ -145,11 +176,41 @@ impl Brain {
             }
             std::thread::sleep(POLL);
         }
+        Ok(())
+    }
+
+    /// Runs `easy-brain on` or `easy-brain off`; the state it left, or the status and text of the failure.
+    fn turn(&self, on: bool, now: i64) -> Result<&'static str, Failed> {
+        let _one = self.one()?;
+        let wanted = if on { "on" } else { "off" };
+        self.run(&[wanted], None)?;
         // compared with the wanted state, not the old one: it may have been there already
         if self.read(now)["config"]["state"] == wanted {
             Ok(wanted)
         } else {
             Err((StatusCode::BAD_GATEWAY, UNCHANGED))
+        }
+    }
+
+    /// Runs `easy-brain request add -`; the id of the request it wrote, or the status and text of the failure.
+    fn add(&self, text: &str) -> Result<String, (StatusCode, String)> {
+        let not_listed = |(status, cause): Failed| (status, format!("{cause}. {NOT_LISTED}"));
+        let _one = self.one().map_err(not_listed)?;
+        let home = self.home.as_deref();
+        let last = brain::last_request(home).map_err(|bad| {
+            let cause = if bad == Bad::Missing {
+                NO_REQUESTS
+            } else {
+                UNREADABLE
+            };
+            not_listed((StatusCode::SERVICE_UNAVAILABLE, cause))
+        })?;
+        let ran = self.run(&["request", "add", "-"], Some(text));
+        let failed = ran.err().unwrap_or((StatusCode::BAD_GATEWAY, REFUSED));
+        match brain::find_request(home, last, text) {
+            Ok(Some(id)) => Ok(id),
+            Ok(None) => Err(not_listed(failed)),
+            Err(_) => Err((failed.0, NOT_KNOWN.into())),
         }
     }
 }
@@ -182,15 +243,43 @@ pub(crate) async fn state(State(api): State<Api>, req: Request) -> Response {
         return fail(StatusCode::BAD_REQUEST, "on must be true or false");
     };
     if body.get("confirmed") != Some(&Value::Bool(true)) {
-        return fail(
-            StatusCode::BAD_REQUEST,
-            "confirmed must be true: this runs easy-brain on your computer",
-        );
+        return fail(StatusCode::BAD_REQUEST, UNCONFIRMED);
     }
     let now = api.now();
     match tokio::task::spawn_blocking(move || api.brain.turn(on, now)).await {
         Ok(Ok(state)) => respond(StatusCode::OK, &json!({ "state": state })),
         Ok(Err((status, text))) => fail(status, text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
+/// `POST /api/brain/request` `{"text": "...", "confirmed": true}` -> `{"id": "R<n>"}`.
+pub(crate) async fn add(State(api): State<Api>, req: Request) -> Response {
+    let mut body = match object(req, false).await {
+        Ok(body) => body,
+        Err(answer) => return answer,
+    };
+    if body.keys().any(|k| k != "text" && k != "confirmed") {
+        return fail(StatusCode::BAD_REQUEST, "unknown field");
+    }
+    let Some(Value::String(text)) = body.remove("text") else {
+        return fail(StatusCode::BAD_REQUEST, "text must be a string");
+    };
+    if request_key(&text).is_empty() {
+        return fail(StatusCode::BAD_REQUEST, "text must not be empty");
+    }
+    if text.chars().count() > MAX_REQUEST_CHARS {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "text must be at most 8,000 characters",
+        );
+    }
+    if body.get("confirmed") != Some(&Value::Bool(true)) {
+        return fail(StatusCode::BAD_REQUEST, UNCONFIRMED);
+    }
+    match tokio::task::spawn_blocking(move || api.brain.add(&text)).await {
+        Ok(Ok(id)) => respond(StatusCode::OK, &json!({ "id": id })),
+        Ok(Err((status, text))) => fail(status, &text),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
     }
 }
@@ -637,6 +726,258 @@ mod tests {
             let all = format!("{answer}{}", read(&app).await);
             assert!(!all.contains("MARK"), "{all}");
             assert_eq!(home.log(), home.ran("pathdir", "off"), "it did run");
+        }
+    }
+
+    // ---- T148: the request box (FR-148) ----
+
+    const ADD: &str = "/api/brain/request";
+    /// The fake saves its standard input and then copies the file this test prepared, as easy-brain would write it.
+    const SAVES: &str = r#"cat > "$HOME/stdin"; cp "$HOME/next.json" "$HOME/.easy-brain/requests/$(cat "$HOME/next")""#;
+
+    impl Home {
+        /// A home with an empty `requests/`, whose fake runs `tail`.
+        fn box_with(tail: &str) -> Home {
+            let home = Home::new(tail);
+            fs::create_dir(home.0.join(".easy-brain/requests")).unwrap();
+            home
+        }
+
+        /// What the fake writes next: `R<n>.json` with this text.
+        fn next(&self, n: u64, text: &str) {
+            fs::write(self.0.join("next"), format!("R{n}.json")).unwrap();
+            fs::write(self.0.join("next.json"), a_request(n, text)).unwrap();
+        }
+
+        fn put_request(&self, n: u64, text: &str) {
+            let file = self.0.join(format!(".easy-brain/requests/R{n}.json"));
+            fs::write(file, a_request(n, text)).unwrap();
+        }
+
+        fn stdin(&self) -> String {
+            fs::read_to_string(self.0.join("stdin")).unwrap()
+        }
+    }
+
+    fn a_request(n: u64, text: &str) -> String {
+        json!({"v": 1, "id": format!("R{n}"), "at": "2026-12-04T05:00:00Z", "text": text, "state": "sent",
+               "taken_at": null, "taken_by": null, "done_at": null, "answer": null})
+        .to_string()
+    }
+
+    async fn add(app: &Router, text: &str) -> (u16, Value) {
+        let body = json!({"text": text, "confirmed": true}).to_string();
+        send(app, good("POST", ADD), &body).await
+    }
+
+    fn said(answer: &Value) -> &str {
+        answer["error"].as_str().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_request_goes_in_on_standard_input_only_and_its_id_is_answered() {
+        for text in [
+            "Start T40 first.\nThen \"tell\" me 'what' is left; $(id) `id` \\ $HOME",
+            "--help",
+            "- a list\n- é 😀",
+        ] {
+            let home = Home::box_with(SAVES);
+            home.next(1, text);
+            let app = home.app();
+            assert_eq!(add(&app, text).await, (200, json!({"id": "R1"})));
+            let path = home.0.join("pathdir").join(PROGRAM).display().to_string();
+            assert_eq!(home.log(), [path.as_str(), "3", "request", "add", "-"]);
+            assert_eq!(home.stdin(), text);
+            assert_eq!(read(&app).await["requests"]["list"][0]["text"], text);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_file_decides_and_not_the_exit_code() {
+        let nothing = Home::box_with("cat > \"$HOME/stdin\"; exit 0");
+        let (status, answer) = add(&nothing.app(), "hello").await;
+        assert_eq!(status, 502);
+        assert!(
+            said(&answer).contains("start the app from the menu"),
+            "{answer}"
+        );
+        assert!(said(&answer).ends_with(NOT_LISTED), "{answer}");
+        assert!(!answer.to_string().contains("hello"));
+
+        let home = Home::box_with(&format!("{SAVES}; exit 1"));
+        home.next(1, "hello");
+        assert_eq!(add(&home.app(), "hello").await, (200, json!({"id": "R1"})));
+
+        let unread = Home::box_with("exit 0"); // it never reads its input
+        assert_eq!(add(&unread.app(), &"😀".repeat(8_000)).await.0, 502);
+    }
+
+    #[tokio::test]
+    async fn a_run_that_is_stopped_at_the_limit_is_a_success_only_when_the_file_is_there() {
+        let limit = Duration::from_secs(2);
+        let home = Home::box_with("cat > \"$HOME/stdin\"; sleep 30");
+        let (status, answer) = add(&home.app_with(limit), "hello").await;
+        assert_eq!(status, 504);
+        assert_eq!(said(&answer), format!("{TOO_SLOW}. {NOT_LISTED}"));
+
+        let home = Home::box_with(&format!("{SAVES}; sleep 30"));
+        home.next(1, "hello");
+        assert_eq!(
+            add(&home.app_with(limit), "hello").await,
+            (200, json!({"id": "R1"}))
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_higher_id_with_the_same_text_is_this_request() {
+        // the same text was sent before, and the new run writes nothing
+        let home = Home::box_with("exit 0");
+        home.put_request(4, "again");
+        assert_eq!(add(&home.app(), "again").await.0, 502);
+        // sent twice on purpose: the new id; a broken file before the run does not matter
+        let home = Home::box_with(SAVES);
+        home.put_request(4, "again");
+        fs::write(home.0.join(".easy-brain/requests/R5.json"), "{").unwrap();
+        home.next(6, "again");
+        assert_eq!(add(&home.app(), "again").await, (200, json!({"id": "R6"})));
+        // another program added another text at the same moment
+        let home = Home::box_with(SAVES);
+        home.next(1, "other");
+        assert_eq!(add(&home.app(), "mine").await.0, 502);
+        // easy-brain removes hidden characters and the white space at the end
+        let home = Home::box_with(SAVES);
+        home.next(1, "a b\nc");
+        assert_eq!(
+            add(&home.app(), "a\u{200b} b\r\nc \n\n").await,
+            (200, json!({"id": "R1"}))
+        );
+        // a text that looks like a secret is sent as typed and found, and only its display is hidden
+        let home = Home::box_with(SAVES);
+        home.next(1, "use sk-abc123");
+        let app = home.app();
+        assert_eq!(add(&app, "use sk-abc123").await, (200, json!({"id": "R1"})));
+        assert_eq!(home.stdin(), "use sk-abc123");
+        assert_eq!(
+            read(&app).await["requests"]["list"][0]["text"],
+            json!({"hidden": true})
+        );
+    }
+
+    #[tokio::test]
+    async fn when_the_list_cannot_be_read_after_the_run_the_error_says_it_is_not_known() {
+        for tail in [
+            "rm -r \"$HOME/.easy-brain/requests\"",
+            "printf '{' > \"$HOME/.easy-brain/requests/R1.json\"",
+        ] {
+            let home = Home::box_with(tail);
+            let (status, answer) = add(&home.app(), "hello").await;
+            assert_eq!((status, said(&answer)), (502, NOT_KNOWN), "{tail}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_request_never_runs_the_program() {
+        let home = Home::box_with(SAVES);
+        home.next(1, "hello");
+        let app = home.app();
+        let host = format!("127.0.0.1:{PORT}");
+        let fine = r#"{"text":"hello","confirmed":true}"#;
+        for (label, refused) in [
+            ("no token", request("POST", ADD).header("host", &host)),
+            (
+                "wrong host",
+                request("POST", ADD)
+                    .header("host", "localhost:1")
+                    .header("x-dashboard-token", TOKEN),
+            ),
+            (
+                "foreign origin",
+                good("POST", ADD).header("origin", "http://evil.invalid"),
+            ),
+        ] {
+            assert_eq!(send(&app, refused, fine).await.0, 403, "{label}");
+        }
+        let long = json!({"text": "😀".repeat(8_001), "confirmed": true}).to_string();
+        for body in [
+            long.as_str(),
+            r#"{"text":"hello"}"#,
+            r#"{"text":"hello","confirmed":false}"#,
+            r#"{"text":"hello","confirmed":"true"}"#,
+            r#"{"confirmed":true}"#,
+            r#"{"text":null,"confirmed":true}"#,
+            r#"{"text":["hello"],"confirmed":true}"#,
+            r#"{"text":"","confirmed":true}"#,
+            r#"{"text":" \n\t ","confirmed":true}"#,
+            r#"{"text":"\u200b \u0007","confirmed":true}"#,
+            r#"{"text":"hello","confirmed":true,"args":["list"]}"#,
+            r#"{"text":"hello","confirmed":true,"program":"/bin/sh"}"#,
+            "{",
+            "",
+        ] {
+            let (status, answer) = send(&app, good("POST", ADD), body).await;
+            assert_eq!(status, 400, "{answer}");
+        }
+        assert_eq!(send(&app, good("GET", ADD), "").await.0, 405);
+        assert_eq!(home.log(), Vec::<String>::new(), "the fake never ran");
+        let longest = "😀".repeat(8_000);
+        home.next(1, &longest);
+        assert_eq!(add(&app, &longest).await, (200, json!({"id": "R1"})));
+    }
+
+    #[tokio::test]
+    async fn an_easy_brain_without_requests_and_no_program_are_refused_without_a_run() {
+        let old = Home::new(SAVES);
+        let (status, answer) = add(&old.app(), "hello").await;
+        assert_eq!(status, 503);
+        assert!(said(&answer).contains("update easy-brain"), "{answer}");
+        assert!(said(&answer).ends_with(NOT_LISTED), "{answer}");
+        std::os::unix::fs::symlink(&old.0, old.0.join(".easy-brain/requests")).unwrap();
+        let (status, answer) = add(&old.app(), "hello").await;
+        assert_eq!(status, 503);
+        assert!(!said(&answer).contains("update"), "{answer}");
+        assert_eq!(old.log(), Vec::<String>::new(), "the fake never ran");
+
+        let none = Home::bare();
+        fs::create_dir(none.0.join(".easy-brain/requests")).unwrap();
+        let (status, answer) = add(&none.app(), "hello").await;
+        assert_eq!(status, 503);
+        assert_eq!(said(&answer), format!("{NOT_FOUND}. {NOT_LISTED}"));
+    }
+
+    #[tokio::test]
+    async fn a_request_during_a_switch_is_a_409_and_runs_nothing() {
+        let home = Home::box_with(&format!(
+            "n=0; while [ ! -e \"$HOME/go\" ] && [ $n -lt 150 ]; do n=$((n+1)); sleep 0.05; done\n{WRITES}"
+        ));
+        let app = home.app();
+        let first = tokio::spawn({
+            let app = app.clone();
+            async move { post(&app, OFF).await }
+        });
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while home.log().len() < 3 {
+            assert!(Instant::now() < deadline, "the fake never started");
+            tokio::time::sleep(POLL).await;
+        }
+        let (status, answer) = add(&app, "hello").await;
+        assert_eq!(
+            (status, said(&answer)),
+            (409, format!("{BUSY}. {NOT_LISTED}").as_str())
+        );
+        fs::write(home.0.join("go"), "").unwrap();
+        assert_eq!(first.await.unwrap(), (200, json!({"state": "off"})));
+        assert_eq!(home.log().len(), 3, "the refused call ran nothing");
+    }
+
+    #[tokio::test]
+    async fn the_output_of_request_add_is_in_no_answer() {
+        for tail in [SAVES, "exit 1"] {
+            let home = Home::box_with(&format!("echo OUTMARK; echo ERRMARK >&2\n{tail}"));
+            home.next(1, "hello");
+            let app = home.app();
+            let (_, answer) = add(&app, "hello").await;
+            assert!(!format!("{answer}{}", read(&app).await).contains("MARK"));
+            assert_eq!(home.log().len(), 5, "it did run");
         }
     }
 }

@@ -61,6 +61,9 @@ export const stopAgentRun = () => sendJson('POST', '/api/agent-run/stop', {})
 /** Turn easy-brain on or off (FR-144; the caller has shown the confirm step). Answers `{state}`, read again from easy-brain's file; a failure throws with the server's words. */
 export const turnBrain = (on) => sendJson('POST', '/api/brain/state', { on, confirmed: true })
 
+/** Send easy-brain a request (FR-148). Answers `{id}`, found again in easy-brain's own files; a failure throws with the server's words, which say whether it is in the list. */
+export const addBrainRequest = (text) => sendJson('POST', '/api/brain/request', { text, confirmed: true })
+
 /** Answer bridge (FR-113). The accounts with their bridge state and the exact entry text, or null when the server has no such route (404: the Python server). */
 export async function getHooks() {
   const response = await fetch('/api/hooks', { headers: { 'X-Dashboard-Token': readToken() } })
