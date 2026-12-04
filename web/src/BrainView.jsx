@@ -684,6 +684,10 @@ function Unasked({ questions, loop, checkpoint }) {
 
 const isOpen = (item) => !item.hidden && item.state === 'open'
 
+// A Send takes no click so soon after its confirm step opened: the step moves the page, and the second click of a double click on an
+// option can land on it.
+const TOO_SOON_MS = 700
+
 /** Why the open confirmation `asked` ends, or null: its question must be in the list, open and with the content the owner saw. */
 function over({ id, hash }, list) {
   const item = list.find((q) => q.id === id)
@@ -701,7 +705,7 @@ function over({ id, hash }, list) {
 function NeedsYou({ data, reread }) {
   const { questions, config, loop, checkpoint, program } = data
   const list = questions.list ?? []
-  const [asked, setAsked] = useState(null) // {id, hash, n, order}: `n` null for the owner's own words, `order` the ids as they stood
+  const [asked, setAsked] = useState(null) // {id, hash, n, at, order}: `n` null for the owner's own words, `at` when it opened, `order` the ids as they stood
   const [drafts, setDrafts] = useState({}) // by id: a text that was typed stays until it is sent
   const [sent, setSent] = useState({}) // by id: {hash, answer}, for the time until the next read
   const [note, setNote] = useState(null) // {id, text}
@@ -722,7 +726,7 @@ function NeedsYou({ data, reread }) {
   }, [note, answerable])
 
   const send = async () => {
-    if (going.current) return
+    if (going.current || performance.now() - asked.at < TOO_SOON_MS) return
     going.current = true
     setBusy(true)
     const { id, hash, n } = asked
@@ -789,7 +793,7 @@ function NeedsYou({ data, reread }) {
                     busy={busy}
                     onAsk={(n) => {
                       setNote(null)
-                      setAsked({ id, hash, n, order: cards.map((q) => q.id) })
+                      setAsked({ id, hash, n, at: performance.now(), order: cards.map((q) => q.id) })
                     }}
                   >
                     {mine && (

@@ -790,7 +790,16 @@ describe('the approval box (T149, FR-149)', () => {
   const card = (id = 'Q7') => screen.getByRole('listitem', { name: new RegExp(`^${id} `) })
   const cards = () => [...document.querySelectorAll('.brain-question')].map((q) => q.querySelector('strong').textContent)
   const names = (node) => within(node).queryAllByRole('button').map((b) => b.textContent)
-  const press = (name, id) => act(async () => fireEvent.click(within(card(id)).getByRole('button', { name })))
+  let late = 0 // a Send takes no click right after its confirm step opened, so the clock goes on before each one
+  beforeEach(() => {
+    const clock = performance.now.bind(performance)
+    vi.spyOn(performance, 'now').mockImplementation(() => clock() + late)
+  })
+  afterEach(() => vi.mocked(performance.now).mockRestore())
+  const press = (name, id) => {
+    if (name.startsWith('Send')) late += 1000
+    return act(async () => fireEvent.click(within(card(id)).getByRole('button', { name })))
+  }
   const refresh = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
   /** A server whose `GET` answers `server.list`; `server.post` answers the send. */
   const serve = async (list, post, over = {}) => {
@@ -990,11 +999,27 @@ describe('the approval box (T149, FR-149)', () => {
       expect(card()).toHaveTextContent('Your answer:neither, wait')
     })
 
+    it('a double click on an option sends nothing, also when the page moved and its second click lands on Send', async () => {
+      const server = await serve([item(), item({ id: 'Q8' })])
+      saves(server)
+      await press('Merge it')
+      await press('Wait', 'Q8') // the step of Q7 closes, so Q8 moves up under the pointer
+      const send = within(card('Q8')).getByRole('button', { name: 'Send: Wait' })
+      await act(async () => fireEvent.click(send))
+      late += 600
+      await act(async () => fireEvent.click(send))
+      expect(server.posts()).toEqual([])
+      late += 200
+      await act(async () => fireEvent.click(send))
+      expect(server.posts().map(([, body]) => [body.id, body.option])).toEqual([['Q8', 1]])
+    })
+
     it('two fast clicks on Send make one call', async () => {
       let end
       const server = await serve([item()], () => new Promise((resolve) => (end = resolve)))
       await press('Merge it')
       const send = within(card()).getByRole('button', { name: 'Send: Merge it' })
+      late += 1000
       await act(async () => {
         send.click()
         send.click()
@@ -1135,6 +1160,7 @@ describe('the approval box (T149, FR-149)', () => {
       expect(cards()).toEqual(['Q5', 'Q7', 'Q9', 'Q3'])
       expect(within(card()).getByRole('button', { name: 'Send: Merge it' })).toBe(send)
       saves(server)
+      late += 1000
       await act(async () => send.click())
       expect(server.posts().map(([, body]) => body.id)).toEqual(['Q7'])
       expect(cards()).toEqual(['Q3', 'Q5', 'Q7', 'Q9'])
