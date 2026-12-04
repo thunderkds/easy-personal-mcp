@@ -153,12 +153,12 @@ If a body text is under 16 px, change nothing: write the number and the element 
 
 ## Edge Case Checklist
 
-- [ ] The wanted session is listed only some reads after the wish
-- [ ] The app session that was opened from the list ends with *Close*, then a new one is started: no old place
-- [ ] The wish comes while *Past* is shown
-- [ ] The New session form is open and scrolled when the session starts
-- [ ] Pin-test pre-flight: the `Pre-existing pin tests` row below is filled before work starts
-- [ ] Stale references: grep `README.md`, `rust/README.md`, `PRD.md` and comments for "panel header" and for the comment beside `const place`
+- [x] The wanted session is listed only some reads after the wish
+- [x] The app session that was opened from the list ends with *Close*, then a new one is started: no old place
+- [x] The wish comes while *Past* is shown
+- [x] The New session form is open and scrolled when the session starts
+- [x] Pin-test pre-flight: the `Pre-existing pin tests` row below is filled before work starts
+- [x] Stale references: grep `README.md`, `rust/README.md`, `PRD.md` and comments for "panel header" and for the comment beside `const place`
 
 ## Files to Change (Predicted)
 
@@ -190,9 +190,9 @@ Then the real app from this branch, with a temp `HOME` and `EASY_PERSONAL_HOME`,
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` run (Risk Low: no `security-review`)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T155.md` (Hard-Stop Gate 5)
-- [ ] The three UI Evidence rows are filled (Hard-Stop Gate 6)
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first
+- [x] `code-review` run (Risk Low: no `security-review`)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T155.md` (Hard-Stop Gate 5)
+- [x] The three UI Evidence rows are filled (Hard-Stop Gate 6)
+- [x] Auto verify run passed
+- [x] New learnings flagged to the Supervisor
