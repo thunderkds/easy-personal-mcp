@@ -15,10 +15,12 @@ Mode: auto
 8. `AppControls` is no longer one component: Interrupt stands beside Send, Stop in the header, Close in *Details*, and the three still share one request at a time (`useAct`). The guide says both "`AppControls` stay whole" and "Interrupt stands beside Send" — RULE: `tasks/TASK_GUIDE_T153.md:155` (the place it names) and `tasks/TASK_GUIDE_T153.md:57`
 9. On a phone *Changes* stands on the second line of the header, although the mock-up leaves it out — RULE: `tasks/TASK_GUIDE_T153.md:57`, and the guide's § UI / Design Acceptance Criteria ("this guide wins")
 10. The second review's pass on `55cb9c8d` counts, although the step limit refused the reviewer's last edit; its two P2 on the code and the papers are not fixed now, they are in T155 — RULE: `tasks/TASK_REVIEW_T153.md § Second review (note by the Supervisor, 2026-12-04)` (the brain's decision, not the owner's words)
-Checks: tests `npm --prefix web test` — 57 files, 2046 passed before the commit `55cb9c8d`; the reviewer on it: 1 run with 1 failure (`FlowEditor.test.jsx:291`, known, not in this diff), 5 later full runs 2046 of 2046; before `5435a6d6` one run with 1 failure of `LiveTerm.test.jsx` (decision 7, unexplained); `npm run build` and `scripts/check_static.py` — ok; reviews: first `Reviewer: T153` on `5435a6d6` — no verdict (stopped at a refused `sleep`); second `Reviewer: T153` on `55cb9c8d` — pass, 0 P0, 0 P1, 3 P2, 5 P3, security-review no finding, UX 15 pass and 1 not checked (so no clean UX pass); `code-review` and `security-review` loaded by the Supervisor for the mechanical checks only; real run `run.py <static> <out> states.mjs` on the page of the commit, made-up data, throwaway HOME — printed 115 `ok` and no other line (auto-checked, not /verify)
+11. The auto verify pass on `dbc7d6d0` counts, although the verify session went on with a similar script after a refused command — RULE: `tasks/TASK_REVIEW_T153.md § Refusals after the review` (the owner's answer Q14, 2026-12-04)
+Checks: tests `npm --prefix web test` — 57 files, 2046 passed before the commit `55cb9c8d`; the reviewer on it: 1 run with 1 failure (`FlowEditor.test.jsx:291`, known, not in this diff), 5 later full runs 2046 of 2046; before `5435a6d6` one run with 1 failure of `LiveTerm.test.jsx` (decision 7, unexplained); `npm run build` and `scripts/check_static.py` — ok; reviews: first `Reviewer: T153` on `5435a6d6` — no verdict (stopped at a refused `sleep`); second `Reviewer: T153` on `55cb9c8d` — pass, 0 P0, 0 P1, 3 P2, 5 P3, security-review no finding, UX 15 pass and 1 not checked (so no clean UX pass); `code-review` and `security-review` loaded by the Supervisor for the mechanical checks only; last test run `cd web && npm test` on 2026-12-04 14:35 — 57 files, 2046 passed; real run `run.py` with `states.mjs` on the page of the commit, made-up data, throwaway HOME — printed 115 `ok` and no other line (auto-checked, not /verify)
 Memory: `decisions.md` — 2026-12-03, Live as a chat screen (T151-T153), status of T153; `learnings.md` — 2026-12-04, a CSS test that reads lines, and a refused comparison (T153); `MEMORY.md` gets its lines after the merge
-Not done: merge (admin: after the auto verify pass); push (told not to); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); the open findings and the parts not checked (§ Open after this ticket; T155 on the board); auto verify: running (T182)
+Not done: merge (admin: after the auto verify pass); push (told not to); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); the open findings and the parts not checked (§ Open after this ticket; T155 on the board); auto verify: ☑ pass (session 524e11bf-67cf-4c7b-a856-49f72e8d6eb5, commit dbc7d6d00ebfd8db7ced096be44db8540d9470b5, log .claude/verify-runs/T153-dbc7d6d00ebf.log)
 Paused: auto-mode check failed — no test run in memory/event-trace/T153.jsonl — write /home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T153/.claude/hooks/.state/active_task.d/$CLAUDE_CODE_SESSION_ID with the task ID (minimal-track step 1): `mkdir -p /home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T153/.claude/hooks/.state/active_task.d && printf '%s\n%s\n' "T153" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > /home/hungnguyenhuu/.easy-brain/worktrees/easy-personal-mcp/T153/.claude/hooks/.state/active_task.d/$CLAUDE_CODE_SESSION_ID`, then rerun the task's tests so the trace records them under the task, then stop [report 9daa1387534f]
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T153.jsonl; report incomplete: Checks:
 
 ## Known before the review (note by the Supervisor, 2026-12-04)
 
@@ -68,6 +70,28 @@ Open, with no ticket:
 - P3: `ChatLog` keeps the log at its end only in a real browser (no page test); in a window 400 px high the conversation is 8 px high while a card or a reply waits; the group name in `LiveAppPanel.test.jsx:67`.
 
 Not tried in the real app: the terminal's own window; a notice over the message box; a chat opened from the Brain page, the top bar or an address (page tests only); one session alone in the list; the New session form with a chat open at 375 px. The pictures at 768 px were read by the Supervisor for five states only, not by the reviewer. No easy-verifier score.
+
+## Refusals after the review (note by the Supervisor, 2026-12-04)
+
+**1. The close-out gate** did not move the ticket to Done after the verify pass. Its text:
+
+```
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T153.jsonl; report incomplete: Checks:
+```
+
+The trace held runs of `npm --prefix web test`; that the gate does not know this form is a guess. The `Checks:` line held two words in angle brackets, which the gate probably read as an open template field (a mistake of the Supervisor). After the owner's answer the line was corrected and the tests were run once as `cd web && npm test`.
+
+**2. A command of the auto verify session** ("Prepare a private copy of the harness plus an unmocked probe") was refused. The text:
+
+```
+[hook:sensitive-path] This Bash call touches a sensitive path: p.key (pattern `**/*.key`). Listed in .claude/sensitive-paths.txt and no active task predicts it.
+```
+
+The hook read the keypress call `p.key(` of the browser script as the name of a key file; no such file was there. The verify session did not stop: it ran a similar script that used the *Back* button in place of the Esc key. The owner accepts this verify pass for T153 (Q14, 2026-12-04).
+
+Admin log: the sensitive-path hook did not ask about one read-only Bash call of the Supervisor that held the same words (`p.key`, pattern `**/*.key`); it was let through under `[admin]` and logged by the hook.
+
+The verify run also noted: *Stop* on an app session acts on the first click, without asking, on `main` too; at 1280 px the focus ring of the session's name touches the line below it. It opened a chat from an address in the real app. The Brain page's chat button, the top bar and the terminal's *Pop out*, *Expand* and *Dock back* were not run in a browser.
 
 ## Step 1 — the Verification Command, run once, nothing else running
 
@@ -290,7 +314,7 @@ P0: none. P1: none. P2: `LiveView.jsx:864` (no test for a terminal panel not mar
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/ChatFrame.test.jsx` (372 lines, 25 cases) plus the 7 changed pin tests: `AppSessionEntry.test.jsx`, `LiveAppPanel.test.jsx`, `LivePanel.test.jsx`, `LiveRename.test.jsx`, `LiveSteer.test.jsx`, `PastSessions.test.jsx`, `SubAgents.test.jsx`. Gap: a terminal panel is not pinned (P2) |
 | Verification command run | ☑ pass, with a repeat | First run of `(cd web && npm test && npm run build) && python3 scripts/check_static.py .`: exit 1, `Tests 1 failed \| 2045 passed (2046)`, the failure `FlowEditor.test.jsx:291` `toHaveFocus` (not in this diff; known flaky). The `.` is refused by `check_static.py` (exit 2). Run apart: `npm --prefix web test` → `Test Files 57 passed (57)`, `Tests 2046 passed (2046)`; `npm run build` → `built in 248ms`; `python3 scripts/check_static.py` → `check_static: ok`. 5 later full runs: 2046 of 2046 each |
 | Negative cases hold | ☑ pass | 4 mutants: 3 killed, 1 survived (P2). Each undone; `git diff -- web` empty afterwards |
-| verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
+| verify | ☑ pass | auto-run by hook, session 524e11bf-67cf-4c7b-a856-49f72e8d6eb5, commit dbc7d6d00ebfd8db7ced096be44db8540d9470b5, log .claude/verify-runs/T153-dbc7d6d00ebf.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T153.jsonl |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | the diff's 25 files and the callers of `SessionPanel`, `Composer`, `Conversation`, `FilterBar`; `rust/` and the terminal files not read for logic (not in the diff) |
 | Full smoke suite still green (no regression) | ☑ pass | 2046 of 2046 (rerun), and the `main` vs branch pictures of the parts that must not change are identical or differ by 1 level on 58 anti-aliased pixels |
 | **Companion score (easy-verifier)** | ☑ N/A | not run in this review (no tool call spent on it) |
