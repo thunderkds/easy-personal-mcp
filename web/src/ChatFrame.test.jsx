@@ -221,7 +221,6 @@ describe('the message box of an app session (AC 4, 5)', () => {
 // T155: an open chat leaves the page nothing to scroll, so Back brings the list back to where it was when a row of it was clicked. A chat that opens by
 // itself has no such place: Back must not use one of an earlier visit to the list. jsdom does not scroll: the place is set and the call is read.
 describe('where Back leaves the list (T155)', () => {
-  const C = 'cccccccc-1111-2222'
   const row = (key) => document.getElementById(`live-row-${key}`)
   const back = () => fireEvent.click(p().getByRole('button', { name: 'Back to sessions' }))
   let props
@@ -234,7 +233,7 @@ describe('where Back leaves the list (T155)', () => {
     vi.stubGlobal('fetch', appServer({ sessions: [app()] }))
     props = { appSessions: true, onWantedUsed: vi.fn(), onWantedAppUsed: vi.fn() }
     view = render(<LiveView {...props} {...wish} />)
-    show(liveRow(A), liveRow(B, { project: 'beta' }), liveRow(C, { project: 'gamma' }))
+    show(liveRow(A), liveRow(B, { project: 'beta' }))
     await waitFor(() => expect(row('app:a1')).not.toBeNull())
   }
 
@@ -266,9 +265,22 @@ describe('where Back leaves the list (T155)', () => {
 
     it('as the first thing of the page: Back scrolls nowhere', async () => {
       await list(wish)
-      expect(row(key)).toHaveAttribute('aria-expanded', 'true')
+      await waitFor(() => expect(row(key)).toHaveAttribute('aria-expanded', 'true')) // it opens in an effect, after its row is drawn
       back()
       expect(window.scrollTo).not.toHaveBeenCalled()
+      expect(row(key)).toHaveFocus()
+    })
+
+    it('while Past is shown, after an earlier open from the list: Back scrolls nowhere', async () => {
+      await list()
+      fireEvent.click(row(A))
+      back()
+      fireEvent.click(screen.getByRole('button', { name: 'Past' }))
+      expect(row(key)).toBeNull()
+      want(wish)
+      await waitFor(() => expect(row(key)).toHaveAttribute('aria-expanded', 'true'))
+      back()
+      expect(window.scrollTo.mock.calls).toEqual([[0, 500]]) // the first Back only
       expect(row(key)).toHaveFocus()
     })
   })
