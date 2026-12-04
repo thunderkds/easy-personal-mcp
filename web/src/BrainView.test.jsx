@@ -790,10 +790,9 @@ describe('the approval box (T149, FR-149)', () => {
   const card = (id = 'Q7') => screen.getByRole('listitem', { name: new RegExp(`^${id} `) })
   const cards = () => [...document.querySelectorAll('.brain-question')].map((q) => q.querySelector('strong').textContent)
   const names = (node) => within(node).queryAllByRole('button').map((b) => b.textContent)
-  let late = 0 // a Send takes no click right after its confirm step opened, so the clock goes on before each one
+  let late = 0 // a Send takes no click right after its confirm step opened: this clock stands still, and goes on before each one
   beforeEach(() => {
-    const clock = performance.now.bind(performance)
-    vi.spyOn(performance, 'now').mockImplementation(() => clock() + late)
+    vi.spyOn(performance, 'now').mockImplementation(() => late)
   })
   afterEach(() => vi.mocked(performance.now).mockRestore())
   const press = (name, id) => {
@@ -999,17 +998,19 @@ describe('the approval box (T149, FR-149)', () => {
       expect(card()).toHaveTextContent('Your answer:neither, wait')
     })
 
-    it('a double click on an option sends nothing, also when the page moved and its second click lands on Send', async () => {
+    it('a run of fast clicks on an option sends nothing, also when the page moved and the next ones land on Send', async () => {
       const server = await serve([item(), item({ id: 'Q8' })])
       saves(server)
       await press('Merge it')
       await press('Wait', 'Q8') // the step of Q7 closes, so Q8 moves up under the pointer
       const send = within(card('Q8')).getByRole('button', { name: 'Send: Wait' })
       await act(async () => fireEvent.click(send))
-      late += 600
-      await act(async () => fireEvent.click(send))
+      for (let n = 0; n < 4; n++) {
+        late += 600
+        await act(async () => fireEvent.click(send))
+      }
       expect(server.posts()).toEqual([])
-      late += 200
+      late += 700
       await act(async () => fireEvent.click(send))
       expect(server.posts().map(([, body]) => [body.id, body.option])).toEqual([['Q8', 1]])
     })
