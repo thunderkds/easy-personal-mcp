@@ -647,7 +647,7 @@ describe('the session the page is asked for (T095, FR-108)', () => {
     const openChat = async () => {
       const base = globalThis.fetch
       const none = { status: 'missing' }
-      const brain = { folder: 'ok', program: true, chat: ID, config: none, loop: none, checkpoint: none, restarts: none, requests: none }
+      const brain = { folder: 'ok', program: true, chat: ID, config: none, loop: none, checkpoint: none, restarts: none, requests: none, questions: none }
       vi.stubGlobal('fetch', async (url, init) => (url === '/api/brain' ? { ok: true, status: 200, json: async () => brain } : base(url, init)))
       render(<App />)
       fireEvent.click(within(nav()).getByRole('button', { name: 'Brain' }))

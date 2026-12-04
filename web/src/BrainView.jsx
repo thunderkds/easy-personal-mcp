@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { addBrainRequest, getJson, turnBrain } from './api.js'
+import { addBrainRequest, answerBrainQuestion, getJson, turnBrain } from './api.js'
 import { CopyLine } from './CopyCommand.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
@@ -19,7 +19,7 @@ const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
 /**
  * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
  * `refresh()` reads now. A failed read keeps the last good `data` and its time: {status: 'loading'|'ready'|'error', data, readAt, message}.
- * `reread(state)` is for after the switch or a sent request: an open read is too old and is dropped, `state` (when known) shows at once, and a new read starts.
+ * `reread(state)` is for after the switch, a sent request or an answer: an open read is too old and is dropped, `state` (when known) shows at once, and a new read starts.
  */
 function useBrain() {
   const [state, setState] = useState({ status: 'loading' })
@@ -88,7 +88,7 @@ function loopTile({ status, at, stopped, running }) {
   return stopped ? { value: 'Loop stopped', tone: 'amber', note } : { value: 'Loop running', tone: 'accent', note }
 }
 
-function Tiles({ config, loop }) {
+function Tiles({ config, loop, questions }) {
   return (
     <div className="kpi-strip">
       {config.status === 'ok' ? (
@@ -97,10 +97,10 @@ function Tiles({ config, loop }) {
         <Tile name="Brain" value={why(config.status)[0]} note="config.json" />
       )}
       <Tile name="Loop" {...loopTile(loop)} />
-      {loop.status === 'ok' ? (
-        <Tile name="Waiting for you" value={loop.waiting} tone={loop.waiting > 0 ? 'amber' : undefined} note="at the last turn" />
+      {questions.status === 'ok' ? (
+        <Tile name="Waiting for you" value={questions.open} tone={questions.open > 0 ? 'amber' : undefined} note={questions.open === 1 ? 'open question' : 'open questions'} />
       ) : (
-        <Tile name="Waiting for you" value={why(loop.status)[0]} note="loop.json" />
+        <Tile name="Waiting for you" value={why(questions.status)[0]} note="questions/" />
       )}
     </div>
   )
@@ -226,12 +226,23 @@ function noBox({ program, requests }) {
   return program ? null : NO_PROGRAM
 }
 
-/** Why an open request waits, as far as it is known (FR-148). One that was picked up comes back by itself when its chat has ended. */
+/** Why an open request or a sent answer waits, as far as it is known (FR-148). One that was picked up comes back by itself when its chat has ended. */
 function waits(state, config, loop) {
   const reasons = []
   if (state === 'sent' && config.state === 'off') reasons.push('The brain is paused: turn it on and it picks this up.')
   if (state !== 'done' && loop.stopped) reasons.push('The loop has stopped, so the brain chat may not be running.')
   return reasons.join(' ')
+}
+
+/** The length of a typed text, near the limit and past it. */
+function Length({ chars }) {
+  if (chars < COUNT_FROM) return null
+  if (chars <= MAX_CHARS) return <p className="muted">{count(chars)}</p>
+  return (
+    <p role="alert" className="field-error">
+      Too long to send: {count(chars)}
+    </p>
+  )
 }
 
 /** A request's text or answer: text only, a long one in a box that the keyboard can scroll. */
@@ -342,12 +353,7 @@ function RequestBox({ off, reread }) {
       <p id={`${id}-note`} className="muted">
         {off ?? 'Enter sends, Shift+Enter adds a line. The brain chat takes it as your own words.'}
       </p>
-      {chars >= COUNT_FROM && chars <= MAX_CHARS && <p className="muted">{count(chars)}</p>}
-      {chars > MAX_CHARS && (
-        <p role="alert" className="field-error">
-          Too long to send: {count(chars)}
-        </p>
-      )}
+      <Length chars={chars} />
       {error && (
         <p role="alert" className="field-error">
           {error}
@@ -439,34 +445,6 @@ function toBlocks({ text, lines }, repos) {
   return blocks.size > 0 ? [...blocks].map(([repo, all]) => ({ repo, lines: all })) : null
 }
 
-/** What waits for the owner (read-only). "Nothing waits" is said only of a whole report that names nothing, at a turn that counted nothing. */
-function NeedsYou({ blocks, report, waiting }) {
-  const items = (blocks ?? []).flatMap(({ repo, lines }) =>
-    lines.filter((line) => line.includes(`${WAITS}:`)).map((line) => ({ repo, part: split(line).at(-1) })),
-  )
-  const named = [report.text, ...(report.lines ?? [])].some((text) => text.includes(WAITS))
-  return (
-    <div className="brain-needs">
-      <h3>Needs you</h3>
-      {items.length > 0 && (
-        <ul>
-          {items.map(({ repo, part }, i) => (
-            <li key={i}>
-              {repo !== null && <strong>{repo}: </strong>}
-              {part}
-            </li>
-          ))}
-        </ul>
-      )}
-      {report.cut ? (
-        <p>The report was cut, so something that waits for you can be missing here.</p>
-      ) : (
-        items.length === 0 && <p>{named || waiting > 0 ? 'Something may wait for you: read the full text.' : 'Nothing waits for you in this report.'}</p>
-      )}
-    </div>
-  )
-}
-
 const FullText = ({ text }) => (
   <div className="brain-report" role="region" aria-label="Report text" tabIndex={0}>
     {text}
@@ -474,12 +452,11 @@ const FullText = ({ text }) => (
 )
 
 /** The report is free text written by a model: drawn as text only, in blocks when its shape is known (FR-146), and whole on request. */
-function ReportText({ report, repos, waiting }) {
+function ReportText({ report, repos }) {
   const sentence = Object.hasOwn(WHOLE, report.text.trim()) ? WHOLE[report.text.trim()] : null
   const blocks = sentence ? null : toBlocks(report, repos)
   return (
     <>
-      <NeedsYou blocks={blocks} report={report} waiting={waiting} />
       {sentence && <p>{sentence}</p>}
       {blocks?.map(({ repo, lines }) => (
         <div key={repo ?? ''} className="brain-block">
@@ -503,7 +480,7 @@ function ReportText({ report, repos, waiting }) {
   )
 }
 
-function Report({ at, report, repos, waiting }) {
+function Report({ at, report, repos }) {
   return (
     <>
       <p className="muted">Written {when(at)}</p>
@@ -512,7 +489,7 @@ function Report({ at, report, repos, waiting }) {
       ) : report.text.trim() === '' && !report.lines?.length ? (
         <p className="muted">The report is empty.</p>
       ) : (
-        <ReportText report={report} repos={repos} waiting={waiting} />
+        <ReportText report={report} repos={repos} />
       )}
       {report.cut && <p className="footnote">Cut: only the first 4,000 characters are shown.</p>}
     </>
@@ -521,6 +498,328 @@ function Report({ at, report, repos, waiting }) {
 
 /** A window, repo or branch name, or the server's mark that it looks like a secret (FR-147). */
 const Name = ({ value }) => (value.hidden ? <span className="muted">Name hidden: it looks like it holds a secret</span> : value)
+
+/** The confirm step of one answer, under the buttons: a second click at the place of the first one is never on Send. */
+function Confirm({ id, option, permission, draft, busy, onDraft, onSend, onCancel }) {
+  const label = useId()
+  const first = useRef(null)
+  useEffect(() => first.current.focus(), [option]) // never on Send: a held Enter would send
+  const chars = Array.from(draft).length
+  const ready = option !== null || (chars <= MAX_CHARS && draft.trim() !== '')
+  return (
+    <div className="brain-answer" role="group" aria-labelledby={label}>
+      {option !== null ? (
+        <p id={label} ref={first} tabIndex={-1}>{`Send this answer to ${id}?`}</p>
+      ) : (
+        <>
+          <label className="field" id={label}>
+            Your answer to {id}
+            <textarea ref={first} rows={3} value={draft} disabled={busy} onChange={(e) => onDraft(e.target.value)} />
+          </label>
+          <p className="muted">
+            The brain chat takes it as your own words.{permission && ' It never presses a key in the window.'}
+          </p>
+          <Length chars={chars} />
+        </>
+      )}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy || !ready} onClick={onSend}>
+          {busy ? 'Sending…' : option !== null ? `Send: ${option}` : 'Send'}
+        </button>
+        <button type="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** The whole command of a permission question, never in a box that hides a part of it, and why there is no Yes. */
+function Command({ command, exact }) {
+  return (
+    <>
+      {command !== null && (
+        <>
+          <p className="muted">The command:</p>
+          <pre className="plan">{command}</pre>
+        </>
+      )}
+      {!exact && (
+        <p className="brain-request-wait">
+          {`There is no Yes here, because the command ${command === null ? 'is not known' : 'is too long or holds a character that cannot be seen'}. Look at the window for a Yes.`}
+        </p>
+      )}
+    </>
+  )
+}
+
+/** What an open question asks, as buttons. `asked`: {n} of this card's open confirmation (`n` null: the owner's own words), or null. */
+function Options({ item, off, asked, busy, onAsk, children }) {
+  const { options, recommended } = item
+  const mark = useId()
+  const sorted = [...options.filter((o) => o.n === recommended), ...options.filter((o) => o.n !== recommended)]
+  const opener = useRef(null)
+  const wasAsked = useRef(false)
+  useEffect(() => {
+    // only a focus that was lost comes back: not when the owner went on to another card
+    if (!asked && wasAsked.current && document.activeElement === document.body) opener.current?.focus()
+    wasAsked.current = asked !== null
+  }, [asked])
+  const ask = (n) => (e) => {
+    opener.current = e.currentTarget
+    onAsk(n)
+  }
+  return (
+    <>
+      <div className="brain-options">
+        {sorted.map(({ n, text }) => (
+          <div key={n}>
+            <button type="button" disabled={off || busy} aria-describedby={n === recommended ? mark : undefined} onClick={ask(n)}>
+              {text}
+            </button>
+            {n === recommended && (
+              <span id={mark} className="chip chip-ok">
+                recommended
+              </span>
+            )}
+          </div>
+        ))}
+        <div>
+          <button type="button" disabled={off || busy} onClick={ask(null)}>
+            Other answer
+          </button>
+        </div>
+      </div>
+      {children}
+    </>
+  )
+}
+
+/** After the answer: no button. The card leaves when easy-brain closes the question. `focus`: its confirmation was just sent. */
+function Sent({ answer, reason, focus }) {
+  const said = useRef(null)
+  useEffect(() => {
+    if (focus) said.current.focus()
+  }, [focus])
+  return (
+    <>
+      <p ref={said} tabIndex={-1}>
+        Sent, the brain acts on it.
+      </p>
+      {reason && <p className="brain-request-wait">{reason}</p>}
+      {answer?.hidden && <p className="muted">Answer hidden: it looks like it holds a secret</p>}
+      {answer && !answer.hidden && (
+        <div className="brain-request-answer">
+          <p className="muted">Your answer:</p>
+          <div className="brain-question-text">{answer}</div>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** One question. Everything in it is text from sessions: drawn as text only. */
+function QuestionCard({ item, sent, reason, note, onCancel, children }) {
+  const { id, repo, ticket, since, hidden, question, permission, owner_only: byHand, options } = item
+  const head = useId()
+  return (
+    <li
+      className="brain-question"
+      aria-labelledby={head}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing) onCancel()
+      }}
+    >
+      <div id={head} className="brain-request-head">
+        <strong>{id}</strong>{' '}
+        <span>
+          <Name value={repo} />
+          {ticket !== null && (
+            <>
+              {' · '}
+              <Name value={ticket} />
+            </>
+          )}
+        </span>{' '}
+        <span className="muted">since {when(since)}</span>
+      </div>
+      {hidden ? (
+        <p className="muted">Question hidden: it looks like it holds a secret (a full commit hash looks like one too). Answer it in the brain chat.</p>
+      ) : (
+        <>
+          <div className="brain-question-text">{question}</div>
+          {permission && <Command {...item} />}
+          {byHand && options.length > 0 && (
+            <ul>
+              {options.map(({ n, text }) => (
+                <li key={n}>{text}</li>
+              ))}
+            </ul>
+          )}
+          {byHand && <p className="brain-request-wait">Do this by hand, outside this page. The brain closes the question when it is done.</p>}
+        </>
+      )}
+      {note}
+      {!hidden && !byHand && (sent ? <Sent answer={sent.answer ?? item.answer} reason={reason} focus={sent.here} /> : children)}
+    </li>
+  )
+}
+
+/** One sentence about what the last report names and no card shows; "Nothing waits" only when all that can be read says so. */
+function Unasked({ questions, loop, checkpoint }) {
+  const shown = questions.status === 'ok' ? questions.open + questions.list.filter((q) => q.state === 'answered').length : 0
+  const waiting = loop.waiting ?? 0
+  const { text, lines, cut, hidden } = checkpoint.report ?? { cut: true }
+  const named = [text, ...(lines ?? [])].some((line) => line?.includes(WAITS))
+  if (waiting > shown) {
+    return (
+      <p>{`The last report names ${waiting} ${waiting === 1 ? 'thing that waits' : 'things that wait'} for you. Not all of them have a question here: read the last report below.`}</p>
+    )
+  }
+  if (shown > 0 || questions.status !== 'ok') return null
+  if (named) return <p>The last report names something that waits for you, with no question here: read the last report below.</p>
+  if (questions.unread > 0) return null
+  return <p>{loop.status !== 'ok' || cut || hidden ? 'No open question.' : 'Nothing waits for you.'}</p>
+}
+
+const isOpen = (item) => !item.hidden && item.state === 'open'
+
+/** Why the open confirmation `asked` ends, or null: its question must be in the list, open and with the content the owner saw. */
+function over({ id, hash }, list) {
+  const item = list.find((q) => q.id === id)
+  if (!item) return 'is no longer in this list.'
+  if (item.state === 'answered') return 'was answered meanwhile.'
+  return isOpen(item) && item.hash === hash ? null : 'was changed: read it again.'
+}
+
+/**
+ * The approval box (T149, FR-149): one card for each open question of easy-brain. A click opens the confirm step of that card, and only
+ * its Send makes the one call that runs `easy-brain answer` for that id and that content. One confirm step is open at a time, so there is
+ * never a second Send for a click to land on. A read under it never changes what it sends: it ends with a note instead, and a card that
+ * is new stands below the others until it is over.
+ */
+function NeedsYou({ data, reread }) {
+  const { questions, config, loop, checkpoint, program } = data
+  const list = questions.list ?? []
+  const [asked, setAsked] = useState(null) // {id, hash, n, order}: `n` null for the owner's own words, `order` the ids as they stood
+  const [drafts, setDrafts] = useState({}) // by id: a text that was typed stays until it is sent
+  const [sent, setSent] = useState({}) // by id: {hash, answer}, for the time until the next read
+  const [note, setNote] = useState(null) // {id, text}
+  const [busy, setBusy] = useState(false)
+  const going = useRef(false) // `busy` is a render late for a second click
+  const noted = useRef(null)
+  const draft = (asked && drafts[asked.id]) ?? ''
+
+  const ended = asked && !busy ? over(asked, list) : null
+  useEffect(() => {
+    if (!ended) return
+    setNote({ id: asked.id, text: `${asked.id} ${ended} Nothing was sent.` })
+    setAsked(null)
+  }, [ended, asked])
+  const answerable = note !== null && list.some((q) => q.id === note.id && isOpen(q))
+  useEffect(() => {
+    if (note && document.activeElement === document.body) noted.current?.focus() // what had the focus is gone, at once or with the next read
+  }, [note, answerable])
+
+  const send = async () => {
+    if (going.current) return
+    going.current = true
+    setBusy(true)
+    const { id, hash, n } = asked
+    try {
+      await answerBrainQuestion(id, hash, n === null ? { text: draft } : { option: n })
+      setSent((all) => ({ ...all, [id]: { hash, answer: n === null ? null : optionText(id, n) } }))
+      setDrafts(({ [id]: _, ...rest }) => rest)
+    } catch (e) {
+      // no status, or the server's own crash: nobody looked at the question
+      const known = e.status && e.status !== 500
+      setNote({ id, text: known ? `Could not send: ${e.message}` : 'It is not known whether the answer was saved: the app did not answer. Look at this card again before you send it again.' })
+    }
+    going.current = false
+    setBusy(false)
+    setAsked(null)
+    reread()
+  }
+  const optionText = (id, n) => list.find((q) => q.id === id)?.options?.find((o) => o.n === n)?.text ?? null
+  const cancel = () => {
+    if (!busy) setAsked(null)
+  }
+
+  const place = (id) => (asked?.order.includes(id) ? asked.order.indexOf(id) : Infinity)
+  const cards = asked ? [...list].sort((a, b) => (place(a.id) === place(b.id) ? 0 : place(a.id) - place(b.id))) : list
+  const more = questions.status === 'ok' ? questions.open - list.filter((q) => q.hidden || q.state === 'open').length : 0
+  // a text that was typed is never lost: it is said when its card has no box for it any more
+  const lost = note && !answerable && drafts[note.id]?.trim()
+  const said = note && (
+    <div role="alert" className="field-error" ref={noted} tabIndex={-1}>
+      <p>{note.text}</p>
+      {lost && <p className="brain-question-text">Your text was: {lost}</p>}
+    </div>
+  )
+  return (
+    <section className="card brain-needs" aria-labelledby="brain-needs">
+      <h2 id="brain-needs">
+        Needs you{' '}
+        {questions.status === 'ok' && <span className="chip">{questions.open}</span>}
+      </h2>
+      {note && !list.some((q) => q.id === note.id) && said}
+      {questions.status !== 'ok' && <p className="muted">{why(questions.status)[1]('questions/')}</p>}
+      <Unasked questions={questions} loop={loop} checkpoint={checkpoint} />
+      {!program && list.some(isOpen) && <p className="muted">{NO_PROGRAM}</p>}
+      {cards.length > 0 && (
+        <ul className="brain-questions">
+          {cards.map((item) => {
+            const { id, hash } = item
+            const here = sent[id] && sent[id].hash === hash ? sent[id] : null
+            const mine = asked?.id === id && !ended ? asked : null
+            return (
+              <QuestionCard
+                key={id}
+                item={item}
+                sent={here ? { ...here, here: true } : item.state === 'answered' ? {} : null}
+                reason={waits('sent', config, loop)}
+                note={note?.id === id && said}
+                onCancel={cancel}
+              >
+                {isOpen(item) && (
+                  <Options
+                    item={item}
+                    off={!program}
+                    asked={mine}
+                    busy={busy}
+                    onAsk={(n) => {
+                      setNote(null)
+                      setAsked({ id, hash, n, order: cards.map((q) => q.id) })
+                    }}
+                  >
+                    {mine && (
+                      <Confirm
+                        id={id}
+                        option={mine.n === null ? null : optionText(id, mine.n)}
+                        permission={item.permission}
+                        draft={draft}
+                        busy={busy}
+                        onDraft={(text) => setDrafts((all) => ({ ...all, [id]: text }))}
+                        onSend={send}
+                        onCancel={cancel}
+                      />
+                    )}
+                  </Options>
+                )}
+              </QuestionCard>
+            )
+          })}
+        </ul>
+      )}
+      {more > 0 && <p className="footnote">{`${more} more open ${more === 1 ? 'question is' : 'questions are'} not shown.`}</p>}
+      {questions.unread > 0 && (
+        <p className="footnote">
+          {`${questions.unread} question ${questions.unread === 1 ? 'file' : 'files'} cannot be read: damaged, too big, a link, not your file, or in a newer format.`}
+        </p>
+      )}
+    </section>
+  )
+}
 
 const STATE_CHIP = { running: 'chip chip-ok', lost: 'chip chip-attention' }
 const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window replaced' }
@@ -607,7 +906,7 @@ function Repos({ repos, repos_total: total }) {
 }
 
 function Page({ data, reread, onOpenSession }) {
-  const { folder, config, loop, checkpoint, restarts } = data
+  const { folder, config, loop, checkpoint, restarts, questions } = data
   if (folder === 'missing') {
     return (
       <section className="card">
@@ -619,12 +918,13 @@ function Page({ data, reread, onOpenSession }) {
   if (folder !== 'ok') return <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>
   return (
     <>
-      <Tiles config={config} loop={loop} />
+      <Tiles config={config} loop={loop} questions={questions} />
       <Switch data={data} reread={reread} />
       <Chat id={data.chat} onOpen={onOpenSession} />
       <Requests data={data} reread={reread} />
+      <NeedsYou data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
-        <Report {...checkpoint} repos={(config.repos ?? []).filter((name) => !name.hidden)} waiting={loop.waiting ?? 0} />
+        <Report {...checkpoint} repos={(config.repos ?? []).filter((name) => !name.hidden)} />
       </Card>
       <Card id="brain-windows" title="Windows" part={checkpoint} file="checkpoint.json">
         <Windows {...checkpoint} />
@@ -641,7 +941,7 @@ function Page({ data, reread, onOpenSession }) {
 
 /**
  * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, its on/off switch (T144, FR-144), the way to the brain
- * chat (T145, FR-145) and the request box (T148, FR-148). `onOpenSession(id)` opens Live on that session. It keeps nothing.
+ * chat (T145, FR-145), the request box (T148, FR-148) and the approval box (T149, FR-149). `onOpenSession(id)` opens Live on that session. It keeps nothing.
  */
 export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()

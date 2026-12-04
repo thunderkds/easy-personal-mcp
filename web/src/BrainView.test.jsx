@@ -26,6 +26,7 @@ const brain = (over = {}) => ({
   },
   restarts: { status: 'ok', lines: [{ at: minutesAgo(130), window: 'kit/T1', how: 'resume' }, { at: minutesAgo(200), window: 'mcp', how: 'other' }] },
   requests: { status: 'ok', list: [], total: 0 },
+  questions: { status: 'ok', list: [], open: 0, unread: 0 },
   ...over,
 })
 const reply = (body) => ({ ok: true, status: 200, json: async () => body })
@@ -55,7 +56,6 @@ const texts = (nodes) => [...nodes].map((node) => node.textContent)
 /** [[repo or null, its lines], ...] as drawn. */
 const blocks = () => [...document.querySelectorAll('.brain-block')].map((b) => [b.querySelector('h3')?.textContent ?? null, texts(b.querySelectorAll('li'))])
 const needs = () => document.querySelector('.brain-needs')
-const items = () => texts(needs().querySelectorAll('li'))
 
 beforeEach(() => {
   window.location.hash = '#secret-token'
@@ -75,7 +75,7 @@ describe('all files good', () => {
     expect(loop).toHaveTextContent('Loop running')
     expect(loop).toHaveTextContent('Last turn 3 min ago')
     expect(loop).toHaveTextContent('2 running windows')
-    expect(await region('Waiting for you')).toHaveTextContent('4')
+    expect(await region('Waiting for you')).toHaveTextContent('0open questions')
     expect(await region('Last report')).toHaveTextContent('Written 45 min ago')
     const windows = await region('Windows')
     expect(windows).toHaveTextContent('As of 45 min ago')
@@ -123,15 +123,11 @@ describe('the readable report', () => {
   it('shows one block for each repo, with a line for each part, and the whole question', async () => {
     await show(withReport({ text: raw`a: x; y\nb: ${q}` }))
     expect(blocks()).toEqual([['a', ['x', 'y']], ['b', [q]]])
-    expect(items()).toEqual([`b: ${q}`])
-    expect(needs().compareDocumentPosition(document.querySelector('.brain-block'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(screen.queryByText(/Nothing waits/)).toBeNull()
   })
 
   it('keeps the words of a part that stand before "waiting for the owner:"', async () => {
     await show(withReport({ text: 'a: x; T5 is waiting for the owner: merge; or not?' }))
     expect(blocks()).toEqual([['a', ['x', 'T5 is waiting for the owner: merge; or not?']]])
-    expect(items()).toEqual(['a: T5 is waiting for the owner: merge; or not?'])
   })
 
   it('splits at no other \\n, and takes the whole name', async () => {
@@ -169,8 +165,7 @@ describe('the readable report', () => {
     await show()
     const part = 'waiting for the owner: a <b>key</b>; now &amp; here?'
     expect(blocks()[1]).toEqual(['easy-personal-mcp', [part]])
-    expect(items()).toEqual([`easy-personal-mcp: ${part}`])
-    expect(document.querySelector('.brain-block b, .brain-needs b')).toBeNull()
+    expect(document.querySelector('.brain-block b')).toBeNull()
   })
 
   it.each([
@@ -188,7 +183,6 @@ describe('the readable report', () => {
   it('an empty report keeps its sentence, alone', async () => {
     await show(withReport({ text: '' }))
     expect(screen.getByText('The report is empty.')).toBeInTheDocument()
-    expect(needs()).toBeNull()
     expect(screen.queryByText('Show full text')).toBeNull()
   })
 
@@ -208,42 +202,10 @@ describe('the readable report', () => {
     expect(blocks()).toEqual([['a', ['x; y', 'z']], ['b', [raw`failed: C:\new`]], [null, ['no name here', 'c: other']]])
   })
 
-  it('a waiting part of report_lines is listed from its own start, and its line stays whole', async () => {
+  it('a line of report_lines with a waiting part stays whole', async () => {
     const lines = [`a: merged T1; ${q}`, 'c: waiting for the owner: s']
     await show(withReport({ text: 'x', lines }, { waiting: 2 }))
     expect(blocks()).toEqual([['a', [`merged T1; ${q}`]], [null, ['c: waiting for the owner: s']]])
-    expect(items()).toEqual([`a: ${q}`, 'c: waiting for the owner: s'])
-  })
-})
-
-describe('Needs you with no item', () => {
-  const NOTHING = 'Nothing waits for you in this report.'
-
-  it('says that nothing waits', async () => {
-    await show(withReport({ text: 'a: x' }))
-    expect(needs()).toHaveTextContent(NOTHING)
-  })
-
-  it('never says it when the report was cut', async () => {
-    await show(withReport({ text: 'a: x', cut: true }))
-    expect(needs()).toHaveTextContent('The report was cut, so something that waits for you can be missing here.')
-    expect(needs()).not.toHaveTextContent(NOTHING)
-  })
-
-  it('also says that a list of a cut report can be short', async () => {
-    await show(withReport({ text: 'a: waiting for the owner: p', cut: true }))
-    expect(items()).toEqual(['a: waiting for the owner: p'])
-    expect(needs()).toHaveTextContent('The report was cut, so something that waits for you can be missing here.')
-  })
-
-  it.each([
-    ['the last turn counted one', 'a: x', 1],
-    ['the text names one in other words', 'a: T5 waiting for the owner (merge)', 0],
-    ['plain text names one', 'waiting for the owner: merge', 0],
-  ])('never says it when %s', async (_, text, waiting) => {
-    await show(withReport({ text }, { waiting }))
-    expect(needs()).toHaveTextContent('Something may wait for you: read the full text.')
-    expect(needs()).not.toHaveTextContent(NOTHING)
   })
 })
 
@@ -255,7 +217,6 @@ describe('states of the brain', () => {
     expect(loop).toHaveTextContent('Loop stopped')
     expect(loop).toHaveTextContent(`Last turn 25 min ago (${localTime(at)})`)
     expect(loop).not.toHaveTextContent('running')
-    expect(await region('Waiting for you')).toHaveTextContent('0')
   })
 
   it('shows the switch off', async () => {
@@ -279,7 +240,6 @@ describe('states of the brain', () => {
     expect(screen.getByText('Report hidden: it looks like it holds a secret')).toBeInTheDocument()
     expect(document.querySelector('.brain-report')).toBeNull()
     expect(blocks()).toEqual([])
-    expect(screen.queryByText('Needs you')).toBeNull()
     expect(screen.queryByText('Show full text')).toBeNull()
     expect(screen.queryByText(/Nothing waits/)).toBeNull()
     expect(await region('Windows')).toHaveTextContent('kit/T1')
@@ -318,7 +278,7 @@ describe('files with no data', () => {
   })
 
   it('the tiles say it too', async () => {
-    await show(brain({ config: { status: 'unsupported' }, loop: { status: 'unreadable' } }))
+    await show(brain({ config: { status: 'unsupported' }, loop: { status: 'unreadable' }, questions: { status: 'unreadable' } }))
     expect(await region('Brain')).toHaveTextContent('Not supported')
     expect(await region('Loop')).toHaveTextContent('Cannot be read')
     expect(await region('Waiting for you')).toHaveTextContent('Cannot be read')
@@ -814,5 +774,381 @@ describe('the request box (T148, FR-148)', () => {
     expect(button()).toBeDisabled()
     expect(box()).toHaveAccessibleDescription(expect.stringContaining(reason))
     expect((await region('Requests')).textContent.includes('Nothing sent yet')).toBe(over.requests === undefined)
+  })
+})
+
+describe('the approval box (T149, FR-149)', () => {
+  const SECRET = 'it looks like it holds a secret'
+  const item = (over = {}) => ({
+    id: 'Q7', hash: 'aaaaaaaaaaaaaaaa', repo: 'kit', ticket: 'T1', since: minutesAgo(5), state: 'open', hidden: false, owner_only: false, permission: false,
+    question: 'Merge T1?', options: [{ n: 1, text: 'Wait' }, { n: 2, text: 'Merge it' }], recommended: 2, command: null, exact: false, answer: null, ...over,
+  })
+  const permission = (over = {}) =>
+    item({ permission: true, question: 'kit/T1 asks to run this command. Run it?', options: [{ n: 1, text: 'Yes, run it this once' }, { n: 2, text: 'No, do not run it' }], recommended: null, command: 'ls', exact: true, ...over })
+  const listed = (list, over = {}) => ({ status: 'ok', list, open: list.filter((q) => q.hidden || q.state === 'open').length, unread: 0, ...over })
+  const failed = (status, error) => ({ ok: false, status, json: async () => ({ error }) })
+  const card = (id = 'Q7') => screen.getByRole('listitem', { name: new RegExp(`^${id} `) })
+  const cards = () => [...document.querySelectorAll('.brain-question')].map((q) => q.querySelector('strong').textContent)
+  const names = (node) => within(node).queryAllByRole('button').map((b) => b.textContent)
+  const press = (name, id) => act(async () => fireEvent.click(within(card(id)).getByRole('button', { name })))
+  const refresh = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+  /** A server whose `GET` answers `server.list`; `server.post` answers the send. */
+  const serve = async (list, post, over = {}) => {
+    const server = { list, post, over }
+    const f = vi.fn(async (path, options) => (options?.method === 'POST' ? server.post(JSON.parse(options.body)) : reply(brain({ questions: listed(server.list), ...server.over }))))
+    vi.stubGlobal('fetch', f)
+    server.posts = () => f.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path, { body }]) => [path, JSON.parse(body)])
+    render(<BrainView />)
+    await region('Brain')
+    return server
+  }
+  const saves = (server) => (server.post = ({ id, option, text }) => {
+    server.list = server.list.map((q) => (q.id === id ? { ...q, state: 'answered', answer: text ?? q.options.find((o) => o.n === option).text } : q))
+    return reply({ id })
+  })
+
+  describe('the cards', () => {
+    it('stand between the requests and the report, in the order of the server, and are counted', async () => {
+      await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' }), item({ id: 'Q10' }), item({ id: 'Q2' })]) }))
+      expect(cards()).toEqual(['Q7', 'Q8', 'Q10', 'Q2'])
+      expect(screen.getByRole('heading', { name: 'Needs you 3' })).toBeInTheDocument()
+      expect(await region('Waiting for you')).toHaveTextContent('3')
+      expect((await region('Requests')).compareDocumentPosition(needs())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(needs().compareDocumentPosition(await region('Last report'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    })
+
+    it("show repo, ticket, question and since when, and the options in their own words, the recommended one first and marked", async () => {
+      await show(brain({ questions: listed([item({ question: '<b>Merge</b> &amp;\nnow?' }), item({ id: 'Q8', ticket: null, recommended: null })]) }))
+      expect(card()).toHaveTextContent(/^Q7 kit · T1 since 5 min ago \(/)
+      expect(card().querySelector('.brain-question-text').textContent).toBe('<b>Merge</b> &amp;\nnow?')
+      expect(document.querySelector('.brain-question b')).toBeNull()
+      expect(names(card())).toEqual(['Merge it', 'Wait', 'Other answer'])
+      expect(within(card()).getByRole('button', { name: 'Merge it' })).toHaveAccessibleDescription('recommended')
+      expect(within(card()).getAllByText('recommended')).toHaveLength(1)
+      expect(card('Q8')).toHaveTextContent(/^Q8 kit since/)
+      expect(names(card('Q8'))).toEqual(['Wait', 'Merge it', 'Other answer'])
+      expect(within(card('Q8')).queryByText('recommended')).toBeNull()
+    })
+
+    it('with no options there is only Other answer', async () => {
+      await show(brain({ questions: listed([item({ options: [], recommended: null })]) }))
+      expect(names(card())).toEqual(['Other answer'])
+    })
+
+    it('one for the owner to do by hand has no button', async () => {
+      await show(brain({ questions: listed([item({ owner_only: true, question: 'Add this hook', options: [{ n: 1, text: 'the first way' }] })]) }))
+      expect(names(card())).toEqual([])
+      expect(card()).toHaveTextContent('Add this hook')
+      expect(card()).toHaveTextContent('the first way')
+      expect(card()).toHaveTextContent('Do this by hand')
+    })
+
+    it('a permission question shows its whole command before the buttons', async () => {
+      const command = 'cargo test \\\n\t--workspace  '.repeat(300)
+      await show(brain({ questions: listed([permission({ command })]) }))
+      const shown = card().querySelector('pre')
+      expect(shown.textContent).toBe(command)
+      expect(names(card())).toEqual(['Yes, run it this once', 'No, do not run it', 'Other answer'])
+      expect(shown.compareDocumentPosition(within(card()).getByRole('button', { name: /^Yes/ }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(card()).not.toHaveTextContent('There is no Yes here')
+      await press('Other answer')
+      expect(card()).toHaveTextContent('It never presses a key in the window')
+    })
+
+    it.each([
+      ['is not known', null, 'There is no Yes here, because the command is not known'],
+      ['is not shown as it is', 'ls \\u{202e}x', 'There is no Yes here, because the command is too long or holds a character that cannot be seen'],
+    ])('a permission question whose command %s says why there is no Yes', async (_, command, said) => {
+      await show(brain({ questions: listed([permission({ command, exact: false, options: [{ n: 2, text: 'No, do not run it' }] })]) }))
+      expect(card()).toHaveTextContent(said)
+      expect(names(card())).toEqual(['No, do not run it', 'Other answer'])
+    })
+
+    it('a hidden one shows its place and time only, with no button', async () => {
+      await show(brain({ questions: listed([{ id: 'Q7', repo: 'kit', ticket: { hidden: true }, since: minutesAgo(5), hidden: true }]) }))
+      expect(card()).toHaveTextContent(`Question hidden: ${SECRET}`)
+      expect(card()).toHaveTextContent('Answer it in the brain chat')
+      expect(card()).toHaveTextContent('Name hidden')
+      expect(names(card())).toEqual([])
+      expect(await region('Waiting for you')).toHaveTextContent('1')
+    })
+
+    it('says how many are not shown and how many cannot be read', async () => {
+      await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' })], { open: 4, unread: 1 }) }))
+      expect(needs()).toHaveTextContent('3 more open questions are not shown.')
+      expect(needs()).toHaveTextContent('1 question file cannot be read')
+      expect(cards()).toEqual(['Q7', 'Q8'])
+    })
+
+    it.each([
+      ['missing', 'No data'],
+      ['unreadable', 'Cannot be read'],
+    ])('a folder that is %s says so, in the box and the tile', async (status, text) => {
+      await show(brain({ questions: { status } }))
+      expect(needs()).toHaveTextContent(text)
+      expect(needs()).not.toHaveTextContent('Nothing waits')
+      expect(await region('Waiting for you')).toHaveTextContent(text)
+    })
+
+    it('with no program the buttons are off, with the reason', async () => {
+      await show(brain({ program: false, questions: listed([item()]) }))
+      expect(within(card()).getByRole('button', { name: 'Merge it' })).toBeDisabled()
+      expect(within(card()).getByRole('button', { name: 'Other answer' })).toBeDisabled()
+      expect(needs()).toHaveTextContent('easy-brain was not found')
+    })
+  })
+
+  describe('no open question', () => {
+    const NOTHING = 'Nothing waits for you.'
+    const NAMES = /^Needs you 0The last report names/
+    it('says that nothing waits only when the last report names nothing either', async () => {
+      await show(withReport({ text: 'a: x' }))
+      expect(needs()).toHaveTextContent(`Needs you 0${NOTHING}`)
+    })
+
+    it.each([
+      ['counted', withReport({ text: 'a: x' }, { waiting: 2 }), 'names 2 things that wait for you. Not all of them have a question here'],
+      ['counted one', withReport({ text: 'a: x' }, { waiting: 1 }), 'names 1 thing that waits for you'],
+      ['named in words', withReport({ text: 'a: T5 waiting for the owner (merge)' }), 'names something that waits for you'],
+    ])('never says it when the last turn %s', async (_, answer, said) => {
+      await show(answer)
+      expect(needs()).toHaveTextContent(NAMES)
+      expect(needs()).toHaveTextContent(said)
+    })
+
+    it.each([
+      ['the loop cannot be read', { ...withReport({ text: 'a: x' }), loop: { status: 'unreadable' } }],
+      ['there is no report', { loop: { ...brain().loop, waiting: 0 }, checkpoint: { status: 'missing' } }],
+      ['the report was cut', withReport({ text: 'a: x', cut: true })],
+      ['the report is hidden', withReport({ text: null, hidden: true })],
+    ])('never says it when %s', async (_, over) => {
+      await show(brain(over))
+      expect(needs()).toHaveTextContent('Needs you 0No open question.')
+    })
+
+    it('the report can name more than the questions here', async () => {
+      const base = withReport({ text: 'a: x' }, { waiting: 3 })
+      await show({ ...base, questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' })]) })
+      expect(needs()).toHaveTextContent('names 3 things that wait for you. Not all of them have a question here')
+      await act(async () => stub({ ...base, questions: listed([item(), item({ id: 'Q8' }), item({ id: 'Q9' })]) }))
+      await refresh()
+      expect(needs()).not.toHaveTextContent('The last report names')
+    })
+  })
+
+  describe('an answer', () => {
+    it('is sent by the second click only, for that question and its content', async () => {
+      const server = await serve([item(), item({ id: 'Q8' })])
+      saves(server)
+      await press('Merge it')
+      expect(server.posts()).toEqual([])
+      expect(names(card())).toEqual(['Merge it', 'Wait', 'Other answer', 'Send: Merge it', 'Cancel'])
+      expect(names(card('Q8'))).toEqual(['Merge it', 'Wait', 'Other answer'])
+      expect(within(card()).getByText('Send this answer to Q7?')).toHaveFocus() // not the button: a held Enter must not send
+      await press('Send: Merge it')
+      expect(server.posts()).toEqual([['/api/brain/answer', { id: 'Q7', hash: 'aaaaaaaaaaaaaaaa', option: 2, confirmed: true }]])
+      expect(card()).toHaveTextContent('Sent, the brain acts on it.')
+      expect(card()).toHaveTextContent('Your answer:Merge it')
+      expect(names(card())).toEqual([])
+      expect(within(card()).getByText('Sent, the brain acts on it.')).toHaveFocus()
+      expect(names(card('Q8'))).toEqual(['Merge it', 'Wait', 'Other answer'])
+      server.list = server.list.slice(1) // easy-brain closed it
+      await refresh()
+      expect(cards()).toEqual(['Q8'])
+    })
+
+    it('says it is sent at once, also before the next read', async () => {
+      const server = await serve([item()], () => reply({ id: 'Q7' }))
+      await press('Merge it')
+      const before = globalThis.fetch
+      vi.stubGlobal('fetch', (path, options) => (options?.method === 'POST' ? before(path, options) : new Promise(() => {})))
+      await press('Send: Merge it')
+      expect(card()).toHaveTextContent('Sent, the brain acts on it.')
+      expect(names(card())).toEqual([])
+      expect(server.posts()).toHaveLength(1)
+    })
+
+    it("in the owner's own words goes out as text", async () => {
+      const server = await serve([item()])
+      saves(server)
+      await press('Other answer')
+      const box = within(card()).getByRole('textbox', { name: 'Your answer to Q7' })
+      expect(box).toHaveFocus()
+      expect(names(card()).slice(-2)).toEqual(['Send', 'Cancel'])
+      expect(within(card()).getByRole('button', { name: 'Send' })).toBeDisabled()
+      const type = (value) => fireEvent.change(box, { target: { value } })
+      type('  \n')
+      expect(within(card()).getByRole('button', { name: 'Send' })).toBeDisabled()
+      type('😀'.repeat(8_001))
+      expect(within(card()).getByRole('button', { name: 'Send' })).toBeDisabled()
+      expect(within(card()).getByRole('alert')).toHaveTextContent('Too long to send: 8,001 / 8,000')
+      type('neither,\nwait')
+      await act(async () => fireEvent.keyDown(box, { key: 'Enter' }))
+      expect(server.posts()).toEqual([])
+      await press('Send')
+      expect(server.posts()).toEqual([['/api/brain/answer', { id: 'Q7', hash: 'aaaaaaaaaaaaaaaa', text: 'neither,\nwait', confirmed: true }]])
+      expect(card()).toHaveTextContent('Your answer:neither, wait')
+    })
+
+    it('two fast clicks on Send make one call', async () => {
+      let end
+      const server = await serve([item()], () => new Promise((resolve) => (end = resolve)))
+      await press('Merge it')
+      const send = within(card()).getByRole('button', { name: 'Send: Merge it' })
+      await act(async () => {
+        send.click()
+        send.click()
+      })
+      expect(send).toBeDisabled()
+      expect(within(card()).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+      await act(async () => fireEvent.keyDown(send, { key: 'Escape' }))
+      expect(card()).toHaveTextContent('Send this answer to Q7?')
+      expect(server.posts()).toHaveLength(1)
+      await act(async () => end(reply({ id: 'Q7' })))
+      expect(card()).toHaveTextContent('Sent, the brain acts on it.')
+    })
+
+    it.each([
+      ['Escape', () => act(async () => fireEvent.keyDown(document.activeElement, { key: 'Escape' }))],
+      ['Cancel', () => press('Cancel')],
+    ])('%s sends nothing and gives the focus back to the button', async (_, cancel) => {
+      const server = await serve([item()])
+      for (const name of ['Wait', 'Other answer']) {
+        await press(name)
+        await cancel()
+        expect(names(card())).toEqual(['Merge it', 'Wait', 'Other answer'])
+        expect(within(card()).getByRole('button', { name })).toHaveFocus()
+      }
+      expect(server.posts()).toEqual([])
+    })
+
+    it('only one confirmation is open, and a text that was typed is kept', async () => {
+      await serve([item(), item({ id: 'Q8' })])
+      await press('Other answer')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your answer to Q7' }), { target: { value: 'half a tho' } })
+      await press('Wait', 'Q8')
+      expect(names(card())).toEqual(['Merge it', 'Wait', 'Other answer'])
+      expect(screen.getAllByRole('button', { name: /^Send:/ })).toHaveLength(1)
+      expect(within(card('Q8')).getByText('Send this answer to Q8?')).toHaveFocus()
+      await press('Other answer')
+      expect(screen.getByRole('textbox', { name: 'Your answer to Q7' })).toHaveValue('half a tho')
+    })
+
+    it.each([
+      [409, 'this question is already answered. Nothing was sent', 'Could not send: this question is already answered. Nothing was sent'],
+      [502, 'easy-brain did not take it. The answer was not saved', 'Could not send: easy-brain did not take it. The answer was not saved'],
+      [500, 'internal error', 'It is not known whether the answer was saved: the app did not answer.'],
+    ])('a failure (%s) is said on that card', async (status, error, said) => {
+      const server = await serve([item({ id: 'Q6' }), item()], () => failed(status, error))
+      await press('Merge it')
+      await press('Send: Merge it')
+      expect(within(card()).getByRole('alert')).toHaveTextContent(said)
+      expect(within(card('Q6')).queryByRole('alert')).toBeNull()
+      expect(names(card())).toEqual(['Merge it', 'Wait', 'Other answer'])
+      saves(server)
+      await press('Merge it')
+      expect(screen.queryByRole('alert')).toBeNull()
+      await press('Send: Merge it')
+      expect(card()).toHaveTextContent('Sent, the brain acts on it.')
+    })
+
+    it.each([
+      ['the brain is paused', { config: { ...brain().config, state: 'off' } }, 'The brain is paused: turn it on and it picks this up.'],
+      ['the loop has stopped', { loop: { ...brain().loop, stopped: true } }, 'The loop has stopped, so the brain chat may not be running.'],
+    ])('says why it waits when %s', async (_, over, said) => {
+      await show(brain({ ...over, questions: listed([item({ state: 'answered', answer: 'Wait' }), item({ id: 'Q8' })]) }))
+      expect(card()).toHaveTextContent(said)
+      expect(card('Q8')).not.toHaveTextContent(said)
+    })
+
+    it('a saved text that looks like a secret is not shown', async () => {
+      await show(brain({ questions: listed([item({ state: 'answered', answer: { hidden: true } })]) }))
+      expect(card()).toHaveTextContent(`Answer hidden: ${SECRET}`)
+    })
+  })
+
+  describe('a refresh under an open confirmation', () => {
+    const open = async (button = 'Merge it') => {
+      const server = await serve([item({ id: 'Q5' }), item(), item({ id: 'Q9' })])
+      await press(button)
+      return server
+    }
+
+    it.each([
+      ['gone', () => [], 'Q7 is no longer in this list. Nothing was sent.'],
+      ['changed', (q) => [{ ...q, hash: 'bbbbbbbbbbbbbbbb', question: 'Delete T1?' }], 'Q7 was changed: read it again. Nothing was sent.'],
+      ['answered', (q) => [{ ...q, state: 'answered', answer: 'Wait' }], 'Q7 was answered meanwhile. Nothing was sent.'],
+      ['hidden', ({ id, repo, ticket, since }) => [{ id, repo, ticket, since, hidden: true }], 'Q7 was changed: read it again. Nothing was sent.'],
+    ])('closes it with a note when the question is %s', async (_, next, said) => {
+      const server = await open()
+      server.list = [server.list[0], ...next(server.list[1]), server.list[2]]
+      await refresh()
+      expect(screen.getByRole('alert')).toHaveTextContent(said)
+      expect(screen.queryByRole('button', { name: /^Send:/ })).toBeNull()
+      expect(server.posts()).toEqual([])
+      expect(document.body).not.toHaveFocus()
+    })
+
+    it('gives a typed text back when its question is gone', async () => {
+      const server = await open('Other answer')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your answer to Q7' }), { target: { value: 'my long thought' } })
+      server.list = []
+      await refresh()
+      expect(screen.getByRole('alert')).toHaveTextContent('Your text was: my long thought')
+    })
+
+    it('gives a typed text back when the send was refused and its question is gone', async () => {
+      const server = await open('Other answer')
+      fireEvent.change(screen.getByRole('textbox', { name: 'Your answer to Q7' }), { target: { value: 'my long thought' } })
+      server.post = () => {
+        server.list = []
+        return failed(409, 'this question is no longer there. Nothing was sent')
+      }
+      await press('Send')
+      expect(screen.getByRole('alert')).toHaveTextContent(/^Could not send: this question is no longer there. Nothing was sent.*Your text was: my long thought$/)
+    })
+
+    it('keeps the focus in the box when the send was refused and the read after it takes the buttons away', async () => {
+      const server = await open()
+      server.post = () => {
+        server.list = server.list.map((q) => (q.id === 'Q7' ? { ...q, state: 'answered', answer: 'Wait' } : q))
+        return failed(409, 'this question is already answered. Nothing was sent')
+      }
+      let read
+      const before = globalThis.fetch
+      vi.stubGlobal('fetch', async (path, options) => {
+        if (options?.method !== 'POST') await new Promise((resolve) => (read = resolve))
+        return before(path, options)
+      })
+      await press('Send: Merge it')
+      expect(within(card()).getByRole('button', { name: 'Merge it' })).toHaveFocus()
+      await act(async () => read())
+      expect(names(card())).toEqual([])
+      expect(screen.getByRole('alert')).toHaveFocus()
+    })
+
+    it('stays on its question when an older one came: the same button, and nothing new above it', async () => {
+      const server = await open()
+      const send = within(card()).getByRole('button', { name: 'Send: Merge it' })
+      server.list = [item({ id: 'Q3' }), ...server.list]
+      await refresh()
+      expect(cards()).toEqual(['Q5', 'Q7', 'Q9', 'Q3'])
+      expect(within(card()).getByRole('button', { name: 'Send: Merge it' })).toBe(send)
+      saves(server)
+      await act(async () => send.click())
+      expect(server.posts().map(([, body]) => body.id)).toEqual(['Q7'])
+      expect(cards()).toEqual(['Q3', 'Q5', 'Q7', 'Q9'])
+    })
+
+    it('keeps a typed text and the focus', async () => {
+      const server = await open('Other answer')
+      const box = screen.getByRole('textbox', { name: 'Your answer to Q7' })
+      fireEvent.change(box, { target: { value: 'half' } })
+      server.list = [...server.list, item({ id: 'Q11' })]
+      await refresh()
+      expect(screen.getByRole('textbox', { name: 'Your answer to Q7' })).toBe(box)
+      expect(box).toHaveValue('half')
+      expect(box).toHaveFocus()
+    })
   })
 })

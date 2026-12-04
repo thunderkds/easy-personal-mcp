@@ -64,6 +64,9 @@ export const turnBrain = (on) => sendJson('POST', '/api/brain/state', { on, conf
 /** Send easy-brain a request (FR-148). Answers `{id}`, found again in easy-brain's own files; a failure throws with the server's words, which say whether it is in the list. */
 export const addBrainRequest = (text) => sendJson('POST', '/api/brain/request', { text, confirmed: true })
 
+/** Answer one question of easy-brain (FR-149; the caller has shown the confirm step): `answer` is `{option}`, a number, or `{text}`. `hash` names the content the owner saw. A failure throws with the server's words, which say what was saved. */
+export const answerBrainQuestion = (id, hash, answer) => sendJson('POST', '/api/brain/answer', { id, hash, ...answer, confirmed: true })
+
 /** Answer bridge (FR-113). The accounts with their bridge state and the exact entry text, or null when the server has no such route (404: the Python server). */
 export async function getHooks() {
   const response = await fetch('/api/hooks', { headers: { 'X-Dashboard-Token': readToken() } })

@@ -1,13 +1,13 @@
-//! What the Brain page shows of easy-brain (T143, FR-142, FR-143, DDR-0012): four files of `~/.easy-brain/` and its folder
-//! `requests/` (T148, FR-148) in format `v` 1 (easy-brain `docs/format.md`), read anew for each call. **The eighth exception of NFR-002**: the answer is the only place
-//! the report, window, branch and repo names, and the text and answer of a request go, and a name that looks like a secret is only a mark there (T147, FR-147).
+//! What the Brain page shows of easy-brain (T143, FR-142, FR-143, DDR-0012): four files of `~/.easy-brain/` and its folders
+//! `requests/` (T148, FR-148) and `questions/` (T149, FR-149) in format `v` 1 (easy-brain `docs/format.md`), read anew for each call. **The eighth exception of NFR-002**: the answer is the only place
+//! the report, window, branch and repo names, the text and answer of a request, and the texts of a question go, and a name that looks like a secret is only a mark there (T147, FR-147).
 //! Nothing is written, no program runs, and no other file there is opened.
 //!
 //! The folder and each file are opened without following a symlink and judged on the open handle (a real folder, a regular
 //! file, owned by this user), so a file replaced during the read is read whole, old or new. Each file answers on its own:
 //! `ok`, `missing`, `unsupported` (`v` is another version) or `unreadable` (the open rules, the size cap, not JSON, or a
 //! field the format requires is missing or of another type). A field the page does not show is never looked at, so session
-//! ids, folders, commits, `loop.json` `last` and a request's `taken_by` cannot reach the answer.
+//! ids, folders, commits, `loop.json` `last`, a request's `taken_by` and a question's `window` cannot reach the answer.
 
 use crate::board::read_capped;
 use crate::live::{clean_block, hidden};
@@ -40,6 +40,20 @@ const MAX_REQUESTS: usize = 20;
 /// easy-brain's own limit of a request's text and of its answer.
 pub const MAX_REQUEST_CHARS: usize = 8_000;
 
+const QUESTIONS: &str = "questions";
+const MAX_QUESTIONS: usize = 50;
+/// The fields that are the content of a question, in the order of its hash.
+const CONTENT: [&str; 8] = [
+    "repo",
+    "ticket",
+    "question",
+    "options",
+    "recommended",
+    "owner_only",
+    "prompt",
+    "command",
+];
+
 /// Why a file or a folder gives no data.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Bad {
@@ -60,7 +74,7 @@ impl Bad {
 
 type Read1<T> = Result<T, Bad>;
 
-/// `{folder, config, loop, checkpoint, restarts, requests}` of `<home>/.easy-brain/`, each with its `status`. `now`: microseconds since
+/// `{folder, config, loop, checkpoint, restarts, requests, questions}` of `<home>/.easy-brain/`, each with its `status`. `now`: microseconds since
 /// the epoch. `home` is `None` when no home folder is known.
 pub fn read(home: Option<&Path>, now_micros: i64) -> Value {
     read_as(home, now_micros, me())
@@ -84,6 +98,7 @@ fn read_as(home: Option<&Path>, now_micros: i64, me: Option<u32>) -> Value {
         "checkpoint": part(&|dir| checkpoint(&object(dir, "checkpoint.json", me)?)),
         "restarts": part(&|dir| restarts(dir, me)),
         "requests": part(&|dir| requests(dir, me)),
+        "questions": part(&|dir| questions(dir, me)),
     })
 }
 
@@ -154,6 +169,11 @@ fn field<'a, T>(
 fn secret(text: &str) -> bool {
     let plain: String = text.chars().filter(|&c| !hidden(c)).collect();
     looks_secret(text) || looks_secret(&plain)
+}
+
+/// The same of a text with line breaks. Word by word too: without its line breaks, the word before a key would hide the key's start.
+fn secret_block(text: &str) -> bool {
+    secret(text) || text.split_whitespace().any(secret)
 }
 
 /// A window, repo, ticket or branch name, or `{"hidden": true}` when the whole of it looks like a secret (FR-147).
@@ -333,20 +353,19 @@ fn open_requests(dir: &File, me: Option<u32>) -> Read1<File> {
     own_folder(sys::open_dir_at(dir, REQUESTS), me)
 }
 
-/// The `n` of each `R<n>.json`, the highest first; every other name is no request. Only the names are read.
-fn request_numbers(folder: &File) -> Read1<Vec<u64>> {
-    let number = |file: &str| {
-        let n: u64 = file
-            .strip_prefix('R')?
-            .strip_suffix(".json")?
-            .parse()
-            .ok()?;
-        (n > 0 && file == request_file(n)).then_some(n)
-    };
+/// The `n` of an id `<letter><n>` in easy-brain's own form: no sign, no zero in front, from 1.
+fn item_number(letter: char, id: &str) -> Option<u64> {
+    let n: u64 = id.strip_prefix(letter)?.parse().ok()?;
+    (n > 0 && id == format!("{letter}{n}")).then_some(n)
+}
+
+/// The `n` of each `<letter><n>.json`, the highest first; every other name is no item. Only the names are read.
+fn item_numbers(folder: &File, letter: char) -> Read1<Vec<u64>> {
     let mut numbers = Vec::new();
     for entry in std::fs::read_dir(sys::handle_path(folder)).map_err(|_| Bad::Unreadable)? {
         let name = entry.map_err(|_| Bad::Unreadable)?.file_name();
-        numbers.extend(name.to_str().and_then(number));
+        let id = name.to_str().and_then(|name| name.strip_suffix(".json"));
+        numbers.extend(id.and_then(|id| item_number(letter, id)));
     }
     numbers.sort_unstable_by(|a, b| b.cmp(a));
     Ok(numbers)
@@ -359,7 +378,7 @@ fn request_file(n: u64) -> String {
 /// The newest [`MAX_REQUESTS`], newest first, each with its own `status`; `total` counts all.
 fn requests(dir: &File, me: Option<u32>) -> Read1<Value> {
     let folder = open_requests(dir, me)?;
-    let numbers = request_numbers(&folder)?;
+    let numbers = item_numbers(&folder, 'R')?;
     let list: Vec<Value> = numbers
         .iter()
         .take(MAX_REQUESTS)
@@ -399,8 +418,7 @@ fn request_text(value: &Value) -> Option<Value> {
     let raw = value
         .as_str()
         .filter(|raw| !raw.is_empty() && raw.chars().count() <= MAX_REQUEST_CHARS)?;
-    // word by word too: without its line breaks, the word before a key would hide the key's start
-    if secret(raw) || raw.split_whitespace().any(secret) {
+    if secret_block(raw) {
         return Some(json!({"hidden": true}));
     }
     Some(clean_block(raw, usize::MAX).0.into())
@@ -416,7 +434,7 @@ pub fn request_key(text: &str) -> String {
 /// The highest number of a request there is, 0 for none. `Missing`: this easy-brain has no `requests/` yet.
 pub fn last_request(home: Option<&Path>) -> Result<u64, Bad> {
     let folder = open_requests(&open_folder(home, me())?, me())?;
-    Ok(request_numbers(&folder)?.first().copied().unwrap_or(0))
+    Ok(item_numbers(&folder, 'R')?.first().copied().unwrap_or(0))
 }
 
 /// The id of a request with a higher number than `after` and this text, whatever its display hides. An error when nobody
@@ -426,7 +444,7 @@ pub fn find_request(home: Option<&Path>, after: u64, text: &str) -> Result<Optio
     let folder = open_requests(&open_folder(home, me)?, me)?;
     let wanted = request_key(text);
     let mut unread = None;
-    for n in request_numbers(&folder)?
+    for n in item_numbers(&folder, 'R')?
         .into_iter()
         .take_while(|&n| n > after)
     {
@@ -439,6 +457,301 @@ pub fn find_request(home: Option<&Path>, after: u64, text: &str) -> Result<Optio
         }
     }
     unread.map_or(Ok(None), Err)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Standing {
+    Open,
+    Answered,
+    Closed,
+}
+
+/// One `questions/Q<n>.json`, its content checked against its hash. `window` is never looked at.
+struct Question {
+    /// Each as [`name`] gives it.
+    repo: Value,
+    ticket: Value,
+    question: String,
+    options: Vec<String>,
+    recommended: Option<u64>,
+    owner_only: bool,
+    /// It is about a permission prompt: `prompt` is not null.
+    permission: bool,
+    command: Option<String>,
+    hash: String,
+    since: Timestamp,
+    standing: Standing,
+    /// The number the owner chose, or the owner's own text.
+    option: Option<u64>,
+    answer: Option<String>,
+}
+
+/// The owner's answer: the number of an option, or a text.
+pub enum Reply {
+    Option(u64),
+    Text(String),
+}
+
+/// Why a question takes no answer, or not this one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoReply {
+    Gone,
+    Unread,
+    Answered,
+    Closed,
+    Changed,
+    ByHand,
+    Hidden,
+    NoOption,
+    /// A Yes to a command that the page does not show whole and as it is.
+    NoYes,
+}
+
+/// What a question's file says after an answer was sent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Saved {
+    This,
+    Nothing,
+    Another,
+    NotKnown,
+}
+
+/// easy-brain's name of a content: the 64-bit FNV-1a hash, in hex, of its fields as one JSON list.
+fn content_hash(data: &Map<String, Value>) -> String {
+    let content: Vec<&Value> = CONTENT.iter().filter_map(|key| data.get(*key)).collect();
+    let list = json!(content).to_string();
+    let hash = list.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
+}
+
+fn question(data: &Map<String, Value>, id: &str) -> Read1<Question> {
+    fn filled(value: &Value) -> Option<&str> {
+        value.as_str().filter(|text| !text.is_empty())
+    }
+    let text = |key| field(data, key, |v| filled(v).map(String::from));
+    let text_or_null = |key| {
+        field(data, key, |v| match v {
+            Value::Null => Some(None),
+            _ => filled(v).map(|text| Some(text.to_string())),
+        })
+    };
+    let number_or_null = |key| {
+        field(data, key, |v| match v {
+            Value::Null => Some(None),
+            _ => v.as_u64().map(Some),
+        })
+    };
+    let standing = |v: &Value| match v.as_str()? {
+        "open" => Some(Standing::Open),
+        "answered" => Some(Standing::Answered),
+        "closed" => Some(Standing::Closed),
+        _ => None,
+    };
+    let found = Question {
+        repo: field(data, "repo", |v| filled(v).and_then(|_| name(v)))?,
+        ticket: field(
+            data,
+            "ticket",
+            nullable(|v| filled(v).and_then(|_| name(v))),
+        )?,
+        question: text("question")?,
+        options: field(data, "options", |v| {
+            let all = v.as_array()?.iter();
+            all.map(|option| filled(option).map(String::from)).collect()
+        })?,
+        recommended: number_or_null("recommended")?,
+        owner_only: field(data, "owner_only", Value::as_bool)?,
+        permission: text_or_null("prompt")?.is_some(),
+        command: text_or_null("command")?,
+        hash: text("hash")?,
+        since: field(data, "since", time)?,
+        standing: field(data, "state", standing)?,
+        option: number_or_null("option")?,
+        answer: text_or_null("answer")?,
+    };
+    let good = data.get("id").is_some_and(|v| v == id)
+        && found.hash == content_hash(data)
+        && found.question.chars().count() <= MAX_REQUEST_CHARS;
+    if good {
+        Ok(found)
+    } else {
+        Err(Bad::Unreadable)
+    }
+}
+
+impl Question {
+    /// Something of it looks like a secret, so only its place and its time are shown, and it takes no answer here (FR-149).
+    fn hidden(&self) -> bool {
+        self.repo.is_object()
+            || self.ticket.is_object()
+            || [&self.question]
+                .into_iter()
+                .chain(&self.options)
+                .chain(&self.command)
+                .any(|text| secret_block(text))
+    }
+
+    /// The command as the page shows it, and whether that is the whole of it, each character as it is. The shell splits words only
+    /// at the space, the tab and the line break: any other white space (and the empty U+2800) looks like one and is not.
+    fn shown_command(&self) -> Option<(String, bool)> {
+        let raw = self.command.as_deref()?;
+        let (shown, whole) = clean_block(raw, MAX_REQUEST_CHARS);
+        let plain = raw
+            .chars()
+            .all(|c| matches!(c, ' ' | '\t' | '\n') || !(c.is_whitespace() || c == '\u{2800}'));
+        let exact = whole && plain && shown == raw;
+        Some((shown, exact))
+    }
+
+    fn says_yes(&self, n: u64) -> bool {
+        self.option_text(n).is_some_and(|option| {
+            let seen: String = option.chars().filter(|&c| !hidden(c)).collect();
+            let first = seen
+                .split(|c: char| !c.is_alphanumeric())
+                .find(|word| !word.is_empty());
+            first.is_some_and(|word| word.eq_ignore_ascii_case("yes"))
+        })
+    }
+
+    fn option_text(&self, n: u64) -> Option<&str> {
+        let at = usize::try_from(n).ok()?.checked_sub(1)?;
+        self.options.get(at).map(String::as_str)
+    }
+
+    /// Why option `n` cannot be chosen on the page.
+    fn no_option(&self, n: u64) -> Option<NoReply> {
+        if self.option_text(n).is_none() {
+            return Some(NoReply::NoOption);
+        }
+        let exact = self.shown_command().is_some_and(|(_, exact)| exact);
+        (self.permission && !exact && self.says_yes(n)).then_some(NoReply::NoYes)
+    }
+
+    /// What the page gets. A `hidden` one gives no `hash`, so no answer can be sent to it.
+    fn card(&self, id: &str) -> Value {
+        let since = self.since.to_string();
+        if self.hidden() {
+            return json!({"id": id, "repo": self.repo, "ticket": self.ticket, "since": since, "hidden": true});
+        }
+        let clean = |text: &str| clean_block(text, usize::MAX).0;
+        let offered = |n: &u64| self.no_option(*n).is_none();
+        let options: Vec<Value> = (1..=self.options.len() as u64)
+            .filter(offered)
+            .filter_map(|n| Some(json!({"n": n, "text": clean(self.option_text(n)?)})))
+            .collect();
+        let (command, exact) = self.shown_command().unzip();
+        let answer = match (self.option, &self.answer) {
+            (Some(n), _) => self.option_text(n).map(|text| json!(clean(text))),
+            (None, Some(text)) if secret_block(text) => Some(json!({"hidden": true})),
+            (None, text) => text.as_deref().map(|text| json!(clean(text))),
+        };
+        json!({
+            "id": id,
+            "hash": self.hash,
+            "repo": self.repo,
+            "ticket": self.ticket,
+            "since": since,
+            "state": if self.standing == Standing::Open { "open" } else { "answered" },
+            "hidden": false,
+            "owner_only": self.owner_only,
+            "permission": self.permission,
+            "question": clean(&self.question),
+            "options": options,
+            "recommended": self.recommended.filter(offered),
+            "command": command,
+            "exact": exact.unwrap_or(false),
+            "answer": answer,
+        })
+    }
+
+    fn holds(&self, reply: &Reply) -> bool {
+        match reply {
+            Reply::Option(n) => self.option == Some(*n),
+            Reply::Text(text) => self
+                .answer
+                .as_ref()
+                .is_some_and(|saved| request_key(saved) == request_key(text)),
+        }
+    }
+}
+
+fn read_question(folder: &File, n: u64, me: Option<u32>) -> Read1<Question> {
+    let id = format!("Q{n}");
+    question(&object(folder, &format!("{id}.json"), me)?, &id)
+}
+
+fn open_questions(dir: &File, me: Option<u32>) -> Read1<File> {
+    own_folder(sys::open_dir_at(dir, QUESTIONS), me)
+}
+
+/// The questions that are not closed, the oldest first, at most [`MAX_QUESTIONS`] with the open ones before the answered; `open`
+/// counts all open ones, `unread` the files that cannot be read. An open one can have any number, so every file is read:
+/// easy-brain keeps at most 50 closed ones. An answered one whose text is hidden needs nothing more and is left out.
+fn questions(dir: &File, me: Option<u32>) -> Read1<Value> {
+    let folder = open_questions(dir, me)?;
+    let (mut found, mut unread) = (Vec::new(), 0);
+    for n in item_numbers(&folder, 'Q')? {
+        match read_question(&folder, n, me) {
+            Ok(q)
+                if q.standing == Standing::Open
+                    || (q.standing == Standing::Answered && !q.hidden()) =>
+            {
+                found.push((q.standing == Standing::Answered, q.since, n, q));
+            }
+            Ok(_) | Err(Bad::Missing) => {} // missing: easy-brain removed it since the names were read
+            Err(_) => unread += 1,
+        }
+    }
+    let open = found.iter().filter(|(answered, ..)| !answered).count();
+    found.sort_by_key(|(answered, since, n, _)| (*answered, *since, *n));
+    found.truncate(MAX_QUESTIONS);
+    found.sort_by_key(|(_, since, n, _)| (*since, *n));
+    let list: Vec<Value> = found
+        .iter()
+        .map(|(_, _, n, q)| q.card(&format!("Q{n}")))
+        .collect();
+    Ok(json!({"status": "ok", "list": list, "open": open, "unread": unread}))
+}
+
+/// The number of a question's id in easy-brain's own form.
+pub fn question_number(id: &str) -> Option<u64> {
+    item_number('Q', id)
+}
+
+fn question_now(home: Option<&Path>, n: u64) -> Read1<Question> {
+    let me = me();
+    read_question(&open_questions(&open_folder(home, me)?, me)?, n, me)
+}
+
+/// Whether question `n`, read anew, takes this answer of an owner who saw the content `hash`.
+pub fn takes_reply(home: Option<&Path>, n: u64, hash: &str, reply: &Reply) -> Result<(), NoReply> {
+    let question = question_now(home, n).map_err(|bad| match bad {
+        Bad::Missing => NoReply::Gone,
+        _ => NoReply::Unread,
+    })?;
+    let no = match (question.standing, reply) {
+        (Standing::Closed, _) => Some(NoReply::Closed),
+        (Standing::Answered, _) => Some(NoReply::Answered),
+        _ if question.hash != hash => Some(NoReply::Changed),
+        _ if question.hidden() => Some(NoReply::Hidden),
+        _ if question.owner_only => Some(NoReply::ByHand),
+        (_, Reply::Option(n)) => question.no_option(*n),
+        (_, Reply::Text(_)) => None,
+    };
+    no.map_or(Ok(()), Err)
+}
+
+/// Whether question `n` now holds this answer. The brain can close it at once: the answer stays in the file.
+pub fn saved_reply(home: Option<&Path>, n: u64, hash: &str, reply: &Reply) -> Saved {
+    match question_now(home, n) {
+        Err(_) => Saved::NotKnown,
+        Ok(question) if question.hash != hash => Saved::Another,
+        Ok(question) if question.standing == Standing::Open => Saved::Nothing,
+        Ok(question) if question.holds(reply) => Saved::This,
+        Ok(_) => Saved::Another,
+    }
 }
 
 #[cfg(test)]
@@ -570,6 +883,7 @@ mod tests {
                 "restarts": {"status": "ok", "lines": [{"at": "2026-11-30T04:01:00Z", "window": "r/T1", "how": "resume"}]},
                 "requests": {"status": "ok", "total": 1, "list": [{"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z",
                     "state": "done", "text": "text 1\n\tmore", "answer": "answer 1"}]},
+                "questions": {"status": "missing"},
             })
         );
         assert!(!answer.to_string().contains("MARK"));
@@ -1103,5 +1417,403 @@ mod tests {
         assert_eq!(part(), json!({"status": "ok", "list": [], "total": 0}));
         assert_eq!(statuses(&home.read()), ["ok"; 4]);
         assert_eq!(read(None, 0)["requests"], json!({"status": "missing"}));
+    }
+
+    // ---- T149: the questions (FR-149) ----
+
+    /// The name easy-brain gives a content: 64-bit FNV-1a of its eight fields as one JSON list.
+    fn named(mut data: Value) -> Value {
+        let content: Vec<&Value> = [
+            "repo",
+            "ticket",
+            "question",
+            "options",
+            "recommended",
+            "owner_only",
+            "prompt",
+            "command",
+        ]
+        .iter()
+        .map(|key| &data[*key])
+        .collect();
+        let hash = json!(content)
+            .to_string()
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+        data["hash"] = json!(format!("{hash:016x}"));
+        data
+    }
+
+    /// The example of easy-brain's `docs/format.md`, open.
+    fn question_data(n: u64) -> Value {
+        json!({"v": 1, "id": format!("Q{n}"), "repo": "easy-kit", "ticket": "T400", "window": "easy-kit/T400",
+               "question": "Build the simpler rule, or drop T400?", "options": ["Build the simpler rule", "Drop T400"],
+               "recommended": 1, "owner_only": false, "prompt": null, "command": null, "hash": "221d663b33be9e86",
+               "since": format!("2026-12-03T05:{n:02}:00Z"), "state": "open", "option": null, "answer": null,
+               "answered_at": null, "closed_at": null})
+    }
+
+    fn with(n: u64, changes: &[(&str, Value)]) -> Value {
+        let mut data = question_data(n);
+        for (key, value) in changes {
+            data[*key] = value.clone();
+        }
+        named(data)
+    }
+
+    fn permission(command: Value) -> Value {
+        with(
+            1,
+            &[
+                (
+                    "question",
+                    json!("easy-kit/T400 asks to run this command. Run it?"),
+                ),
+                (
+                    "options",
+                    json!([
+                        "Yes, run it this once",
+                        "No, do not run it",
+                        "I look at the window myself"
+                    ]),
+                ),
+                ("recommended", json!(null)),
+                ("prompt", json!("PROMPTMARK")),
+                ("command", command),
+            ],
+        )
+    }
+
+    impl Home {
+        fn question(&self, n: u64, data: &Value) {
+            fs::create_dir_all(self.file("questions")).unwrap();
+            self.put(&format!("questions/Q{n}.json"), &data.to_string());
+        }
+
+        fn questions(&self) -> Value {
+            self.read()["questions"].clone()
+        }
+
+        /// The one card after `data` was written as Q1.
+        fn card(&self, data: &Value) -> Value {
+            self.question(1, data);
+            let questions = self.questions();
+            assert_eq!(questions["unread"], 0, "{data}");
+            questions["list"][0].clone()
+        }
+    }
+
+    fn ids(questions: &Value) -> Vec<&str> {
+        questions["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| q["id"].as_str().unwrap())
+            .collect()
+    }
+
+    fn numbers_of(card: &Value) -> Vec<u64> {
+        card["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["n"].as_u64().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_question_gives_the_shown_fields_and_nothing_else() {
+        let home = Home::good();
+        let mut data = with(1, &[("prompt", json!("PROMPTMARK"))]);
+        data["window"] = json!("WINDOWMARK");
+        assert_eq!(
+            home.card(&data),
+            json!({"id": "Q1", "hash": data["hash"], "repo": "easy-kit", "ticket": "T400", "since": "2026-12-03T05:01:00Z",
+                   "state": "open", "hidden": false, "owner_only": false, "permission": true,
+                   "question": "Build the simpler rule, or drop T400?",
+                   "options": [{"n": 1, "text": "Build the simpler rule"}, {"n": 2, "text": "Drop T400"}],
+                   "recommended": 1, "command": null, "exact": false, "answer": null})
+        );
+        assert!(!home.read().to_string().contains("MARK"));
+        // the hash of easy-brain's own example is the one this reader works out
+        let card = home.card(&question_data(1));
+        assert_eq!(
+            (&card["hash"], &card["permission"]),
+            (&json!("221d663b33be9e86"), &json!(false))
+        );
+    }
+
+    #[test]
+    fn open_questions_come_the_oldest_first_and_closed_ones_never() {
+        let home = Home::good();
+        home.question(2, &with(2, &[("since", json!("2026-12-03T06:00:00Z"))]));
+        home.question(10, &with(10, &[("since", json!("2026-12-03T05:30:00Z"))]));
+        home.question(
+            7,
+            &with(7, &[("since", json!("2026-12-03T11:00:00+07:00"))]),
+        );
+        home.question(
+            8,
+            &with(
+                8,
+                &[
+                    ("state", json!("answered")),
+                    ("option", json!(2)),
+                    ("answered_at", json!("2026-12-03T07:00:00Z")),
+                ],
+            ),
+        );
+        home.question(
+            9,
+            &with(
+                9,
+                &[
+                    ("state", json!("closed")),
+                    ("closed_at", json!("2026-12-03T07:00:00Z")),
+                ],
+            ),
+        );
+        let questions = home.questions();
+        assert_eq!(ids(&questions), ["Q7", "Q8", "Q10", "Q2"]);
+        assert_eq!(
+            (
+                &questions["status"],
+                &questions["open"],
+                &questions["unread"]
+            ),
+            (&json!("ok"), &json!(3), &json!(0))
+        );
+        assert_eq!(
+            (
+                &questions["list"][1]["state"],
+                &questions["list"][1]["answer"]
+            ),
+            (&json!("answered"), &json!("Drop T400"))
+        );
+    }
+
+    #[test]
+    fn an_answer_in_the_owners_words_is_shown_unless_it_looks_like_a_secret() {
+        let home = Home::good();
+        for (answer, shown) in [
+            ("neither:\n\twait", json!("neither:\n\twait")),
+            ("use sk-abc123", json!({"hidden": true})),
+        ] {
+            let data = with(
+                1,
+                &[
+                    ("state", json!("answered")),
+                    ("answer", json!(answer)),
+                    ("answered_at", json!("2026-12-03T07:00:00Z")),
+                ],
+            );
+            assert_eq!(home.card(&data)["answer"], shown);
+        }
+    }
+
+    #[test]
+    fn at_most_50_questions_are_sent_open_ones_first_and_the_open_ones_are_counted() {
+        let home = Home::good();
+        let at = |n: u64| json!(format!("2026-12-03T{:02}:{:02}:00Z", 5 + n / 60, n % 60));
+        for n in 1..=3 {
+            let done = [
+                ("since", at(n)),
+                ("state", json!("answered")),
+                ("option", json!(1)),
+                ("answered_at", at(70)),
+            ];
+            home.question(n, &with(n, &done));
+        }
+        for n in 4..=51 {
+            home.question(n, &with(n, &[("since", at(n))]));
+        }
+        let questions = home.questions();
+        assert_eq!(
+            (ids(&questions).len(), &questions["open"]),
+            (50, &json!(48))
+        );
+        assert_eq!(ids(&questions)[..4], ["Q1", "Q2", "Q4", "Q5"]);
+        for n in 52..=60 {
+            home.question(n, &with(n, &[("since", at(n))]));
+        }
+        let questions = home.questions();
+        assert_eq!(questions["open"], 57);
+        let want: Vec<String> = (4..=53).map(|n| format!("Q{n}")).collect();
+        assert_eq!(ids(&questions), want);
+    }
+
+    #[test]
+    fn a_bad_question_file_is_counted_and_hides_no_other() {
+        let home = Home::good();
+        home.question(1, &question_data(1));
+        for (key, value) in [
+            ("v", json!(2)),
+            ("id", json!("Q3")),
+            ("repo", json!("")),
+            ("ticket", json!("")),
+            ("question", json!("")),
+            ("question", json!("é ".repeat(4_001))),
+            ("options", json!(["a", ""])),
+            ("options", json!("a")),
+            ("recommended", json!("1")),
+            ("owner_only", json!(null)),
+            ("prompt", json!("")),
+            ("command", json!(1)),
+            ("since", json!("now")),
+            ("state", json!("new")),
+            ("option", json!("1")),
+            ("answer", json!("")),
+        ] {
+            home.question(2, &with(2, &[(key, value)]));
+            let questions = home.questions();
+            assert_eq!(
+                (ids(&questions), &questions["unread"]),
+                (vec!["Q1"], &json!(1)),
+                "{key}"
+            );
+        }
+        // a content that is not the one its hash names
+        let mut data = question_data(2);
+        data["question"] = json!("Delete T400?");
+        home.question(2, &data);
+        assert_eq!(home.questions()["unread"], 1);
+        home.put("questions/Q2.json", "{");
+        fs::write(home.file("real.json"), question_data(3).to_string()).unwrap();
+        symlink(home.file("real.json"), home.file("questions/Q3.json")).unwrap();
+        for name in ["Q04.json", "Q0.json", "R5.json", "q6.json", "Q7.json.tmp"] {
+            home.put(&format!("questions/{name}"), "{");
+        }
+        let questions = home.questions();
+        assert_eq!(
+            (ids(&questions), &questions["unread"], &questions["open"]),
+            (vec!["Q1"], &json!(2), &json!(1))
+        );
+        assert_eq!(statuses(&home.read()), ["ok"; 4]);
+    }
+
+    #[test]
+    fn a_secret_in_any_text_of_a_question_hides_all_but_its_place_and_time() {
+        let home = Home::good();
+        let key = "use sk-abc123";
+        for (name, value) in [
+            ("question", json!(key)),
+            ("question", json!("the key is\ns\u{200b}k-abc123")),
+            ("options", json!(["fine", key])),
+            ("command", json!(format!("echo {}", "ab12".repeat(10)))),
+        ] {
+            let mut data = permission(json!("ls"));
+            data[name] = value;
+            let data = named(data);
+            assert_eq!(
+                home.card(&data),
+                json!({"id": "Q1", "repo": "easy-kit", "ticket": "T400", "since": "2026-12-03T05:01:00Z", "hidden": true}),
+                "{name}"
+            );
+            assert_eq!(home.questions()["open"], 1);
+        }
+        for (name, other) in [("repo", "ticket"), ("ticket", "repo")] {
+            let card = home.card(&with(1, &[(name, json!("sk-abc123"))]));
+            assert_eq!(
+                (&card["hidden"], &card[name], card[other].is_string()),
+                (&json!(true), &json!({"hidden": true}), true)
+            );
+            assert_eq!(card.as_object().unwrap().len(), 5);
+        }
+        // one that is answered needs nothing more from the owner
+        let mut data = with(1, &[("question", json!(key))]);
+        (data["state"], data["option"]) = (json!("answered"), json!(1));
+        home.question(1, &data);
+        assert_eq!(
+            home.questions(),
+            json!({"status": "ok", "list": [], "open": 0, "unread": 0})
+        );
+    }
+
+    #[test]
+    fn a_yes_is_offered_only_for_a_command_that_is_shown_whole_and_as_it_is() {
+        let home = Home::good();
+        let long = "ls -a; ".repeat(1_142) + "ls -al";
+        assert_eq!(long.chars().count(), 8_000);
+        for command in ["cargo test\n\tb  c", &long] {
+            let card = home.card(&permission(json!(command)));
+            assert_eq!(
+                (&card["command"], &card["exact"]),
+                (&json!(command), &json!(true))
+            );
+            assert_eq!(numbers_of(&card), [1, 2, 3]);
+        }
+        for (command, shown) in [
+            (json!(null), json!(null)),
+            (json!("ls \u{202e}x"), json!("ls \\u{202e}x")),
+            (json!("ls\r"), json!("ls\\u{d}")),
+            (json!("ls\u{a0}x"), json!("ls\u{a0}x")),
+            (json!("ls\u{2800}x"), json!("ls\u{2800}x")),
+            (json!(format!("{long}!")), json!(long)),
+        ] {
+            let card = home.card(&permission(command));
+            assert_eq!((&card["command"], &card["exact"]), (&shown, &json!(false)));
+            assert_eq!(numbers_of(&card), [2, 3]);
+        }
+        for yes in [
+            "yes",
+            "Yes!",
+            " YES, run it",
+            "Y\u{200b}es, run it",
+            "(Yes)",
+        ] {
+            let mut data = permission(json!(null));
+            data["options"][1] = json!(yes);
+            data["recommended"] = json!(2);
+            let card = home.card(&named(data));
+            assert_eq!(numbers_of(&card), [3], "{yes}");
+            assert_eq!(card["recommended"], json!(null));
+        }
+        // only a permission question is about a command
+        let card = home.card(&with(1, &[("options", json!(["Yes, merge it", "No"]))]));
+        assert_eq!(numbers_of(&card), [1, 2]);
+    }
+
+    #[test]
+    fn a_recommended_number_that_names_no_option_marks_none() {
+        let home = Home::good();
+        for (recommended, shown) in [
+            (json!(2), json!(2)),
+            (json!(null), json!(null)),
+            (json!(0), json!(null)),
+            (json!(3), json!(null)),
+        ] {
+            let card = home.card(&with(1, &[("recommended", recommended)]));
+            assert_eq!(card["recommended"], shown);
+        }
+        let card = home.card(&with(
+            1,
+            &[
+                ("options", json!([])),
+                ("recommended", json!(null)),
+                ("ticket", json!(null)),
+            ],
+        ));
+        assert_eq!(
+            (&card["options"], &card["ticket"]),
+            (&json!([]), &json!(null))
+        );
+    }
+
+    #[test]
+    fn no_questions_folder_is_missing_and_one_that_is_not_real_is_unreadable() {
+        let home = Home::good();
+        assert_eq!(home.questions(), json!({"status": "missing"}));
+        fs::create_dir(home.file("elsewhere")).unwrap();
+        symlink(home.file("elsewhere"), home.file("questions")).unwrap();
+        assert_eq!(home.questions(), json!({"status": "unreadable"}));
+        fs::remove_file(home.file("questions")).unwrap();
+        fs::create_dir(home.file("questions")).unwrap();
+        assert_eq!(
+            home.questions(),
+            json!({"status": "ok", "list": [], "open": 0, "unread": 0})
+        );
+        assert_eq!(read(None, 0)["questions"], json!({"status": "missing"}));
     }
 }
