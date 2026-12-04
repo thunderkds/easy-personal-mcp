@@ -1,13 +1,13 @@
-//! What the Brain page shows of easy-brain (T143, FR-142, FR-143, DDR-0012): four files of `~/.easy-brain/` in format `v` 1
-//! (easy-brain `docs/format.md`), read anew for each call. **The eighth exception of NFR-002**: the answer is the only place
-//! the report, window, branch and repo names go, and a name that looks like a secret is only a mark there (T147, FR-147).
+//! What the Brain page shows of easy-brain (T143, FR-142, FR-143, DDR-0012): four files of `~/.easy-brain/` and its folder
+//! `requests/` (T148, FR-148) in format `v` 1 (easy-brain `docs/format.md`), read anew for each call. **The eighth exception of NFR-002**: the answer is the only place
+//! the report, window, branch and repo names, and the text and answer of a request go, and a name that looks like a secret is only a mark there (T147, FR-147).
 //! Nothing is written, no program runs, and no other file there is opened.
 //!
 //! The folder and each file are opened without following a symlink and judged on the open handle (a real folder, a regular
 //! file, owned by this user), so a file replaced during the read is read whole, old or new. Each file answers on its own:
 //! `ok`, `missing`, `unsupported` (`v` is another version) or `unreadable` (the open rules, the size cap, not JSON, or a
 //! field the format requires is missing or of another type). A field the page does not show is never looked at, so session
-//! ids, folders, commits and `loop.json` `last` cannot reach the answer.
+//! ids, folders, commits, `loop.json` `last` and a request's `taken_by` cannot reach the answer.
 
 use crate::board::read_capped;
 use crate::live::{clean_block, hidden};
@@ -35,9 +35,14 @@ const STOPPED_AFTER_S: i64 = 600;
 /// The file can be written just after the caller took `now`; a time further ahead than this is a wrong clock.
 const AHEAD_S: i64 = 60;
 
-/// Why a file gives no data.
-#[derive(Clone, Copy, PartialEq)]
-enum Bad {
+const REQUESTS: &str = "requests";
+const MAX_REQUESTS: usize = 20;
+/// easy-brain's own limit of a request's text and of its answer.
+pub const MAX_REQUEST_CHARS: usize = 8_000;
+
+/// Why a file or a folder gives no data.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Bad {
     Missing,
     Unsupported,
     Unreadable,
@@ -55,12 +60,15 @@ impl Bad {
 
 type Read1<T> = Result<T, Bad>;
 
-/// `{folder, config, loop, checkpoint, restarts}` of `<home>/.easy-brain/`, each with its `status`. `now`: microseconds since
+/// `{folder, config, loop, checkpoint, restarts, requests}` of `<home>/.easy-brain/`, each with its `status`. `now`: microseconds since
 /// the epoch. `home` is `None` when no home folder is known.
 pub fn read(home: Option<&Path>, now_micros: i64) -> Value {
-    // the owner of `/proc/self` is this process's user
-    let me = std::fs::metadata("/proc/self").ok().map(|m| m.uid());
-    read_as(home, now_micros, me)
+    read_as(home, now_micros, me())
+}
+
+/// This process's user: the owner of `/proc/self`.
+fn me() -> Option<u32> {
+    std::fs::metadata("/proc/self").ok().map(|m| m.uid())
 }
 
 fn read_as(home: Option<&Path>, now_micros: i64, me: Option<u32>) -> Value {
@@ -75,6 +83,7 @@ fn read_as(home: Option<&Path>, now_micros: i64, me: Option<u32>) -> Value {
         "loop": part(&|dir| heartbeat(&object(dir, "loop.json", me)?, now_micros)),
         "checkpoint": part(&|dir| checkpoint(&object(dir, "checkpoint.json", me)?)),
         "restarts": part(&|dir| restarts(dir, me)),
+        "requests": part(&|dir| requests(dir, me)),
     })
 }
 
@@ -88,9 +97,14 @@ fn open_error(error: &std::io::Error) -> Bad {
 
 fn open_folder(home: Option<&Path>, me: Option<u32>) -> Read1<File> {
     let home = home.ok_or(Bad::Missing)?.to_str().ok_or(Bad::Unreadable)?;
-    let dir = sys::open_root(home)
-        .and_then(|home| sys::open_dir_at(&home, FOLDER))
-        .map_err(|e| open_error(&e))?;
+    own_folder(
+        sys::open_root(home).and_then(|home| sys::open_dir_at(&home, FOLDER)),
+        me,
+    )
+}
+
+fn own_folder(opened: std::io::Result<File>, me: Option<u32>) -> Read1<File> {
+    let dir = opened.map_err(|e| open_error(&e))?;
     let meta = dir.metadata().map_err(|_| Bad::Unreadable)?;
     if Some(meta.uid()) == me {
         Ok(dir)
@@ -315,6 +329,118 @@ fn restart(data: &Map<String, Value>) -> Read1<Value> {
     }))
 }
 
+fn open_requests(dir: &File, me: Option<u32>) -> Read1<File> {
+    own_folder(sys::open_dir_at(dir, REQUESTS), me)
+}
+
+/// The `n` of each `R<n>.json`, the highest first; every other name is no request. Only the names are read.
+fn request_numbers(folder: &File) -> Read1<Vec<u64>> {
+    let number = |file: &str| {
+        let n: u64 = file
+            .strip_prefix('R')?
+            .strip_suffix(".json")?
+            .parse()
+            .ok()?;
+        (n > 0 && file == request_file(n)).then_some(n)
+    };
+    let mut numbers = Vec::new();
+    for entry in std::fs::read_dir(sys::handle_path(folder)).map_err(|_| Bad::Unreadable)? {
+        let name = entry.map_err(|_| Bad::Unreadable)?.file_name();
+        numbers.extend(name.to_str().and_then(number));
+    }
+    numbers.sort_unstable_by(|a, b| b.cmp(a));
+    Ok(numbers)
+}
+
+fn request_file(n: u64) -> String {
+    format!("R{n}.json")
+}
+
+/// The newest [`MAX_REQUESTS`], newest first, each with its own `status`; `total` counts all.
+fn requests(dir: &File, me: Option<u32>) -> Read1<Value> {
+    let folder = open_requests(dir, me)?;
+    let numbers = request_numbers(&folder)?;
+    let list: Vec<Value> = numbers
+        .iter()
+        .take(MAX_REQUESTS)
+        .filter_map(|&n| {
+            let id = format!("R{n}");
+            let read = object(&folder, &request_file(n), me).and_then(|data| request(&data, &id));
+            let mut item = match read {
+                Err(Bad::Missing) => return None, // easy-brain removed it since the names were read
+                read => read.unwrap_or_else(Bad::json),
+            };
+            item["id"] = json!(id);
+            Some(item)
+        })
+        .collect();
+    Ok(json!({"status": "ok", "list": list, "total": numbers.len()}))
+}
+
+fn request(data: &Map<String, Value>, id: &str) -> Read1<Value> {
+    let state = |v: &Value| {
+        v.as_str()
+            .filter(|s| matches!(*s, "sent" | "taken" | "done"))
+            .map(String::from)
+    };
+    field(data, "id", |v| (v == id).then_some(()))?;
+    Ok(json!({
+        "status": "ok",
+        "at": field(data, "at", time)?.to_string(),
+        "state": field(data, "state", state)?,
+        "text": field(data, "text", request_text)?,
+        "answer": field(data, "answer", nullable(request_text))?,
+    }))
+}
+
+/// A request's text or answer with its line breaks and tabs, other hidden characters as visible escapes, or
+/// `{"hidden": true}` when it looks like it holds a secret.
+fn request_text(value: &Value) -> Option<Value> {
+    let raw = value
+        .as_str()
+        .filter(|raw| !raw.is_empty() && raw.chars().count() <= MAX_REQUEST_CHARS)?;
+    // word by word too: without its line breaks, the word before a key would hide the key's start
+    if secret(raw) || raw.split_whitespace().any(secret) {
+        return Some(json!({"hidden": true}));
+    }
+    Some(clean_block(raw, usize::MAX).0.into())
+}
+
+/// `text` without its hidden characters and white space: easy-brain changes some of both when it saves a request.
+pub fn request_key(text: &str) -> String {
+    text.chars()
+        .filter(|&c| !hidden(c) && !c.is_whitespace())
+        .collect()
+}
+
+/// The highest number of a request there is, 0 for none. `Missing`: this easy-brain has no `requests/` yet.
+pub fn last_request(home: Option<&Path>) -> Result<u64, Bad> {
+    let folder = open_requests(&open_folder(home, me())?, me())?;
+    Ok(request_numbers(&folder)?.first().copied().unwrap_or(0))
+}
+
+/// The id of a request with a higher number than `after` and this text, whatever its display hides. An error when nobody
+/// knows: none was found, and one of them or the folder cannot be read.
+pub fn find_request(home: Option<&Path>, after: u64, text: &str) -> Result<Option<String>, Bad> {
+    let me = me();
+    let folder = open_requests(&open_folder(home, me)?, me)?;
+    let wanted = request_key(text);
+    let mut unread = None;
+    for n in request_numbers(&folder)?
+        .into_iter()
+        .take_while(|&n| n > after)
+    {
+        match object(&folder, &request_file(n), me)
+            .and_then(|data| field(&data, "text", |v| v.as_str().map(request_key)))
+        {
+            Ok(found) if found == wanted => return Ok(Some(format!("R{n}"))),
+            Ok(_) => {}
+            Err(bad) => unread = Some(bad),
+        }
+    }
+    unread.map_or(Ok(None), Err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,6 +500,13 @@ mod tests {
         }
     }
 
+    impl Home {
+        fn request(&self, n: u64, data: Value) {
+            fs::create_dir_all(self.file("requests")).unwrap();
+            self.put(&format!("requests/R{n}.json"), &data.to_string());
+        }
+    }
+
     impl Drop for Home {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
@@ -406,6 +539,12 @@ mod tests {
         json!({"v": 1, "at": format!("2026-11-30T04:{minute:02}:00Z"), "window": "r/T1", "how": "resume"}).to_string()
     }
 
+    fn request_data(n: u64) -> Value {
+        json!({"v": 1, "id": format!("R{n}"), "at": format!("2026-11-30T04:{n:02}:00Z"), "text": format!("text {n}\n\tmore"),
+               "state": "done", "taken_at": "2026-11-30T04:50:00Z", "taken_by": {"pid": "PIDMARK", "started": "STARTMARK"},
+               "done_at": "2026-11-30T04:51:00Z", "answer": format!("answer {n}")})
+    }
+
     fn statuses(answer: &Value) -> Vec<&str> {
         ["config", "loop", "checkpoint", "restarts"]
             .iter()
@@ -415,7 +554,9 @@ mod tests {
 
     #[test]
     fn the_four_files_give_the_shown_fields_and_nothing_else() {
-        let answer = Home::good().read();
+        let home = Home::good();
+        home.request(1, request_data(1));
+        let answer = home.read();
         assert_eq!(
             answer,
             json!({
@@ -427,6 +568,8 @@ mod tests {
                     "windows": [{"name": "r/T1", "repo": "r", "ticket": "T1", "branch": "b/one", "uncommitted": 2, "state": "running"}],
                     "windows_total": 1},
                 "restarts": {"status": "ok", "lines": [{"at": "2026-11-30T04:01:00Z", "window": "r/T1", "how": "resume"}]},
+                "requests": {"status": "ok", "total": 1, "list": [{"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z",
+                    "state": "done", "text": "text 1\n\tmore", "answer": "answer 1"}]},
             })
         );
         assert!(!answer.to_string().contains("MARK"));
@@ -820,5 +963,145 @@ mod tests {
             home.read()["restarts"]["lines"].as_array().unwrap().len(),
             2
         );
+    }
+
+    // ---- T148: the requests (FR-148) ----
+
+    #[test]
+    fn the_newest_20_requests_are_read_and_a_bad_one_is_alone() {
+        let home = Home::good();
+        for n in 1..=25 {
+            home.request(n, request_data(n));
+        }
+        home.put("requests/R25.json", "{\"v\": 1");
+        fs::rename(home.file("requests/R24.json"), home.file("real.json")).unwrap();
+        symlink(home.file("real.json"), home.file("requests/R24.json")).unwrap();
+        let mut newer = request_data(23);
+        newer["v"] = json!(2);
+        home.request(23, newer);
+        // no request: easy-brain never gives such a name
+        for name in [
+            "R2x.json",
+            "R026.json",
+            "R+27.json",
+            "R0.json",
+            "R28.json.tmp",
+            "r29.json",
+            "R.json",
+            "R99999999999999999999.json",
+        ] {
+            home.put(&format!("requests/{name}"), &request_data(1).to_string());
+        }
+        let answer = home.read()["requests"].clone();
+        assert_eq!(
+            (&answer["status"], &answer["total"]),
+            (&json!("ok"), &json!(25))
+        );
+        let list = answer["list"].as_array().unwrap();
+        let ids: Vec<String> = (6..=25).rev().map(|n| format!("R{n}")).collect();
+        assert_eq!(
+            list.iter()
+                .map(|r| r["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ids
+        );
+        assert_eq!(list[0], json!({"id": "R25", "status": "unreadable"}));
+        assert_eq!(list[1], json!({"id": "R24", "status": "unreadable"}));
+        assert_eq!(list[2], json!({"id": "R23", "status": "unsupported"}));
+        for (i, item) in list.iter().enumerate().skip(3) {
+            assert_eq!(
+                (&item["status"], &item["text"]),
+                (&json!("ok"), &json!(format!("text {}\n\tmore", 25 - i)))
+            );
+        }
+        assert!(!answer.to_string().contains("MARK"));
+    }
+
+    #[test]
+    fn a_request_with_a_wrong_field_is_unreadable_and_one_that_waits_has_no_answer() {
+        let home = Home::good();
+        for (key, value) in [
+            ("id", json!("R2")),
+            ("at", json!("now")),
+            ("state", json!("new")),
+            ("text", json!("")),
+            ("text", json!(1)),
+            ("text", json!("é".repeat(8_001))),
+            ("answer", json!("")),
+            ("answer", json!(false)),
+        ] {
+            let mut data = request_data(1);
+            data[key] = value;
+            home.request(1, data);
+            assert_eq!(
+                home.read()["requests"]["list"],
+                json!([{"id": "R1", "status": "unreadable"}]),
+                "{key}"
+            );
+        }
+        let mut data = request_data(1);
+        data.as_object_mut().unwrap().remove("answer");
+        home.request(1, data.clone());
+        assert_eq!(home.read()["requests"]["list"][0]["status"], "unreadable");
+        for state in ["sent", "taken"] {
+            (data["state"], data["answer"]) = (json!(state), json!(null));
+            data["text"] = json!("é".repeat(8_000));
+            home.request(1, data.clone());
+            assert_eq!(
+                home.read()["requests"]["list"][0],
+                json!({"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z", "state": state, "text": "é".repeat(8_000), "answer": null})
+            );
+        }
+        assert_eq!(statuses(&home.read()), ["ok"; 4]);
+    }
+
+    #[test]
+    fn a_secret_in_a_text_or_an_answer_hides_only_that_one() {
+        let home = Home::good();
+        let hidden = json!({"hidden": true});
+        for secret in [
+            "use sk-abc123".to_string(),
+            "the key is\ns\u{200b}k-abc123".into(),
+            "the key:\ts\u{200b}k-abc123".into(),
+            format!("{}sk-abc123", "x ".repeat(3_900)),
+        ] {
+            for (key, other) in [("text", "answer"), ("answer", "text")] {
+                let mut data = request_data(1);
+                data[key] = json!(secret);
+                home.request(1, data);
+                let item = home.read()["requests"]["list"][0].clone();
+                assert_eq!(item[key], hidden, "{secret}");
+                assert!(item[other].is_string());
+                assert_eq!(
+                    (&item["id"], &item["at"], &item["state"]),
+                    (&json!("R1"), &json!("2026-11-30T04:01:00Z"), &json!("done"))
+                );
+            }
+        }
+        let mut data = request_data(1);
+        data["text"] = json!("a\u{202e}b\u{1b}");
+        home.request(1, data);
+        assert_eq!(
+            home.read()["requests"]["list"][0]["text"],
+            "a\\u{202e}b\\u{1b}"
+        );
+    }
+
+    #[test]
+    fn no_requests_folder_is_missing_and_one_that_is_not_real_is_unreadable() {
+        let home = Home::good();
+        let part = || home.read()["requests"].clone();
+        assert_eq!(part(), json!({"status": "missing"}));
+        fs::create_dir(home.file("elsewhere")).unwrap();
+        symlink(home.file("elsewhere"), home.file("requests")).unwrap();
+        assert_eq!(part(), json!({"status": "unreadable"}));
+        fs::remove_file(home.file("requests")).unwrap();
+        home.put("requests", "a file");
+        assert_eq!(part(), json!({"status": "unreadable"}));
+        fs::remove_file(home.file("requests")).unwrap();
+        fs::create_dir(home.file("requests")).unwrap();
+        assert_eq!(part(), json!({"status": "ok", "list": [], "total": 0}));
+        assert_eq!(statuses(&home.read()), ["ok"; 4]);
+        assert_eq!(read(None, 0)["requests"], json!({"status": "missing"}));
     }
 }

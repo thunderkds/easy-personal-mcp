@@ -2088,7 +2088,7 @@ async fn flows_two_writes_in_a_row_and_at_once_both_land() {
 
 // ---- T143: `GET /api/brain` (FR-142, FR-143) --------------------------------------------------------------------------
 
-/// The router over a temp home with the four files of easy-brain's `docs/format.md`, and that home (removed on drop).
+/// The router over a temp home with the four files and one request of easy-brain's `docs/format.md`, and that home (removed on drop).
 fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
     let home = TempStore::new("store-v11.sqlite");
     let folder = home.dir.join(".easy-brain");
@@ -2110,6 +2110,13 @@ fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
         "restarts.jsonl",
         "{\"v\":1,\"at\":\"2026-01-19T22:00:00Z\",\"window\":\"kit/T1\",\"how\":\"fresh\"}\n"
             .into(),
+    );
+    std::fs::create_dir(folder.join("requests")).unwrap();
+    put(
+        "requests/R7.json",
+        json!({"v": 1, "id": "R7", "at": "2026-01-19T23:45:00Z", "text": "start T40", "state": "taken",
+               "taken_at": "2026-01-19T23:45:04Z", "taken_by": {"pid": 1, "started": "STARTMARK"}, "done_at": null, "answer": null})
+        .to_string(),
     );
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = calls.clone();
@@ -2153,6 +2160,8 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
                 "windows": [{"name": "kit/T1", "repo": "kit", "ticket": "T1", "branch": null, "uncommitted": 0, "state": "lost"}],
                 "windows_total": 1},
             "restarts": {"status": "ok", "lines": [{"at": "2026-01-19T22:00:00Z", "window": "kit/T1", "how": "fresh"}]},
+            "requests": {"status": "ok", "total": 1, "list": [{"id": "R7", "status": "ok", "at": "2026-01-19T23:45:00Z",
+                "state": "taken", "text": "start T40", "answer": null}]},
         })
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
