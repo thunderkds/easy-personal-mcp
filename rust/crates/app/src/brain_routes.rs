@@ -32,7 +32,7 @@
 //! processes. `POST {"window": "r/T1", "started": n, "run": bool, "confirmed": true}` to `window` runs `easy-brain resume <repo>
 //! [--ticket <ID>]` or `stop <repo> [--ticket <ID>] --started <n>`: the repo, the ticket and the time come from a fresh read of
 //! `checkpoint.json`, and a window that is not there, was replaced, or is not in the state for it is refused before anything runs.
-//! Success is read back from that file. These four have three times the limit. Only for `resume` the first 4 KiB of the error
+//! Success is read back from that file; a `stop` that failed is "not known" when the file says "stopped". These four have three times the limit. Only for `resume` the first 4 KiB of the error
 //! output are searched for one fixed text, "no free slot"; the output goes nowhere. The app sends no signal to a chat or a session.
 
 #![allow(clippy::result_large_err)]
@@ -234,6 +234,14 @@ fn refusal(why: NoReply) -> Failed {
 /// The status and the text of a failure.
 type Failed = (StatusCode, &'static str);
 
+/// A run that ended by itself.
+struct Ran {
+    /// By its exit code. It never makes a success, and only takes one away: see [`Brain::window`].
+    failed: bool,
+    /// Its error output held the words that were looked for.
+    found: bool,
+}
+
 /// Where easy-brain is, and the one run at a time.
 pub(crate) struct Brain {
     /// The folder that holds `.easy-brain/`, also the program's `HOME`, so both mean the same files.
@@ -312,14 +320,14 @@ impl Brain {
         self.run_for(self.limit, args, input, None).map(|_| ())
     }
 
-    /// [`Brain::run`] for at most `limit`; whether its error output held the words `find`.
+    /// [`Brain::run`] for at most `limit`, with `find` as the words to look for in its error output.
     fn run_for(
         &self,
         limit: Duration,
         args: &[&str],
         input: Option<&str>,
         find: Option<&str>,
-    ) -> Result<bool, Failed> {
+    ) -> Result<Ran, Failed> {
         let program = self
             .program()
             .ok_or((StatusCode::SERVICE_UNAVAILABLE, NOT_FOUND))?;
@@ -350,7 +358,10 @@ impl Brain {
         }
         let mut errors = child.stderr.take().map(Errors::new);
         let deadline = Instant::now() + limit;
-        while !matches!(child.try_wait(), Ok(Some(_))) {
+        let ended = loop {
+            if let Ok(Some(ended)) = child.try_wait() {
+                break ended;
+            }
             if let Some(errors) = &mut errors {
                 errors.read();
             }
@@ -359,8 +370,11 @@ impl Brain {
                 return Err((StatusCode::GATEWAY_TIMEOUT, TOO_SLOW));
             }
             std::thread::sleep(POLL);
-        }
-        Ok(errors.zip(find).is_some_and(|(all, words)| all.hold(words)))
+        };
+        Ok(Ran {
+            failed: !ended.success(),
+            found: errors.zip(find).is_some_and(|(all, words)| all.hold(words)),
+        })
     }
 
     /// Runs `easy-brain on` or `easy-brain off`; the state it left, or the status and text of the failure.
@@ -487,17 +501,20 @@ impl Brain {
             args.extend(["--started", &started]);
         }
         let ran = self.run_for(self.limit * LONGER, &args, None, run.then_some(NO_SLOT));
-        let cut_off = matches!(ran, Err((StatusCode::GATEWAY_TIMEOUT, _)));
+        // easy-brain writes "stopped" before it ends the window, and "running" after it has opened one: of a run that was cut off, and
+        // of a stop that failed, "stopped" in the file does not say that no session runs
+        let unsure = match &ran {
+            Ok(ran) => !run && ran.failed,
+            Err((status, _)) => *status == StatusCode::GATEWAY_TIMEOUT,
+        };
         let why = match ran {
-            Ok(true) => (StatusCode::CONFLICT, NO_SLOT_WORDS),
-            Ok(false) => (StatusCode::BAD_GATEWAY, NOT_DONE),
+            Ok(Ran { found: true, .. }) => (StatusCode::CONFLICT, NO_SLOT_WORDS),
+            Ok(_) => (StatusCode::BAD_GATEWAY, NOT_DONE),
             Err(why) => why,
         };
         let not_known = (why.0, NOT_KNOWN_WINDOW.to_string());
-        // easy-brain writes "stopped" before it ends the window, and "running" after it has opened one: of a run that was cut off,
-        // "stopped" in the file does not say that no session runs
         match brain::window_state(home, name) {
-            Ok(Some(state)) if cut_off && state == "stopped" => Err(not_known),
+            Ok(Some(state)) if unsure && state == "stopped" => Err(not_known),
             Ok(Some(state)) if state == wanted => Ok(wanted),
             Ok(Some(_)) => Err(failed(why)),
             Ok(None) | Err(_) => Err(not_known),
@@ -2116,7 +2133,7 @@ esac"#;
     }
 
     #[tokio::test]
-    async fn the_file_decides_about_a_window_and_not_the_exit_code() {
+    async fn the_file_decides_about_a_window_and_a_failed_stop_proves_nothing() {
         let before = json!([a_window("r", Some("T1"), "running")]);
         let nothing = Home::windows(before.clone(), "exit 0");
         let (status, answer) = window_to(&nothing.app(), "r/T1", STARTED, false).await;
@@ -2126,9 +2143,18 @@ esac"#;
             "{answer}"
         );
 
+        // a start that says it failed, with the window marked as running again
+        let after = json!([a_window("r", Some("T1"), "stopped")]);
+        let home = Home::windows(after.clone(), &format!("{MARKS}; exit 1"));
+        home.marks(before.clone());
+        assert_eq!(window_to(&home.app(), "r/T1", STARTED, true).await.0, 200);
+
+        // easy-brain marks the window before it ends it, so a stop that failed after the mark proves no stop
         let home = Home::windows(before.clone(), &format!("{MARKS}; exit 1"));
-        home.marks(json!([a_window("r", Some("T1"), "stopped")]));
-        assert_eq!(window_to(&home.app(), "r/T1", STARTED, false).await.0, 200);
+        home.marks(after);
+        let (status, answer) = window_to(&home.app(), "r/T1", STARTED, false).await;
+        assert_eq!(status, 502, "{answer}");
+        assert!(said(&answer).starts_with("It is not known"), "{answer}");
 
         for tail in [
             "rm \"$HOME/.easy-brain/checkpoint.json\"",

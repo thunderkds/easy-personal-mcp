@@ -1296,14 +1296,14 @@ The page's *Open the brain chat* selects that session in Live. With `null` there
 
 ### Start and stop the chat and one window (T150, FR-150)
 
-Both routes need guard, token and JSON content type; any other field is a 400. The program, the one run at a time and the dropped standard output are those of Pause and Resume below. The time limit is 30 s. The page asks once first, and the button of that step takes no click in the first 0.7 s (see the approval box). What easy-brain's files or the processes say after the run is the answer; the exit code decides nothing.
+Both routes need guard, token and JSON content type; any other field is a 400. The program, the one run at a time and the dropped standard output are those of Pause and Resume below. The time limit is 30 s. The page asks once first, and the button of that step takes no click in the first 0.7 s (see the approval box). What easy-brain's files or the processes say after the run is the answer; the exit code never makes a success.
 
 - **The chat.** `POST /api/brain/chat` `{"run": true | false, "confirmed": true}` runs `easy-brain chat --detach` or `easy-brain chat --stop` and answers `{"runs": true | false}`. easy-brain opens the chat in a tmux session of its own, so it goes on when this app ends.
 - **`chat_runs`.** True when one of your processes has the start folder `~/.easy-brain/home` and is the program that `claude_path` of `config.json` names, else `claude`. It is `null` when `config.json` or the processes cannot be read: then the page has no button, and the route is a 503. `chat_runs` is true and `chat` is `null` for a chat that Live does not list.
 - **One window.** `POST /api/brain/window` `{"window": "<name>", "started": <its start>, "run": true | false, "confirmed": true}` runs `easy-brain resume <repo> [--ticket <ID>]` or `easy-brain stop <repo> [--ticket <ID>] --started <its start>`, and answers `{"state": "running" | "stopped"}`. The page names only a window. The repo, the ticket and the state come from a new read of `checkpoint.json`, and the repo must be a registered one.
 - **Refused before anything runs (409).** The window is gone, has another start, is not in the state that the button needs, or has a name that looks like it holds a secret; and a start while the brain is paused.
 - **No free slot (409).** The error output of `resume` is searched for that text of easy-brain, in its first 4 KiB. It is not shown, stored or logged.
-- **Not known.** When the run was cut off or the file cannot be read after it, the answer says that it is not known. Then look at the window.
+- **Not known.** easy-brain writes "stopped" before it ends the window. So when the run was cut off, when a `stop` failed although the file says "stopped", or when the file cannot be read after the run, the answer says that it is not known. Then look at the window.
 
 A window that you stopped shows as "stopped by you", and easy-brain does not open it again by itself.
 
