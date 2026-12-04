@@ -2162,6 +2162,7 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
             "restarts": {"status": "ok", "lines": [{"at": "2026-01-19T22:00:00Z", "window": "kit/T1", "how": "fresh"}]},
             "requests": {"status": "ok", "total": 1, "list": [{"id": "R7", "status": "ok", "at": "2026-01-19T23:45:00Z",
                 "state": "taken", "text": "start T40", "answer": null}]},
+            "questions": {"status": "missing"},
         })
     );
     assert_eq!(calls.load(Ordering::SeqCst), 0);
