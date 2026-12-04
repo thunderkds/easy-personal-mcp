@@ -1,5 +1,5 @@
 # PROJECT_KANBAN.md
-**Last updated**: 2026-12-04
+**Last updated**: 2026-12-03
 
 > Board cache, pulled from the board by `python3 scripts/board_sync.py pull`. Do not edit it by hand:
 > the board is the source of truth, and the next pull overwrites this file.
@@ -12,9 +12,9 @@
 - [ ] **T148** — Brain page 6 — Request box: send the brain a request and see its answer | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T148.md` (2026-12-03); Depends on T144, T147 and XR-4 (installed); PRD FR-148, DDR-0012; plan name EP-3
 - [ ] **T149** — Brain page 7 — Approval box: one card per open question, answered by a confirmed click | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T149.md` (2026-12-03); Depends on T148 and XR-3 (installed); PRD FR-149, DDR-0012; plan name EP-4; waits for easy-brain's T036 to be installed (its question files, T034, are installed)
 - [ ] **T150** — Brain page 8 — Start and Stop buttons for the brain chat and one window | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T150.md` (2026-12-03); Depends on T145, T149 and XR-5 (installed); PRD FR-150, DDR-0012; plan name EP-5
+- [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152, T154; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`
 
 ### In Progress
-- [ ] **T153** — Live chat 3 — Chat frame: full height, short header, message box at the bottom, narrow list | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T153.md` (2026-12-03); Depends on T152, T154; PRD FR-153, question 52; design `docs/design/live-chat/`; branch `T153`; started 2026-12-04 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T153` from `main` (`1687c55c`)
 - [ ] **T147** — Brain page 5 — Hide window, branch, ticket and repo names that look like a secret | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T147.md` (2026-12-03); Depends on T146; PRD FR-147, DDR-0012; plan name EP-2; run it after T145 (same files); started 2026-12-03 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T147`, branch `T147` from `main` (`55d658d5`)
 
 ### Ready for Review
