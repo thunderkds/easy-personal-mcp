@@ -634,7 +634,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   const [focusPanel, setFocusPanel] = useState(false) // the panel was opened by the owner: the focus moves to its heading
   const [backTo, setBackTo] = useState(null) // the panel was closed: the focus goes back to this row
   const quietFocus = useRef(false)
-  const place = useRef(0) // how far the page was scrolled when a session was opened from the list
+  const place = useRef(0) // how far the page was scrolled when a session was opened from the list; 0 when it opened by itself (T155): Back then scrolls nowhere
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(timer)
@@ -684,6 +684,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       }
       else if (m.t === 'dock' && listedKeys.current.has(`term:${m.id}`)) {
         ch.postMessage({ t: 'docked', id: m.id }) // the window closes only on this answer
+        if (openRef.current === null) place.current = 0
         setView('live')
         setOpenId(`term:${m.id}`)
         setOpened((n) => n + 1)
@@ -786,6 +787,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
     // The session the app asked for (the page's start address): select it once, as soon as it is in the list. The page gives up after 10 s.
     const hit = wantedId && entries.find((e) => e.s.session_id === wantedId)
     if (hit) {
+      if (openRef.current === null) place.current = 0
       setView('live')
       setOpenId(hit.key)
       setOpened((n) => n + 1)
@@ -798,6 +800,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
     // The app session just started from the New session sheet: its panel opens here, once it is in the list.
     const wantedKey = wantedApp && (wantedApp.startsWith('term:') ? wantedApp : `app:${wantedApp}`) // a started terminal session comes as `term:<id>`
     if (wantedKey && entries.some((e) => e.key === wantedKey)) {
+      if (openRef.current === null) place.current = 0
       setView('live')
       setOpenId(wantedKey)
       setOpened((n) => n + 1)

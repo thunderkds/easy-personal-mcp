@@ -234,6 +234,39 @@ describe('terminals in their own window (T135, owner 2026-11-23)', () => {
     expect(FakeChannel.sent).toContainEqual({ t: 'docked', id: 't1' }) // the window may close now
   })
 
+  // T155: Back scrolls the list to where it was when a row of it was clicked, never to a place of an earlier visit. jsdom does not scroll.
+  const scrolled = async () => {
+    vi.stubGlobal('scrollTo', vi.fn())
+    vi.stubGlobal('scrollY', 500)
+    install({ terms: [termSession({ id: 't1', repo: '/work/company' })], sessions: [] })
+    mount([liveRow('sess-live')])
+    await waitFor(() => expect(rowOf('term:t1')).not.toBeNull())
+  }
+  const back = async () => fireEvent.click(await screen.findByRole('button', { name: 'Back to sessions' }))
+
+  it('Back after Dock back scrolls nowhere when no session was open, and the focus goes to the row of the terminal (T155)', async () => {
+    await scrolled()
+    fireEvent.click(rowOf('term:t1'))
+    await back()
+    expect(window.scrollTo.mock.calls).toEqual([[0, 500]])
+    FakeChannel.from({ t: 'dock', id: 't1' })
+    expect(await screen.findByRole('region', { name: 'Terminal session in company' })).toBeInTheDocument()
+    expect(FakeChannel.sent).toContainEqual({ t: 'docked', id: 't1' })
+    await back()
+    expect(window.scrollTo).toHaveBeenCalledTimes(1)
+    expect(rowOf('term:t1')).toHaveFocus()
+  })
+
+  it('Back after Dock back while another session was open scrolls to where the list was before that one (T155)', async () => {
+    await scrolled()
+    fireEvent.click(rowOf('sess-live'))
+    FakeChannel.from({ t: 'dock', id: 't1' })
+    expect(await screen.findByRole('region', { name: 'Terminal session in company' })).toBeInTheDocument()
+    await back()
+    expect(window.scrollTo.mock.calls).toEqual([[0, 500]])
+    expect(rowOf('term:t1')).toHaveFocus()
+  })
+
   it('Dock back for a terminal this page does not list gets no answer and opens nothing', async () => {
     install({ terms: [termSession({ id: 't1' })] })
     mount()
