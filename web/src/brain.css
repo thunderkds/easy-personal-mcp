@@ -1,16 +1,16 @@
-/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148; T149, FR-149). Tokens only. Shares .card, .kpi-*, .chip, .table-frame and .table-wrap with app.css. */
+/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148; T149, FR-149; T150, FR-150). Tokens only. Shares .card, .kpi-*, .chip, .table-frame and .table-wrap with app.css. */
 main.brain { max-width: none; }
 .brain-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .brain-read { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .brain-head button { min-height: 44px; }
-.brain-switch { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.brain-switch .muted { flex: 1 1 16rem; } /* beside the button; under it only on a narrow screen */
-.brain-switch .field-error { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
-.brain-switch button, .brain-confirm button, .brain-chat button { min-height: 44px; }
-.brain-chat.copy-command { padding-top: 0; border-top: 0; }
-.brain-chat .copy-command-row { align-items: center; gap: var(--space-3); }
+.brain-control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.brain-control .muted { flex: 1 1 16rem; } /* beside the button; under it only on a narrow screen */
+.brain-control .field-error { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; }
+.brain-control button, .brain-confirm button, .brain .table-frame button { min-height: 44px; }
 .brain-confirm { display: flex; flex-direction: column; gap: var(--space-3); }
-.brain-confirm h2, .brain-confirm p { margin: 0; }
+.brain-confirm h2, .brain-confirm p { margin: 0; overflow-wrap: anywhere; }
+.brain-said { overflow-wrap: anywhere; }
+.brain-confirm h2, .brain-said { scroll-margin-top: calc(var(--header-height) + var(--space-5)); } /* they take the focus: not under the top bar */
 .brain .kpi-value { font-size: var(--fs-h2); }
 .brain-report { max-width: 80ch; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .brain-box { display: flex; flex-direction: column; gap: var(--space-2); max-width: 80ch; }
@@ -45,6 +45,7 @@ main.brain { max-width: none; }
 .brain .table-wrap { max-width: 100%; }
 .brain .table-frame th, .brain .table-frame td { padding-inline: var(--space-3); }
 .brain .table-frame tbody th, .brain .table-frame tbody td { min-width: 8rem; overflow-wrap: anywhere; }
+.brain .table-frame tbody td[data-label="Action"] { min-width: 0; }
 .brain-repos { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: 0; padding: 0; list-style: none; font-family: var(--font-mono); }
 .brain-repos li { overflow-wrap: anywhere; }
 .brain .table-frame tbody td:last-child { white-space: nowrap; }
@@ -55,5 +56,7 @@ main.brain { max-width: none; }
   .brain .table-frame tbody tr { box-sizing: border-box; padding-block: var(--space-2); }
   .brain .table-frame tbody tr + tr { border-top: 1px solid var(--color-border); }
   .brain .table-frame tbody th, .brain .table-frame tbody td, .brain .table-frame tbody td:last-child { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-3); align-items: center; justify-items: start; min-width: 0; padding-block: var(--space-1); border: 0; white-space: normal; }
+  .brain .table-frame tbody td:last-child:empty { display: none; } /* a window with no action */
+  .brain-confirm h2, .brain-said { scroll-margin-top: 8.5rem; } /* the top bar has two lines here */
   .brain .table-frame tbody [data-label]::before { content: attr(data-label); color: var(--color-muted); font-family: var(--font-sans); font-weight: 400; }
 }

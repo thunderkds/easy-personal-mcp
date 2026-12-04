@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { addBrainRequest, answerBrainQuestion, getJson, turnBrain } from './api.js'
-import { CopyLine } from './CopyCommand.jsx'
+import { addBrainRequest, answerBrainQuestion, getJson, runBrainChat, runBrainWindow, turnBrain } from './api.js'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
 import './brain.css'
@@ -19,7 +18,7 @@ const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
 /**
  * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
  * `refresh()` reads now. A failed read keeps the last good `data` and its time: {status: 'loading'|'ready'|'error', data, readAt, message}.
- * `reread(state)` is for after the switch, a sent request or an answer: an open read is too old and is dropped, `state` (when known) shows at once, and a new read starts.
+ * `reread(change)` is for after an action: an open read is too old and is dropped, what `change(data)` gives (when known) shows at once, and a new read starts.
  */
 function useBrain() {
   const [state, setState] = useState({ status: 'loading' })
@@ -57,8 +56,8 @@ function useBrain() {
       document.removeEventListener('visibilitychange', changed)
     }
   }, [])
-  const reread = (brain) => {
-    if (brain) setState((s) => ({ ...s, data: { ...s.data, config: { ...s.data.config, state: brain } } }))
+  const reread = (change) => {
+    if (change) setState((s) => ({ ...s, data: { ...s.data, ...change(s.data) } }))
     start.current(true)
   }
   return [state, () => start.current(), reread]
@@ -115,30 +114,73 @@ function noSwitch({ program, config }) {
 }
 
 /**
- * The on/off switch (T144, FR-144): one confirm, then one call that runs the installed `easy-brain on` or `off`. The state shown is
- * the one easy-brain's file holds: read again after the call, also when it failed.
+ * One confirm step. The focus is on its heading, never on the button that acts, and Escape is Cancel. `careful`, for a start or a stop:
+ * that button takes no click so soon after the step opened, or after another such click (see TOO_SOON_MS).
  */
-function Switch({ data, reread }) {
-  const [asked, setAsked] = useState(null) // 'on' or 'off' while its confirm is open
+function Ask({ title, action, doing, careful = false, busy, onGo, onCancel, children }) {
+  const id = useId()
+  const heading = useRef(null)
+  const clicked = useRef(0)
+  useEffect(() => {
+    heading.current.focus()
+    clicked.current = performance.now()
+  }, [])
+  const go = () => {
+    const now = performance.now()
+    const tooSoon = careful && now - clicked.current < TOO_SOON_MS
+    clicked.current = now
+    if (!tooSoon) onGo()
+  }
+  return (
+    <div
+      className="card brain-confirm"
+      role="group"
+      aria-labelledby={id}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !busy) onCancel()
+      }}
+    >
+      <h2 id={id} ref={heading} tabIndex={-1}>
+        {title}
+      </h2>
+      {children}
+      <div className="actions">
+        <button type="button" className="primary" disabled={busy} onClick={go}>
+          {busy ? doing : action}
+        </button>
+        <button type="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** A failed start or stop in words. With no status, or after the server's own crash, nobody looked at what is there now. */
+const notDone = (e, what, did) => (e.status && e.status !== 500 ? `Could not ${what}: ${e.message}` : `It is not known whether ${did}: the app did not answer. Look at its state before you try again.`)
+
+/**
+ * A state and the button that changes it. `next`, null for no button: {action, title, text, doing, careful, act, failed}. `act()` makes the one
+ * call and gives the change to show at once; `failed(error)` gives its words. What was asked stays what is sent, whatever a refresh brings.
+ */
+function Control({ state, next, off, reread, children }) {
+  const [asked, setAsked] = useState(null) // the `next` of the click, while its confirm is open
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const id = useId()
-  const heading = useRef(null)
   const button = useRef(null)
   const wasAsked = useRef(false)
   useEffect(() => {
-    if (asked) heading.current?.focus()
-    else if (wasAsked.current) button.current?.focus()
+    if (!asked && wasAsked.current) button.current?.focus()
     wasAsked.current = asked !== null
   }, [asked])
 
-  const turn = async () => {
+  const go = async () => {
     setBusy(true)
     try {
-      const { state } = await turnBrain(asked === 'on')
-      reread(state)
+      reread(await asked.act())
     } catch (e) {
-      setError(`Could not turn the brain ${asked}: ${e.message}`)
+      setError(asked.failed(e))
       reread()
     }
     setBusy(false)
@@ -147,42 +189,32 @@ function Switch({ data, reread }) {
 
   if (asked) {
     return (
-      <div className="card brain-confirm" role="group" aria-labelledby={id}>
-        <h2 id={id} ref={heading} tabIndex={-1}>{`Turn the brain ${asked}?`}</h2>
-        <p>
-          {asked === 'off' ? 'easy-brain stops starting and sending work until you turn it on again.' : 'easy-brain may start and send work again.'} Sessions that are
-          already running keep running.
-        </p>
-        <div className="actions">
-          <button type="button" className="primary" disabled={busy} onClick={turn}>
-            {busy ? `Turning ${asked}…` : `Turn ${asked}`}
-          </button>
-          <button type="button" disabled={busy} onClick={() => setAsked(null)}>
-            Cancel
-          </button>
-        </div>
-      </div>
+      <Ask {...asked} busy={busy} onGo={go} onCancel={() => setAsked(null)}>
+        <p>{asked.text}</p>
+      </Ask>
     )
   }
-  const reason = noSwitch(data)
-  const next = data.config.state === 'on' ? 'off' : 'on'
   return (
-    <div className="brain-switch">
-      <button
-        type="button"
-        ref={button}
-        disabled={reason !== null}
-        aria-describedby={reason ? id : undefined}
-        onClick={() => {
-          setError('')
-          setAsked(next)
-        }}
-      >
-        Turn the brain {data.config.status === 'ok' ? next : 'on or off'}
-      </button>
-      {reason && (
+    <div className="brain-control">
+      {state && <strong>{state}</strong>}
+      {next && (
+        <button
+          type="button"
+          ref={button}
+          disabled={Boolean(off)}
+          aria-describedby={off ? id : undefined}
+          onClick={() => {
+            setError('')
+            setAsked(next)
+          }}
+        >
+          {next.action}
+        </button>
+      )}
+      {children}
+      {off && (
         <span id={id} className="muted">
-          {reason}
+          {off}
         </span>
       )}
       {error && (
@@ -194,23 +226,78 @@ function Switch({ data, reread }) {
   )
 }
 
-/** The brain chat (T145, FR-145): opened in Live when it is in the live list, else the command that starts it, to copy. */
-function Chat({ id, onOpen }) {
-  if (id) {
-    return (
-      <div className="brain-chat">
+/**
+ * Pause and Resume (T144, FR-144; named so by T150): one confirm, then one call that runs the installed `easy-brain off` or `on`. The
+ * state shown is the one easy-brain's file holds: read again after the call, also when it failed.
+ */
+function Switch({ data, reread }) {
+  const { status, state } = data.config
+  const turn = (on) => async () => {
+    const answer = await turnBrain(on)
+    return ({ config }) => ({ config: { ...config, state: answer.state } })
+  }
+  const pause = {
+    action: 'Pause',
+    title: 'Pause the brain?',
+    text: 'easy-brain stops starting and sending work until you press Resume. Sessions that are already running keep running.',
+    doing: 'Pausing…',
+    act: turn(false),
+    failed: (e) => `Could not pause the brain: ${e.message}`,
+  }
+  const resume = {
+    action: 'Resume',
+    title: 'Resume the brain?',
+    text: 'easy-brain may start and send work again. Sessions that are already running keep running.',
+    doing: 'Resuming…',
+    act: turn(true),
+    failed: (e) => `Could not resume the brain: ${e.message}`,
+  }
+  const next = status !== 'ok' ? { action: 'Pause or Resume' } : state === 'on' ? pause : resume
+  return <Control state={status === 'ok' ? `Brain: ${state.toUpperCase()}` : null} next={next} off={noSwitch(data)} reread={reread} />
+}
+
+const CHAT_STATE = new Map([[true, 'Chat: running'], [false, 'Chat: not running']])
+
+/**
+ * The brain chat: opened in Live when it is in the live list (T145, FR-145), and started or stopped (T150, FR-150) by one confirmed call that
+ * runs the installed `easy-brain chat --detach` or `chat --stop`. `chat_runs` is what the app sees in the processes, null when it cannot see it.
+ */
+function Chat({ data, reread, onOpen }) {
+  const { chat: id, chat_runs: runs, config, program } = data
+  const to = (run) => async () => {
+    const answer = await runBrainChat(run)
+    return () => ({ chat_runs: answer.runs })
+  }
+  const stop = {
+    action: 'Stop chat',
+    title: 'Stop the brain chat?',
+    text: 'The chat ends, with its loop and any helper job it runs. Ticket windows go on, and nobody answers them until the chat starts again.',
+    doing: 'Stopping…',
+    careful: true,
+    act: to(false),
+    failed: (e) => notDone(e, 'stop the brain chat', 'the brain chat was stopped'),
+  }
+  const paused = config.state === 'off' ? ' The brain is paused: the chat starts no work until you press Resume.' : ''
+  const start = {
+    action: 'Start chat',
+    title: 'Start the brain chat?',
+    text: `easy-brain opens the chat in a terminal session of its own, which goes on when this app ends. Its loop then starts and answers work.${paused}`,
+    doing: 'Starting…',
+    careful: true,
+    act: to(true),
+    failed: (e) => notDone(e, 'start the brain chat', 'the brain chat was started'),
+  }
+  const known = CHAT_STATE.has(runs)
+  return (
+    <Control state={CHAT_STATE.get(runs) ?? 'Chat: not known'} next={known ? (runs ? stop : start) : null} off={known && !program ? NO_PROGRAM : null} reread={reread}>
+      {id && (
         <button type="button" onClick={() => onOpen(id)}>
           Open the brain chat
         </button>
-      </div>
-    )
-  }
-  return (
-    <div className="brain-chat copy-command">
-      <p>No brain chat seen in Live</p>
-      <p className="muted">To start it, run this in a terminal.</p>
-      <CopyLine line="easy-brain chat" />
-    </div>
+      )}
+      {!known && <span className="muted">It cannot be seen whether a brain chat runs: easy-brain&apos;s config.json or this computer&apos;s processes cannot be read.</span>}
+      {runs && !id && <span className="muted">Not seen in Live: it has just started, or its Claude account is not one this app follows.</span>}
+    </Control>
   )
 }
 
@@ -229,7 +316,7 @@ function noBox({ program, requests }) {
 /** Why an open request or a sent answer waits, as far as it is known (FR-148). One that was picked up comes back by itself when its chat has ended. */
 function waits(state, config, loop) {
   const reasons = []
-  if (state === 'sent' && config.state === 'off') reasons.push('The brain is paused: turn it on and it picks this up.')
+  if (state === 'sent' && config.state === 'off') reasons.push('The brain is paused: press Resume and it picks this up.')
   if (state !== 'done' && loop.stopped) reasons.push('The loop has stopped, so the brain chat may not be running.')
   return reasons.join(' ')
 }
@@ -836,9 +923,10 @@ const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window 
 
 /**
  * `rows`: one list of cells per row, the first names the row. On a narrow screen brain.css stacks each row as label and
- * value lines; the roles keep it a table for a screen reader when its boxes are no table boxes.
+ * value lines; the roles keep it a table for a screen reader when its boxes are no table boxes. `keys`: what each row is, when rows can
+ * change places while one of them is in use.
  */
-function Table({ head, rows }) {
+function Table({ head, rows, keys }) {
   return (
     <div className="table-wrap table-frame">
       <table role="table">
@@ -853,7 +941,7 @@ function Table({ head, rows }) {
         </thead>
         <tbody role="rowgroup">
           {rows.map(([name, ...cells], i) => (
-            <tr key={i} role="row">
+            <tr key={keys?.[i] ?? i} role="row">
               <th scope="row" role="rowheader" data-label={head[0]}>
                 {name}
               </th>
@@ -872,25 +960,146 @@ function Table({ head, rows }) {
 
 const More = ({ shown, total }) => (total > shown ? <p className="footnote">{`The first ${shown} of ${total} are shown.`}</p> : null)
 
-function Windows({ at, windows, windows_total: total }) {
+const STATE_WORD = { stopped: 'stopped by you' }
+
+/** What the owner can do with a window, by its state. */
+const WINDOW_ACT = {
+  running: {
+    action: 'Stop',
+    run: false,
+    doing: 'Stopping…',
+    did: 'stopped',
+    done: 'is stopped.',
+    text: 'The step it works on now is lost. Its files stay, also the uncommitted ones. The brain does not open it again until you press Start.',
+  },
+  stopped: {
+    action: 'Start',
+    run: true,
+    doing: 'Starting…',
+    did: 'started',
+    done: 'runs again.',
+    text: 'easy-brain opens its session again, with its files as they are now. It needs a free slot.',
+  },
+}
+
+/** What can be done with this window, or null: never with a hidden name or with no start time (FR-147, FR-150). */
+function windowAct({ name, repo, ticket, started, state }) {
+  const named = ![name, repo, ticket].some((part) => part?.hidden)
+  return named && typeof started === 'number' && Object.hasOwn(WINDOW_ACT, state) ? WINDOW_ACT[state] : null
+}
+
+/** Why the open confirmation `asked` ends, or null: its window must be in the list, be the same one, and be in the state the owner saw. */
+function windowOver(asked, { status, windows }) {
+  if (status !== 'ok') return 'cannot be seen now.'
+  const now = windows.find((w) => w.name === asked.name)
+  if (!now) return 'is no longer in this list.'
+  if (now.started !== asked.started) return 'was replaced meanwhile.'
+  if (now.state === asked.state) return null
+  return asked.state === 'running' ? 'does not run any more.' : 'is not stopped any more.'
+}
+
+/**
+ * The windows of the last loop turn, and Stop or Start in the row of one (T150, FR-150): one confirm step at a time, above the table, then one
+ * call that runs the installed `easy-brain stop` or `resume` for that window.
+ */
+function Windows({ data, reread }) {
+  const { checkpoint, config, program } = data
+  const { status, at, windows = [], windows_total: total } = checkpoint
+  const [asked, setAsked] = useState(null) // the window as it stood at the click, and `at`
+  const [said, setSaid] = useState(null) // {text, bad}: what came of the last one
+  const [busy, setBusy] = useState(false)
+  const opener = useRef(null)
+  const line = useRef(null)
+  const id = useId()
+
+  const ended = asked && !busy ? windowOver(asked, checkpoint) : null
+  useEffect(() => {
+    if (!ended) return
+    setSaid({ text: `${asked.name} ${ended} Nothing was done.`, bad: true })
+    setAsked(null)
+  }, [ended, asked])
+  useEffect(() => {
+    if (said && document.activeElement === document.body) line.current?.focus() // the confirm step had the focus
+  }, [said])
+
+  const act = asked && WINDOW_ACT[asked.state]
+  const go = async () => {
+    setBusy(true)
+    try {
+      await runBrainWindow(asked, act.run)
+      setSaid({ text: `${asked.name} ${act.done}` })
+    } catch (e) {
+      setSaid({ text: notDone(e, `${act.action.toLowerCase()} ${asked.name}`, `${asked.name} was ${act.did}`), bad: true })
+    }
+    setBusy(false)
+    setAsked(null)
+    reread()
+  }
+  const cancel = () => {
+    setAsked(null)
+    opener.current?.focus()
+  }
+
+  const acts = windows.map(windowAct)
+  const paused = config.state === 'off' && acts.some((a) => a?.run)
+  const off = (a) => !program || (a.run && paused)
+  const reason = !program ? NO_PROGRAM : paused ? 'The brain is paused: press Resume first.' : null
+  const files = (asked && windows.find((w) => w.name === asked.name)) ?? asked
   return (
-    <>
-      <p className="muted">As of {when(at)}</p>
-      {windows.length === 0 ? (
-        <p className="muted">No window was open.</p>
-      ) : (
+    <section className="card" aria-labelledby="brain-windows">
+      <h2 id="brain-windows">Windows</h2>
+      {said && (
+        <p ref={line} tabIndex={-1} role={said.bad ? 'alert' : 'status'} className={said.bad ? 'brain-said field-error' : 'brain-said'}>
+          {said.text}
+        </p>
+      )}
+      {asked && !ended && (
+        <Ask key={`${asked.name} ${asked.started} ${asked.state}`} title={`${act.action} ${asked.name}?`} action={act.action} doing={act.doing} careful busy={busy} onGo={go} onCancel={cancel}>
+          <p>{`State: ${STATE_WORD[asked.state] ?? asked.state}. Uncommitted files: ${files.uncommitted ?? 'unknown'}. As of ${when(at ?? asked.at)}.`}</p>
+          <p>{act.text}</p>
+        </Ask>
+      )}
+      {status !== 'ok' && <p className="muted">{why(status)[1]('checkpoint.json')}</p>}
+      {status === 'ok' && <p className="muted">As of {when(at)}</p>}
+      {status === 'ok' && windows.length === 0 && <p className="muted">No window was open.</p>}
+      {reason && acts.some(Boolean) && (
+        <p id={id} className="muted">
+          {reason}
+        </p>
+      )}
+      {windows.length > 0 && (
         <Table
-          head={['Window', 'State', 'Branch', 'Uncommitted files']}
-          rows={windows.map((w) => [
+          head={['Window', 'State', 'Branch', 'Uncommitted files', ...(acts.some(Boolean) ? ['Action'] : [])]}
+          keys={windows.map((w, i) => (w.name.hidden ? `#${i}` : w.name))}
+          rows={windows.map((w, i) => [
             <Name value={w.name} />,
-            <span className={STATE_CHIP[w.state] ?? 'chip'}>{w.state}</span>,
+            <span className={STATE_CHIP[w.state] ?? 'chip'}>{STATE_WORD[w.state] ?? w.state}</span>,
             <Name value={w.branch ?? 'none'} />,
             w.uncommitted ?? 'unknown',
+            ...(acts.some(Boolean)
+              ? [
+                  acts[i] && (
+                    <button
+                      type="button"
+                      aria-label={`${acts[i].action} ${w.name}`}
+                      aria-describedby={off(acts[i]) ? id : undefined}
+                      disabled={busy || off(acts[i])}
+                      onClick={(e) => {
+                        opener.current = e.currentTarget
+                        setSaid(null)
+                        setAsked({ ...w, at })
+                      }}
+                    >
+                      {acts[i].action}
+                    </button>
+                  ),
+                ]
+              : []),
           ])}
         />
       )}
       <More shown={windows.length} total={total} />
-    </>
+    </section>
   )
 }
 
@@ -930,15 +1139,13 @@ function Page({ data, reread, onOpenSession }) {
     <>
       <Tiles config={config} loop={loop} questions={questions} />
       <Switch data={data} reread={reread} />
-      <Chat id={data.chat} onOpen={onOpenSession} />
+      <Chat data={data} reread={reread} onOpen={onOpenSession} />
       <Requests data={data} reread={reread} />
       <NeedsYou data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={(config.repos ?? []).filter((name) => !name.hidden)} />
       </Card>
-      <Card id="brain-windows" title="Windows" part={checkpoint} file="checkpoint.json">
-        <Windows {...checkpoint} />
-      </Card>
+      <Windows data={data} reread={reread} />
       <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl">
         <Restarts {...restarts} />
       </Card>
@@ -951,7 +1158,7 @@ function Page({ data, reread, onOpenSession }) {
 
 /**
  * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, its on/off switch (T144, FR-144), the way to the brain
- * chat (T145, FR-145), the request box (T148, FR-148) and the approval box (T149, FR-149). `onOpenSession(id)` opens Live on that session. It keeps nothing.
+ * chat (T145, FR-145), the request box (T148, FR-148), the approval box (T149, FR-149), and a start and a stop of the chat and of one window (T150, FR-150). `onOpenSession(id)` opens Live on that session. It keeps nothing.
  */
 export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()

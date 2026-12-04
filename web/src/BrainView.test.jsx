@@ -12,6 +12,7 @@ const brain = (over = {}) => ({
   folder: 'ok',
   program: true,
   chat: null,
+  chat_runs: false,
   config: { status: 'ok', state: 'on', repos: ['easy-kit', 'easy-personal-mcp'], repos_total: 2 },
   loop: { status: 'ok', at: minutesAgo(3), stopped: false, running: 2, waiting: 4 },
   checkpoint: {
@@ -383,26 +384,11 @@ describe('the brain chat (T145, FR-145)', () => {
     expect(f).toHaveBeenCalledTimes(1) // the read only
   })
 
-  it('with no chat it says so and gives the command to copy; nothing runs', async () => {
-    const f = stub()
-    const writeText = vi.fn(async () => {})
-    vi.stubGlobal('navigator', { clipboard: { writeText } })
-    render(<BrainView onOpenSession={vi.fn()} />)
-    expect(await screen.findByText('No brain chat seen in Live')).toBeInTheDocument()
+  it.each([[true], [false], [null]])('with no chat in Live (runs: %s) there is no such button, and no command to copy', async (runs) => {
+    await show(brain({ chat_runs: runs }))
     expect(button()).toBeNull()
-    expect(screen.getByText('easy-brain chat')).toBeInTheDocument()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })))
-    expect(writeText.mock.calls).toEqual([['easy-brain chat']])
-    expect(screen.getByText('Copied')).toBeInTheDocument()
-    expect(f).toHaveBeenCalledTimes(1)
-  })
-
-  it('a blocked clipboard shows the command selected', async () => {
-    vi.stubGlobal('navigator', { clipboard: { writeText: async () => Promise.reject(new Error('no')) } })
-    await show()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })))
-    expect(screen.getByRole('textbox', { name: 'Command to copy' })).toHaveValue('easy-brain chat')
-    expect(screen.getByRole('textbox', { name: 'Command to copy' })).toHaveFocus()
+    expect(screen.queryByText('easy-brain chat')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull()
   })
 })
 
@@ -426,8 +412,8 @@ describe('the on/off switch (T144, FR-144)', () => {
   }
 
   it.each([
-    ['on', 'Turn the brain off', 'Turn off', false, 'Off'],
-    ['off', 'Turn the brain on', 'Turn on', true, 'On'],
+    ['on', 'Pause', 'Pause', false, 'Off'],
+    ['off', 'Resume', 'Resume', true, 'On'],
   ])('from %s: asks once, sends one confirmed call and shows the state that was read again', async (from, first, confirm, on, shown) => {
     const server = serve(({ on }) => {
       server.state = on ? 'on' : 'off'
@@ -436,10 +422,10 @@ describe('the on/off switch (T144, FR-144)', () => {
     await open()
     await click(first)
     expect(server.posts()).toHaveLength(0)
-    const ask = screen.getByRole('group', { name: `${first}?` })
-    expect(ask).toHaveTextContent(on ? 'easy-brain may start and send work again.' : 'easy-brain stops starting and sending work until you turn it on again.')
+    const ask = screen.getByRole('group', { name: `${first} the brain?` })
+    expect(ask).toHaveTextContent(on ? 'easy-brain may start and send work again.' : 'easy-brain stops starting and sending work until you press Resume.')
     expect(ask).toHaveTextContent('Sessions that are already running keep running.')
-    expect(screen.getByRole('heading', { name: `${first}?` })).toHaveFocus()
+    expect(screen.getByRole('heading', { name: `${first} the brain?` })).toHaveFocus()
     const gets = server.gets()
     await click(confirm)
     expect(server.posts()).toEqual([
@@ -448,49 +434,49 @@ describe('the on/off switch (T144, FR-144)', () => {
     expect(await region('Brain')).toHaveTextContent(shown)
     expect(server.gets()).toBe(gets + 1)
     expect(screen.queryByRole('group')).toBeNull()
-    expect(button(on ? 'Turn the brain off' : 'Turn the brain on')).toHaveFocus()
+    expect(button(on ? 'Pause' : 'Resume')).toHaveFocus()
   })
 
   it('Cancel sends nothing and gives the focus back', async () => {
     const server = serve()
     await open()
-    await click('Turn the brain off')
+    await click('Pause')
     await click('Cancel')
     expect(server.posts()).toHaveLength(0)
     expect(screen.queryByRole('group')).toBeNull()
     expect(await region('Brain')).toHaveTextContent('On')
-    expect(button('Turn the brain off')).toHaveFocus()
+    expect(button('Pause')).toHaveFocus()
   })
 
   it('a failure is said in words and the page shows the state that is really there', async () => {
     const server = serve(() => failed(502, 'easy-brain ran, but its state did not change'))
     await open()
-    await click('Turn the brain off')
-    await click('Turn off')
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not turn the brain off: easy-brain ran, but its state did not change')
+    await click('Pause')
+    await click('Pause')
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not pause the brain: easy-brain ran, but its state did not change')
     expect(await region('Brain')).toHaveTextContent('On')
     // the next try starts clean; this time the run was stopped after it had changed the state
     server.post = () => {
       server.state = 'off'
       return failed(504, 'easy-brain did not finish in time and was stopped')
     }
-    await click('Turn the brain off')
+    await click('Pause')
     expect(screen.queryByRole('alert')).toBeNull()
-    await click('Turn off')
+    await click('Pause')
     expect(screen.getByRole('alert')).toHaveTextContent('did not finish in time')
     expect(await region('Brain')).toHaveTextContent('Off')
-    expect(button('Turn the brain on')).toBeEnabled()
+    expect(button('Resume')).toBeEnabled()
   })
 
   it('cannot be pressed twice while the call is open, and says that it works', async () => {
     let end
     const server = serve(() => new Promise((resolve) => (end = resolve)))
     await open()
-    await click('Turn the brain off')
-    await click('Turn off')
-    expect(button('Turning off…')).toBeDisabled()
+    await click('Pause')
+    await click('Pause')
+    expect(button('Pausing…')).toBeDisabled()
     expect(button('Cancel')).toBeDisabled()
-    await click('Turning off…')
+    await click('Pausing…')
     expect(server.posts()).toHaveLength(1)
     server.state = 'off'
     await act(async () => end(reply({ state: 'off' })))
@@ -508,17 +494,17 @@ describe('the on/off switch (T144, FR-144)', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => (late = resolve))))
     await click('Refresh')
     vi.stubGlobal('fetch', fetchNow)
-    await click('Turn the brain off')
-    await click('Turn off')
+    await click('Pause')
+    await click('Pause')
     await act(async () => late(reply(brain({ config: config('on') }))))
     expect(await region('Brain')).toHaveTextContent('Off')
   })
 
   it.each([
-    ['no program', { program: false }, 'Turn the brain off', 'easy-brain was not found'],
-    ['no config.json', { config: { status: 'missing' } }, 'Turn the brain on or off', 'easy-brain has not written config.json yet'],
-    ['a newer config.json', { config: { status: 'unsupported' } }, 'Turn the brain on or off', 'config.json is in a newer format'],
-    ['a damaged config.json', { config: { status: 'unreadable' } }, 'Turn the brain on or off', 'config.json is damaged'],
+    ['no program', { program: false }, 'Pause', 'easy-brain was not found'],
+    ['no config.json', { config: { status: 'missing' } }, 'Pause or Resume', 'easy-brain has not written config.json yet'],
+    ['a newer config.json', { config: { status: 'unsupported' } }, 'Pause or Resume', 'config.json is in a newer format'],
+    ['a damaged config.json', { config: { status: 'unreadable' } }, 'Pause or Resume', 'config.json is damaged'],
   ])('%s: the switch is disabled, with the reason beside it', async (_, over, name, reason) => {
     await show(brain(over))
     expect(button(name)).toBeDisabled()
@@ -719,7 +705,7 @@ describe('the request box (T148, FR-148)', () => {
   })
 
   describe('why a request waits', () => {
-    const PAUSED = 'The brain is paused: turn it on and it picks this up.'
+    const PAUSED = 'The brain is paused: press Resume and it picks this up.'
     const STOPPED = 'The loop has stopped, so the brain chat may not be running.'
     const config = { ...brain().config, state: 'off' }
     const loop = (stopped) => ({ ...brain().loop, stopped })
@@ -1079,7 +1065,7 @@ describe('the approval box (T149, FR-149)', () => {
     })
 
     it.each([
-      ['the brain is paused', { config: { ...brain().config, state: 'off' } }, 'The brain is paused: turn it on and it picks this up.'],
+      ['the brain is paused', { config: { ...brain().config, state: 'off' } }, 'The brain is paused: press Resume and it picks this up.'],
       ['the loop has stopped', { loop: { ...brain().loop, stopped: true } }, 'The loop has stopped, so the brain chat may not be running.'],
     ])('says why it waits when %s', async (_, over, said) => {
       await show(brain({ ...over, questions: listed([item({ state: 'answered', answer: 'Wait' }), item({ id: 'Q8' })]) }))
@@ -1176,6 +1162,311 @@ describe('the approval box (T149, FR-149)', () => {
       expect(screen.getByRole('textbox', { name: 'Your answer to Q7' })).toBe(box)
       expect(box).toHaveValue('half')
       expect(box).toHaveFocus()
+    })
+  })
+})
+
+describe('start and stop (T150, FR-150)', () => {
+  const failed = (status, error) => ({ ok: false, status, json: async () => ({ error }) })
+  const one = (over = {}) => ({ name: 'kit/T1', repo: 'kit', ticket: 'T1', branch: 'T1-fix', uncommitted: 3, state: 'running', started: 1764800000, ...over })
+  const mcp = (over = {}) => one({ name: 'mcp', repo: 'mcp', ticket: null, ...over })
+  const config = (state) => ({ status: 'ok', state, repos: [], repos_total: 0 })
+  let late = 0 // as in the approval box: this clock stands still, and goes on before each click that acts
+  beforeEach(() => {
+    vi.spyOn(performance, 'now').mockImplementation(() => late)
+  })
+  afterEach(() => vi.mocked(performance.now).mockRestore())
+
+  const answer = (over, windows) => {
+    const base = brain()
+    return brain({ checkpoint: { ...base.checkpoint, windows, windows_total: windows.length }, ...over })
+  }
+  /** A server whose `GET` answers `server.over` and `server.windows`; `server.post` answers a start or a stop. */
+  const serve = async (over, post = () => reply({}), windows = [one()]) => {
+    const server = { over, windows, post }
+    const f = vi.fn(async (path, options) => (options?.method === 'POST' ? server.post(JSON.parse(options.body)) : reply(answer(server.over, server.windows))))
+    vi.stubGlobal('fetch', f)
+    server.posts = () => f.mock.calls.filter(([, options]) => options?.method === 'POST').map(([path, { body }]) => [path, JSON.parse(body)])
+    render(<BrainView onOpenSession={vi.fn()} />)
+    await region('Brain')
+    return server
+  }
+  const button = (name) => screen.getByRole('button', { name })
+  const press = (name) => act(async () => fireEvent.click(button(name)))
+  const confirm = (name) => {
+    late += 1000
+    return press(name)
+  }
+  const refresh = () => press('Refresh')
+  const ask = (name) => screen.getByRole('group', { name })
+  const asks = () => [...document.querySelectorAll('.brain-confirm')]
+  const row = (name) => within(screen.getByRole('region', { name: 'Windows' })).getByRole('row', { name })
+  const escape = () => act(async () => fireEvent.keyDown(document.activeElement, { key: 'Escape' }))
+
+  describe('the three controls', () => {
+    it('stand apart, each beside its state, and there is no button for everything', async () => {
+      await serve({ chat_runs: true })
+      expect(screen.getByText('Brain: ON').parentElement).toContainElement(button('Pause'))
+      expect(screen.getByText('Chat: running').parentElement).toContainElement(button('Stop chat'))
+      expect(screen.queryByRole('button', { name: 'Start chat' })).toBeNull()
+      expect(screen.queryByRole('button', { name: /everything|\ball\b/i })).toBeNull()
+    })
+
+    it('say a paused brain and no chat', async () => {
+      await serve({ chat_runs: false, config: config('off') })
+      expect(screen.getByText('Brain: OFF').parentElement).toContainElement(button('Resume'))
+      expect(screen.getByText('Chat: not running').parentElement).toContainElement(button('Start chat'))
+      expect(screen.queryByRole('button', { name: 'Stop chat' })).toBeNull()
+    })
+  })
+
+  describe('the brain chat', () => {
+    it('is stopped after one confirmation that says what ends and what goes on', async () => {
+      const server = await serve({ chat_runs: true, chat: 'chat-1' }, () => {
+        server.over = { chat_runs: false }
+        return reply({ runs: false })
+      })
+      expect(button('Open the brain chat')).toBeEnabled()
+      await press('Stop chat')
+      expect(server.posts()).toEqual([])
+      const card = ask('Stop the brain chat?')
+      expect(card).toHaveTextContent('The chat ends, with its loop and any helper job it runs. Ticket windows go on, and nobody answers them until the chat starts again.')
+      expect(within(card).getByRole('heading')).toHaveFocus()
+      await confirm('Stop chat')
+      expect(server.posts()).toEqual([['/api/brain/chat', { run: false, confirmed: true }]])
+      expect(screen.getByText('Chat: not running')).toBeInTheDocument()
+      expect(button('Start chat')).toHaveFocus()
+    })
+
+    it('is started after one confirmation', async () => {
+      const server = await serve({ chat_runs: false }, () => {
+        server.over = { chat_runs: true }
+        return reply({ runs: true })
+      })
+      await press('Start chat')
+      expect(ask('Start the brain chat?')).toHaveTextContent('goes on when this app ends')
+      await confirm('Start chat')
+      expect(server.posts()).toEqual([['/api/brain/chat', { run: true, confirmed: true }]])
+      expect(screen.getByText('Chat: running').parentElement).toHaveTextContent('Not seen in Live')
+      expect(button('Stop chat')).toHaveFocus()
+    })
+
+    it('a chat that ends under an open Stop confirmation never turns it into a Start', async () => {
+      const server = await serve({ chat_runs: true }, () => reply({ runs: false }))
+      await press('Stop chat')
+      server.over = { chat_runs: false }
+      await refresh()
+      await confirm('Stop chat')
+      expect(server.posts()).toEqual([['/api/brain/chat', { run: false, confirmed: true }]])
+    })
+
+    it.each([
+      ['Cancel', () => press('Cancel')],
+      ['Escape', escape],
+    ])('%s sends nothing and gives the focus back', async (_, cancel) => {
+      const server = await serve({ chat_runs: true })
+      await press('Stop chat')
+      await cancel()
+      expect(asks()).toEqual([])
+      expect(button('Stop chat')).toHaveFocus()
+      expect(server.posts()).toEqual([])
+    })
+
+    it('a run of fast clicks stops nothing', async () => {
+      const server = await serve({ chat_runs: true })
+      await press('Stop chat')
+      for (let n = 0; n < 4; n++) {
+        late += 600
+        await press('Stop chat')
+      }
+      expect(server.posts()).toEqual([])
+      await confirm('Stop chat')
+      expect(server.posts()).toHaveLength(1)
+    })
+
+    it('says a failure in words, and shows the state that is really there', async () => {
+      const server = await serve({ chat_runs: true }, () => failed(502, 'easy-brain did not do it. A brain chat still runs'))
+      await press('Stop chat')
+      await confirm('Stop chat')
+      expect(screen.getByRole('alert')).toHaveTextContent('Could not stop the brain chat: easy-brain did not do it. A brain chat still runs')
+      expect(screen.getByText('Chat: running')).toBeInTheDocument()
+      server.post = () => Promise.reject(new TypeError('Failed to fetch'))
+      await press('Stop chat')
+      expect(screen.queryByRole('alert')).toBeNull()
+      await confirm('Stop chat')
+      expect(screen.getByRole('alert')).toHaveTextContent('It is not known whether the brain chat was stopped: the app did not answer.')
+    })
+
+    it('not known: no Start and no Stop, and why', async () => {
+      await serve({ chat_runs: null })
+      expect(screen.getByText('Chat: not known').parentElement).toHaveTextContent("easy-brain's config.json or this computer's processes cannot be read")
+      expect(screen.queryByRole('button', { name: /chat/i })).toBeNull()
+    })
+
+    it('with no program the button is off, with the reason', async () => {
+      await serve({ chat_runs: false, program: false })
+      expect(button('Start chat')).toBeDisabled()
+      expect(button('Start chat')).toHaveAccessibleDescription(expect.stringContaining('easy-brain was not found'))
+    })
+  })
+
+  describe('one window', () => {
+    it('is stopped after a confirmation that names it, its state, its files and their time', async () => {
+      const server = await serve(
+        {},
+        () => {
+          server.windows = [mcp(), one({ state: 'stopped' })] // easy-brain puts it last
+          return reply({ state: 'stopped' })
+        },
+        [one(), mcp()],
+      )
+      await press('Stop kit/T1')
+      expect(server.posts()).toEqual([])
+      const card = ask('Stop kit/T1?')
+      expect(card).toHaveTextContent(/State: running\. Uncommitted files: 3\. As of 45 min ago \(/)
+      expect(card).toHaveTextContent('The step it works on now is lost. Its files stay, also the uncommitted ones. The brain does not open it again until you press Start.')
+      expect(within(card).getByRole('heading')).toHaveFocus()
+      await confirm('Stop')
+      expect(server.posts()).toEqual([['/api/brain/window', { window: 'kit/T1', started: 1764800000, run: false, confirmed: true }]])
+      expect(screen.getByText('kit/T1 is stopped.')).toHaveFocus()
+      expect(row(/kit\/T1/)).toHaveTextContent('stopped by you')
+      expect(within(row(/kit\/T1/)).getByRole('button')).toHaveAccessibleName('Start kit/T1')
+    })
+
+    it('that was stopped goes on after a confirmation', async () => {
+      const server = await serve(
+        {},
+        () => {
+          server.windows = [one({ started: 1764800060 })]
+          return reply({ state: 'running' })
+        },
+        [one({ state: 'stopped' })],
+      )
+      await press('Start kit/T1')
+      expect(ask('Start kit/T1?')).toHaveTextContent('It needs a free slot.')
+      await confirm('Start')
+      expect(server.posts()).toEqual([['/api/brain/window', { window: 'kit/T1', started: 1764800000, run: true, confirmed: true }]])
+      expect(screen.getByText('kit/T1 runs again.')).toHaveFocus()
+      expect(button('Stop kit/T1')).toBeEnabled()
+    })
+
+    it('says "unknown" for files that are not known, never 0', async () => {
+      await serve({}, undefined, [one({ uncommitted: null })])
+      await press('Stop kit/T1')
+      expect(ask('Stop kit/T1?')).toHaveTextContent('Uncommitted files: unknown.')
+    })
+
+    it.each([
+      ['Cancel', () => press('Cancel')],
+      ['Escape', escape],
+    ])('%s sends nothing and gives the focus back', async (_, cancel) => {
+      const server = await serve({})
+      await press('Stop kit/T1')
+      await cancel()
+      expect(asks()).toEqual([])
+      expect(button('Stop kit/T1')).toHaveFocus()
+      expect(server.posts()).toEqual([])
+    })
+
+    it('a run of fast clicks stops nothing, also when it goes over two rows', async () => {
+      const server = await serve({}, undefined, [one(), mcp()])
+      await press('Stop kit/T1')
+      late += 600
+      await press('Stop mcp')
+      expect(asks()).toEqual([ask('Stop mcp?')])
+      expect(within(ask('Stop mcp?')).getByRole('heading')).toHaveFocus()
+      late += 600
+      await press('Stop')
+      late += 600
+      await press('Stop')
+      expect(server.posts()).toEqual([])
+      await confirm('Stop')
+      expect(server.posts().map(([, body]) => body.window)).toEqual(['mcp'])
+    })
+
+    it.each([
+      ['replaced', [one({ started: 1764800001 })], 'kit/T1 was replaced meanwhile. Nothing was done.'],
+      ['gone', [], 'kit/T1 is no longer in this list. Nothing was done.'],
+      ['ended', [one({ state: 'ended' })], 'kit/T1 does not run any more. Nothing was done.'],
+    ])('a refresh that finds it %s closes the open confirmation with a note', async (_, windows, note) => {
+      const server = await serve({})
+      await press('Stop kit/T1')
+      server.windows = windows
+      await refresh()
+      expect(asks()).toEqual([])
+      expect(screen.getByText(note)).toHaveFocus()
+      expect(server.posts()).toEqual([])
+    })
+
+    it('a refresh that changes nothing about it keeps the confirmation, with the new count of files', async () => {
+      const server = await serve({})
+      await press('Stop kit/T1')
+      server.windows = [one({ uncommitted: 4 })]
+      await refresh()
+      expect(ask('Stop kit/T1?')).toHaveTextContent('Uncommitted files: 4.')
+    })
+
+    it('has no Stop and no Start with a hidden name, with no start time, or when it is lost or ended', async () => {
+      const hidden = { hidden: true }
+      await serve({}, undefined, [
+        one({ name: hidden, repo: hidden }),
+        one({ ticket: hidden }),
+        one({ name: 'kit/T2', started: null }),
+        one({ name: 'kit/T3', state: 'lost' }),
+        one({ name: 'kit/T4', state: 'ended' }),
+        one({ name: 'kit/T5', state: 'stopped', started: null }),
+      ])
+      expect(within(await region('Windows')).queryByRole('button')).toBeNull()
+    })
+
+    it('is not started while the brain is paused, with the reason; it can still be stopped', async () => {
+      await serve({ config: config('off') }, undefined, [one({ state: 'stopped' }), mcp()])
+      expect(button('Start kit/T1')).toBeDisabled()
+      expect(button('Start kit/T1')).toHaveAccessibleDescription('The brain is paused: press Resume first.')
+      expect(button('Stop mcp')).toBeEnabled()
+    })
+
+    it.each([
+      [409, 'there is no free slot for it now: wait until a session has ended, then start it again. The session was not started', 'Could not start kit/T1: there is no free slot for it now'],
+      [409, 'the brain is paused: resume it first. Nothing was done', 'Could not start kit/T1: the brain is paused'],
+      [504, 'easy-brain did not finish in time and was stopped. The session was not started', 'Could not start kit/T1: easy-brain did not finish in time'],
+      [500, 'internal error', 'It is not known whether kit/T1 was started: the app did not answer.'],
+    ])('a failure (%s) is said in words and the row shows the real state', async (status, error, said) => {
+      await serve({}, () => failed(status, error), [one({ state: 'stopped' })])
+      await press('Start kit/T1')
+      await confirm('Start')
+      expect(screen.getByRole('alert')).toHaveTextContent(said)
+      expect(row(/kit\/T1/)).toHaveTextContent('stopped by you')
+    })
+
+    it('a failure stays in words also when the file cannot be read after it', async () => {
+      const server = await serve({}, () => {
+        server.over = { checkpoint: { status: 'unreadable' } }
+        return failed(502, 'It is not known whether the session was started or stopped; look at its window')
+      })
+      await press('Stop kit/T1')
+      await confirm('Stop')
+      expect(screen.getByRole('alert')).toHaveTextContent('It is not known whether the session was started or stopped')
+      expect(await region('Windows')).toHaveTextContent('checkpoint.json is damaged')
+    })
+
+    it('one call goes out for two fast clicks, and nothing else can be pressed meanwhile', async () => {
+      let end
+      const server = await serve({}, () => new Promise((resolve) => (end = resolve)), [one(), mcp()])
+      await press('Stop kit/T1')
+      late += 1000
+      const stop = button('Stop')
+      await act(async () => {
+        stop.click()
+        stop.click()
+      })
+      expect(button('Stopping…')).toBeDisabled()
+      expect(button('Cancel')).toBeDisabled()
+      expect(button('Stop mcp')).toBeDisabled()
+      await act(async () => fireEvent.keyDown(stop, { key: 'Escape' }))
+      expect(ask('Stop kit/T1?')).toBeInTheDocument()
+      await act(async () => end(reply({ state: 'stopped' })))
+      expect(server.posts()).toHaveLength(1)
     })
   })
 })

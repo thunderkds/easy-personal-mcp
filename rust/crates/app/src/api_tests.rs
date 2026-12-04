@@ -2097,6 +2097,7 @@ fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
     put(
         "config.json",
         json!({"v": 1, "restart_cap_per_hour": 2, "state": "off",
+               "claude_path": "/w/PROGRAMMARK/claude",
                "repos": [{"name": "kit", "path": "/w/PATHMARK", "restart_tag": "none"}]})
         .to_string(),
     );
@@ -2138,7 +2139,7 @@ fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
 fn brain_checkpoint(v: i64, report: &str) -> String {
     json!({"v": v, "at": "2026-01-19T23:30:00Z", "report": report, "windows": [
         {"name": "kit/T1", "repo": "kit", "ticket": "T1", "session_id": "SESSIONMARK", "cwd": "/w/CWDMARK",
-         "branch": null, "head": "HEADMARK", "uncommitted": 0, "state": "lost"}]})
+         "branch": null, "head": "HEADMARK", "uncommitted": 0, "state": "lost", "started": 1768860000}]})
     .to_string()
 }
 
@@ -2153,11 +2154,12 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
             "folder": "ok",
             "program": false,
             "chat": null,
+            "chat_runs": false,
             "config": {"status": "ok", "state": "off", "repos": ["kit"], "repos_total": 1},
             "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3},
             "checkpoint": {"status": "ok", "at": "2026-01-19T23:30:00Z",
                 "report": {"text": "REPORTMARK waits", "lines": null, "cut": false, "hidden": false},
-                "windows": [{"name": "kit/T1", "repo": "kit", "ticket": "T1", "branch": null, "uncommitted": 0, "state": "lost"}],
+                "windows": [{"name": "kit/T1", "repo": "kit", "ticket": "T1", "branch": null, "uncommitted": 0, "state": "lost", "started": 1768860000}],
                 "windows_total": 1},
             "restarts": {"status": "ok", "lines": [{"at": "2026-01-19T22:00:00Z", "window": "kit/T1", "how": "fresh"}]},
             "requests": {"status": "ok", "total": 1, "list": [{"id": "R7", "status": "ok", "at": "2026-01-19T23:45:00Z",

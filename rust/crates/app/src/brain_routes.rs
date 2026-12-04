@@ -1,8 +1,11 @@
 //! The Brain page's routes (DDR-0012): `GET /api/brain` (T143, FR-142), `POST /api/brain/state` (T144, FR-144),
-//! `POST /api/brain/request` (T148, FR-148) and `POST /api/brain/answer` (T149, FR-149).
+//! `POST /api/brain/request` (T148, FR-148), `POST /api/brain/answer` (T149, FR-149), and `POST /api/brain/chat` and
+//! `POST /api/brain/window` (T150, FR-150).
 //!
 //! `GET` is the core's read of four files of `~/.easy-brain/` and its `requests/` and `questions/` plus `program`: whether an `easy-brain` program was found, and
 //! `chat` (T145, FR-145): the id of the newest session of the live list that was started in `~/.easy-brain/home`, else null.
+//! `chat_runs` (T150): whether a brain chat runs, which no file says. It is looked up in `/proc` by easy-brain's own rule, and null
+//! when that cannot be known.
 //!
 //! `POST {"on": bool, "confirmed": true}` runs the installed `easy-brain on` or `easy-brain off`. It sits behind the guard in
 //! `server.rs` and uses the body rules of `writes.rs` (content type 415, size 413, JSON object 400). The page picks one of two
@@ -24,10 +27,18 @@
 //! or none: its file is read anew first, and a question that is not open, has another hash, is for the owner to do by hand, or
 //! whose text or whole command the page does not show is refused before anything runs. Each argument is made from a value this
 //! file checked. Success is read back from the question's file.
+//!
+//! `POST {"run": bool, "confirmed": true}` to `chat` runs `easy-brain chat --detach` or `chat --stop`; success is read back from the
+//! processes. `POST {"window": "r/T1", "started": n, "run": bool, "confirmed": true}` to `window` runs `easy-brain resume <repo>
+//! [--ticket <ID>]` or `stop <repo> [--ticket <ID>] --started <n>`: the repo, the ticket and the time come from a fresh read of
+//! `checkpoint.json`, and a window that is not there, was replaced, or is not in the state for it is refused before anything runs.
+//! Success is read back from that file. These four have three times the limit. Only for `resume` the first 4 KiB of the error
+//! output are searched for one fixed text, "no free slot"; the output goes nowhere. The app sends no signal to a chat or a session.
 
 #![allow(clippy::result_large_err)]
 
 use crate::agent_routes::object;
+use crate::answer_bridge::own_uid;
 use crate::api::{Api, INTERNAL, error_body, respond};
 use crate::claude_cli::{is_executable, kill_group, which};
 use crate::transcript_route::answer;
@@ -35,14 +46,19 @@ use crate::writes::fail;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use easy_personal_core::brain::{self, Bad, MAX_REQUEST_CHARS, NoReply, Reply, Saved, request_key};
+use easy_personal_core::brain::{
+    self, Aim, Bad, MAX_REQUEST_CHARS, NoAim, NoReply, Reply, Saved, request_key,
+};
 use easy_personal_core::memgraph::transcript_start_folder;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::ffi::OsString;
-use std::io::Write;
+use std::fs;
+use std::io::{Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{ChildStderr, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -52,6 +68,9 @@ const CHAT_FOLDER: &str = ".easy-brain/home";
 /// Under the home folder, in this order, when `PATH` has none.
 const HOME_BINS: [&str; 2] = [".cargo/bin", ".local/bin"];
 const LIMIT: Duration = Duration::from_secs(10);
+/// A start or a stop may take this many times the limit: easy-brain waits up to 15 s for another start or stop of a chat, and up to
+/// 10 s for the new chat to be seen.
+const LONGER: u32 = 3;
 const POLL: Duration = Duration::from_millis(10);
 
 const NOT_FOUND: &str =
@@ -79,6 +98,113 @@ const OTHER_SAVED: &str =
     "the question was answered or closed another way at the same moment; this answer was not saved";
 const GONE: &str = "this question is gone: it was closed. Nothing was sent";
 const UNREAD: &str = "this question cannot be read now. Nothing was sent";
+
+/// What easy-brain writes when `resume` finds no slot, and how much of its error output is searched for it.
+const NO_SLOT: &str = "no free slot";
+const SEARCHED: usize = 4096;
+const NO_SLOT_WORDS: &str =
+    "there is no free slot for it now: wait until a session has ended, then start it again";
+const NOT_DONE: &str = "easy-brain did not do it; run it in a terminal to see why";
+const CHAT_UNKNOWN: &str = "it cannot be seen whether a brain chat runs: easy-brain's config.json or this computer's processes cannot be read";
+const NOT_KNOWN_WINDOW: &str =
+    "It is not known whether the session was started or stopped; look at its window";
+
+/// The status and the words of a window that is refused before anything runs.
+fn no_aim(why: NoAim) -> (StatusCode, String) {
+    let words = match why {
+        NoAim::Unread => "easy-brain's files cannot be read now",
+        NoAim::Gone => "this window is no longer in easy-brain's list",
+        NoAim::Hidden => "the name of this window looks like it holds a secret",
+        NoAim::BadName => "easy-brain has no registered repo and ticket of this name",
+        NoAim::Replaced => "this window was replaced since the page was read",
+        NoAim::NotRunning => "this window does not run",
+        NoAim::NotStopped => "this window was not stopped by you, or it runs again",
+        NoAim::Paused => "the brain is paused: resume it first",
+    };
+    let status = if why == NoAim::Unread {
+        StatusCode::SERVICE_UNAVAILABLE
+    } else {
+        StatusCode::CONFLICT
+    };
+    (status, format!("{words}. Nothing was done"))
+}
+
+/// Whether a live process of this user runs the program `name` in `folder`: easy-brain's own rule (`running` and `runs` in its
+/// `src/core/chat.rs`). None when there is no `/proc`.
+fn runs_in(folder: &Path, name: &str) -> Option<bool> {
+    let mut processes = fs::read_dir("/proc").ok()?.flatten().filter(|entry| {
+        let pid = entry.file_name();
+        pid.to_str()
+            .is_some_and(|pid| pid.bytes().all(|b| b.is_ascii_digit()))
+    });
+    let Ok(folder) = folder.canonicalize() else {
+        return Some(false); // no folder, no chat in it
+    };
+    Some(processes.any(|entry| {
+        let dir = entry.path();
+        fs::metadata(&dir).is_ok_and(|meta| meta.uid() == own_uid())
+            && fs::read_link(dir.join("cwd")).is_ok_and(|cwd| cwd == folder)
+            && is_live(&dir)
+            && is_program(&dir, name)
+    }))
+}
+
+/// Not a zombie: the state is the field after the program's name, which stands in brackets.
+fn is_live(dir: &Path) -> bool {
+    let stat = fs::read_to_string(dir.join("stat")).unwrap_or_default();
+    let state = stat
+        .rsplit_once(')')
+        .and_then(|(_, rest)| rest.trim_start().chars().next());
+    !matches!(state, None | Some('Z' | 'X'))
+}
+
+/// The program's file name is that of its first argument, of its second (a script that an interpreter runs), or its command name.
+fn is_program(dir: &Path, name: &str) -> bool {
+    let cmdline = fs::read(dir.join("cmdline")).unwrap_or_default();
+    let cmdline = String::from_utf8_lossy(&cmdline);
+    let called = cmdline
+        .split('\0')
+        .take(2)
+        .any(|arg| Path::new(arg).file_name().is_some_and(|file| file == name));
+    // the kernel keeps 15 bytes of the command name
+    let short: String = name.chars().take(15).collect();
+    called || fs::read_to_string(dir.join("comm")).is_ok_and(|comm| comm.trim_end() == short)
+}
+
+/// The error output of a run, read without waiting: only its first [`SEARCHED`] bytes are kept, and none leaves this file.
+struct Errors {
+    pipe: ChildStderr,
+    kept: Vec<u8>,
+}
+
+impl Errors {
+    fn new(pipe: ChildStderr) -> Self {
+        // SAFETY: plain flag calls on a descriptor that `pipe` owns
+        unsafe {
+            let flags = libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL);
+            libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+        Errors {
+            pipe,
+            kept: Vec::new(),
+        }
+    }
+
+    /// One read; false when there was nothing. What is too much is read too, so that a program with a lot to say is not held up.
+    fn read(&mut self) -> bool {
+        let mut chunk = [0; SEARCHED];
+        let n = self.pipe.read(&mut chunk).unwrap_or(0);
+        let room = SEARCHED - self.kept.len();
+        self.kept.extend(&chunk[..n.min(room)]);
+        n > 0
+    }
+
+    /// After the run.
+    fn hold(mut self, words: &str) -> bool {
+        while self.kept.len() < SEARCHED && self.read() {}
+        String::from_utf8_lossy(&self.kept).contains(words)
+    }
+}
 
 /// The status and the words of an answer that is refused before anything runs.
 fn refusal(why: NoReply) -> Failed {
@@ -183,6 +309,17 @@ impl Brain {
     /// Runs easy-brain with `args` and `input` on its standard input (none: empty). Ok when it ended by itself, whatever its
     /// exit code. The caller holds [`Brain::one`].
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<(), Failed> {
+        self.run_for(self.limit, args, input, None).map(|_| ())
+    }
+
+    /// [`Brain::run`] for at most `limit`; whether its error output held the words `find`.
+    fn run_for(
+        &self,
+        limit: Duration,
+        args: &[&str],
+        input: Option<&str>,
+        find: Option<&str>,
+    ) -> Result<bool, Failed> {
         let program = self
             .program()
             .ok_or((StatusCode::SERVICE_UNAVAILABLE, NOT_FOUND))?;
@@ -195,7 +332,11 @@ impl Brain {
                 Stdio::null()
             })
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(if find.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .process_group(0); // its own group: the limit kills what it started too
         if let Some(home) = &self.home {
             command.env("HOME", home);
@@ -207,15 +348,19 @@ impl Brain {
             // at most 32,000 bytes, less than a pipe holds, so this does not wait; a program that does not read it is no error
             let _ = stdin.write_all(input.as_bytes());
         }
-        let deadline = Instant::now() + self.limit;
+        let mut errors = child.stderr.take().map(Errors::new);
+        let deadline = Instant::now() + limit;
         while !matches!(child.try_wait(), Ok(Some(_))) {
+            if let Some(errors) = &mut errors {
+                errors.read();
+            }
             if Instant::now() >= deadline {
                 kill_group(&mut child);
                 return Err((StatusCode::GATEWAY_TIMEOUT, TOO_SLOW));
             }
             std::thread::sleep(POLL);
         }
-        Ok(())
+        Ok(errors.zip(find).is_some_and(|(all, words)| all.hold(words)))
     }
 
     /// Runs `easy-brain on` or `easy-brain off`; the state it left, or the status and text of the failure.
@@ -278,6 +423,86 @@ impl Brain {
             Saved::NotKnown => Err((failed.0, NOT_KNOWN_ANSWER.into())),
         }
     }
+
+    /// Whether a brain chat runs now, or None when that cannot be known.
+    fn chat_runs(&self) -> Option<bool> {
+        let name = brain::chat_program(self.home.as_deref())?;
+        runs_in(&self.home.as_ref()?.join(CHAT_FOLDER), &name)
+    }
+
+    /// Runs `easy-brain chat --detach` or `easy-brain chat --stop`; whether a chat runs then, when that is what was wanted.
+    fn chat_to(&self, run: bool) -> Result<bool, (StatusCode, String)> {
+        let state = |runs| {
+            if runs {
+                "A brain chat still runs"
+            } else {
+                "No brain chat runs"
+            }
+        };
+        let said = |(status, cause): Failed| (status, cause.to_string());
+        let _one = self.one().map_err(said)?;
+        if self.chat_runs().is_none() {
+            return Err((
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("{CHAT_UNKNOWN}. Nothing was done"),
+            ));
+        }
+        let word = if run { "--detach" } else { "--stop" };
+        let ran = self.run_for(self.limit * LONGER, &["chat", word], None, None);
+        let (status, cause) = ran.err().unwrap_or((StatusCode::BAD_GATEWAY, NOT_DONE));
+        match self.chat_runs() {
+            Some(runs) if runs == run => Ok(runs),
+            Some(runs) => Err((status, format!("{cause}. {}", state(runs)))),
+            None => Err((status, format!("{cause}, and {CHAT_UNKNOWN}"))),
+        }
+    }
+
+    /// Runs `easy-brain resume` or `easy-brain stop` for the window that the owner saw as `name`, started at `started`; the state
+    /// that easy-brain's file gives it then, when that is the wanted one.
+    fn window(
+        &self,
+        name: &str,
+        started: u64,
+        run: bool,
+    ) -> Result<&'static str, (StatusCode, String)> {
+        let (wanted, not_done) = if run {
+            ("running", "The session was not started")
+        } else {
+            ("stopped", "The session was not stopped")
+        };
+        let failed = |(status, cause): Failed| (status, format!("{cause}. {not_done}"));
+        let _one = self.one().map_err(failed)?;
+        let home = self.home.as_deref();
+        let Aim {
+            repo,
+            ticket,
+            started,
+        } = brain::takes_aim(home, name, started, run).map_err(no_aim)?;
+        let started = started.to_string();
+        let mut args = vec![if run { "resume" } else { "stop" }, &repo];
+        if let Some(id) = &ticket {
+            args.extend(["--ticket", id]);
+        }
+        if !run {
+            args.extend(["--started", &started]);
+        }
+        let ran = self.run_for(self.limit * LONGER, &args, None, run.then_some(NO_SLOT));
+        let cut_off = matches!(ran, Err((StatusCode::GATEWAY_TIMEOUT, _)));
+        let why = match ran {
+            Ok(true) => (StatusCode::CONFLICT, NO_SLOT_WORDS),
+            Ok(false) => (StatusCode::BAD_GATEWAY, NOT_DONE),
+            Err(why) => why,
+        };
+        let not_known = (why.0, NOT_KNOWN_WINDOW.to_string());
+        // easy-brain writes "stopped" before it ends the window, and "running" after it has opened one: of a run that was cut off,
+        // "stopped" in the file does not say that no session runs
+        match brain::window_state(home, name) {
+            Ok(Some(state)) if cut_off && state == "stopped" => Err(not_known),
+            Ok(Some(state)) if state == wanted => Ok(wanted),
+            Ok(Some(_)) => Err(failed(why)),
+            Ok(None) | Err(_) => Err(not_known),
+        }
+    }
 }
 
 /// Why a text of the owner is not sent, or None.
@@ -298,6 +523,7 @@ pub(crate) async fn get(State(api): State<Api>) -> Response {
         let mut body = api.brain.read(now);
         body["program"] = json!(api.brain.program().is_some());
         body["chat"] = json!(api.brain.chat(api.live_listed_files()));
+        body["chat_runs"] = json!(api.brain.chat_runs());
         body
     };
     match tokio::task::spawn_blocking(read).await {
@@ -402,6 +628,62 @@ pub(crate) async fn reply(State(api): State<Api>, req: Request) -> Response {
     }
 }
 
+/// The body of a start or a stop: `run` and the confirmation, and no field but these and `more`.
+fn run_or_stop(body: &Map<String, Value>, more: &[&str]) -> Result<bool, &'static str> {
+    let known = |key: &str| key == "run" || key == "confirmed" || more.contains(&key);
+    if !body.keys().all(|key| known(key)) {
+        return Err("unknown field");
+    }
+    let Some(&Value::Bool(run)) = body.get("run") else {
+        return Err("run must be true or false");
+    };
+    if body.get("confirmed") != Some(&Value::Bool(true)) {
+        return Err(UNCONFIRMED);
+    }
+    Ok(run)
+}
+
+/// `POST /api/brain/chat` `{"run": bool, "confirmed": true}` -> `{"runs": bool}`.
+pub(crate) async fn chat(State(api): State<Api>, req: Request) -> Response {
+    let body = match object(req, false).await {
+        Ok(body) => body,
+        Err(answer) => return answer,
+    };
+    let run = match run_or_stop(&body, &[]) {
+        Ok(run) => run,
+        Err(why) => return fail(StatusCode::BAD_REQUEST, why),
+    };
+    match tokio::task::spawn_blocking(move || api.brain.chat_to(run)).await {
+        Ok(Ok(runs)) => respond(StatusCode::OK, &json!({ "runs": runs })),
+        Ok(Err((status, text))) => fail(status, &text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
+/// `POST /api/brain/window` `{"window": "<name>", "started": n, "run": bool, "confirmed": true}` -> `{"state": "running" | "stopped"}`.
+pub(crate) async fn window(State(api): State<Api>, req: Request) -> Response {
+    let body = match object(req, false).await {
+        Ok(body) => body,
+        Err(answer) => return answer,
+    };
+    let run = match run_or_stop(&body, &["window", "started"]) {
+        Ok(run) => run,
+        Err(why) => return fail(StatusCode::BAD_REQUEST, why),
+    };
+    let Some(name) = body.get("window").and_then(Value::as_str) else {
+        return fail(StatusCode::BAD_REQUEST, "window must be a string");
+    };
+    let Some(started) = body.get("started").and_then(Value::as_u64) else {
+        return fail(StatusCode::BAD_REQUEST, "started must be a number");
+    };
+    let name = name.to_string();
+    match tokio::task::spawn_blocking(move || api.brain.window(&name, started, run)).await {
+        Ok(Ok(state)) => respond(StatusCode::OK, &json!({ "state": state })),
+        Ok(Err((status, text))) => fail(status, &text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
 /// Every test has a temp home and a `PATH` of its own, with a fake program: the installed easy-brain is never run.
 #[cfg(test)]
 mod tests {
@@ -413,7 +695,6 @@ mod tests {
     use easy_personal_core::prices::PriceTable;
     use easy_personal_core::store::StoreError;
     use http_body_util::BodyExt;
-    use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1520,5 +1801,408 @@ mod tests {
             assert!(!format!("{answer}{}", read(&app).await).contains("MARK"));
             assert_eq!(home.log().len(), 8, "it did run");
         }
+    }
+
+    // ---- T150: start and stop (FR-150) ----
+
+    const CHAT: &str = "/api/brain/chat";
+    const WINDOW: &str = "/api/brain/window";
+    const STARTED: u64 = 1_764_800_000;
+    /// What stands for the chat: a script named `claude` that only waits, at most 30 s.
+    const WAITS: &str =
+        "echo $$ > \"$HOME/chatpid\"; n=0; while [ $n -lt 300 ]; do n=$((n+1)); sleep 0.1; done";
+    /// easy-brain's `chat --detach` and `chat --stop` with that script.
+    const CHATS: &str = r#"case "$2" in
+--detach) cd "$HOME/.easy-brain/home"; setsid /bin/sh "$HOME/claude" > /dev/null 2>&1 &
+  while [ ! -s "$HOME/chatpid" ]; do sleep 0.02; done;;
+--stop) kill "$(cat "$HOME/chatpid")"; while kill -0 "$(cat "$HOME/chatpid")" 2> /dev/null; do sleep 0.02; done;;
+esac"#;
+    /// The fake copies the checkpoint that this test prepared, as easy-brain would write it.
+    const MARKS: &str = r#"cp "$HOME/next.json" "$HOME/.easy-brain/checkpoint.json""#;
+
+    /// Ended when the test is over.
+    struct Process(std::process::Child);
+
+    impl Drop for Process {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    impl Home {
+        /// A home with the chat folder and the script `claude`, whose fake runs `tail`.
+        fn chats(tail: &str) -> Home {
+            let home = Home::new(tail);
+            fs::create_dir(home.0.join(CHAT_FOLDER)).unwrap();
+            fs::write(home.0.join("claude"), WAITS).unwrap();
+            fs::write(home.0.join("other"), WAITS).unwrap();
+            home
+        }
+
+        /// Runs `script` of this home in `folder` until the value is dropped.
+        fn process(&self, script: &str, folder: &Path) -> Process {
+            let _ = fs::remove_file(self.0.join("chatpid"));
+            let child = Command::new("/bin/sh")
+                .arg(self.0.join(script))
+                .current_dir(folder)
+                .env("HOME", &self.0)
+                .spawn()
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while fs::read_to_string(self.0.join("chatpid"))
+                .unwrap_or_default()
+                .is_empty()
+            {
+                assert!(Instant::now() < deadline, "{script} never started");
+                std::thread::sleep(POLL);
+            }
+            Process(child)
+        }
+
+        /// A home with the repos `r` and `-r` and these windows, whose fake runs `tail`.
+        fn windows(windows: Value, tail: &str) -> Home {
+            let home = Home::new(tail);
+            home.config(
+                r#"{"v":1,"state":"on","repos":[{"name":"r"},{"name":"-r"},{"name":"sk-abc123"}]}"#,
+            );
+            fs::write(
+                home.0.join(".easy-brain/checkpoint.json"),
+                a_checkpoint(windows),
+            )
+            .unwrap();
+            home
+        }
+
+        fn marks(&self, windows: Value) {
+            fs::write(self.0.join("next.json"), a_checkpoint(windows)).unwrap();
+        }
+
+        fn ran_args(&self) -> Vec<String> {
+            self.log().into_iter().skip(2).collect()
+        }
+    }
+
+    fn a_checkpoint(windows: Value) -> String {
+        json!({"v": 1, "at": "2026-12-04T05:00:00Z", "report": "r", "windows": windows}).to_string()
+    }
+
+    fn a_window(repo: &str, ticket: Option<&str>, state: &str) -> Value {
+        let name = ticket.map_or(repo.into(), |id| format!("{repo}/{id}"));
+        json!({"name": name, "repo": repo, "ticket": ticket, "session_id": "SESSIONMARK", "cwd": "/w/CWDMARK", "branch": null,
+               "head": null, "uncommitted": 2, "state": state, "started": STARTED})
+    }
+
+    async fn chat_to(app: &Router, run: bool) -> (u16, Value) {
+        let body = json!({"run": run, "confirmed": true}).to_string();
+        send(app, good("POST", CHAT), &body).await
+    }
+
+    async fn window_to(app: &Router, name: &str, started: u64, run: bool) -> (u16, Value) {
+        let body = json!({"window": name, "started": started, "run": run, "confirmed": true});
+        send(app, good("POST", WINDOW), &body.to_string()).await
+    }
+
+    #[tokio::test]
+    async fn a_chat_runs_when_its_program_works_in_the_chat_folder() {
+        let home = Home::chats("");
+        let app = home.app();
+        let folder = home.0.join(CHAT_FOLDER);
+        let other = home.0.join("x/home");
+        fs::create_dir_all(&other).unwrap();
+        assert_eq!(read(&app).await["chat_runs"], false, "none");
+        {
+            let _elsewhere = home.process("claude", &other);
+            let _not_claude = home.process("other", &folder);
+            assert_eq!(
+                read(&app).await["chat_runs"],
+                false,
+                "another folder, another program"
+            );
+        }
+        let chat = home.process("claude", &folder);
+        assert_eq!(read(&app).await["chat_runs"], true);
+        let pid = i32::try_from(chat.0.id()).unwrap();
+        // SAFETY: a signal to the process that this test started and has not reaped
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+        assert_eq!(read(&app).await["chat_runs"], true, "suspended");
+        // SAFETY: as above
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while runs(&home.0.join("chatpid")) {
+            assert!(Instant::now() < deadline, "the chat does not end");
+            std::thread::sleep(POLL);
+        }
+        assert!(
+            Path::new(&format!("/proc/{pid}")).exists(),
+            "a zombie until it is reaped"
+        );
+        assert_eq!(read(&app).await["chat_runs"], false, "a zombie");
+    }
+
+    #[tokio::test]
+    async fn the_chat_program_is_the_one_of_the_config_and_its_path_is_not_sent() {
+        let home = Home::chats("");
+        let app = home.app();
+        home.config(r#"{"v":1,"repos":[],"claude_path":"/PATHMARK/other"}"#);
+        let _other = home.process("other", &home.0.join(CHAT_FOLDER));
+        let body = read(&app).await;
+        assert_eq!(body["chat_runs"], true);
+        assert!(!body.to_string().contains("MARK"), "{body}");
+        for bad in [r#"{"v":1,"repos":[],"claude_path":5}"#, "{"] {
+            home.config(bad);
+            assert_eq!(read(&app).await["chat_runs"], Value::Null, "{bad}");
+            assert_eq!(chat_to(&app, false).await.0, 503);
+        }
+        assert_eq!(home.log(), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn start_chat_runs_chat_detach_and_the_chat_lives_on_and_stop_chat_ends_it() {
+        let home = Home::chats(CHATS);
+        let app = home.app();
+        assert_eq!(chat_to(&app, true).await, (200, json!({"runs": true})));
+        assert_eq!(home.ran_args(), ["chat", "--detach"]);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(runs(&home.0.join("chatpid")), "nothing of the app ends it");
+        assert_eq!(read(&app).await["chat_runs"], true);
+        fs::remove_file(home.0.join("log")).unwrap();
+        assert_eq!(chat_to(&app, false).await, (200, json!({"runs": false})));
+        assert_eq!(home.ran_args(), ["chat", "--stop"]);
+        assert!(!runs(&home.0.join("chatpid")));
+    }
+
+    #[tokio::test]
+    async fn the_processes_decide_about_the_chat_and_not_the_exit_code() {
+        // it ended by itself before the click: easy-brain says so and that is a success
+        let home = Home::chats("exit 1");
+        assert_eq!(
+            chat_to(&home.app(), false).await,
+            (200, json!({"runs": false}))
+        );
+        let home = Home::chats("echo OUTMARK; echo ERRMARK >&2; exit 0");
+        let (status, answer) = chat_to(&home.app(), true).await;
+        assert_eq!(status, 502);
+        assert!(said(&answer).ends_with("No brain chat runs"), "{answer}");
+        let _chat = home.process("claude", &home.0.join(CHAT_FOLDER));
+        let (status, answer) = chat_to(&home.app(), false).await;
+        assert_eq!(status, 502);
+        assert!(
+            said(&answer).ends_with("A brain chat still runs"),
+            "{answer}"
+        );
+        assert!(!answer.to_string().contains("MARK"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn stop_and_start_run_with_the_window_of_the_file() {
+        for (ticket, name) in [(Some("T1"), "r/T1"), (None, "r")] {
+            let home = Home::windows(json!([a_window("r", ticket, "running")]), MARKS);
+            let app = home.app();
+            let args = |words: &[&str]| -> Vec<String> {
+                let ticket = ticket.map_or(vec![], |id| vec!["--ticket", id]);
+                let all = [words, &ticket].concat();
+                all.into_iter().map(String::from).collect()
+            };
+            home.marks(json!([a_window("r", ticket, "stopped")]));
+            let stopped = (200, json!({"state": "stopped"}));
+            assert_eq!(window_to(&app, name, STARTED, false).await, stopped);
+            let mut want = args(&["stop", "r"]);
+            want.extend(["--started".into(), STARTED.to_string()]);
+            assert_eq!(home.ran_args(), want);
+            assert_eq!(
+                read(&app).await["checkpoint"]["windows"][0]["state"],
+                "stopped"
+            );
+
+            fs::remove_file(home.0.join("log")).unwrap();
+            let mut again = a_window("r", ticket, "running");
+            again["started"] = json!(STARTED + 60);
+            home.marks(json!([again]));
+            let running = (200, json!({"state": "running"}));
+            assert_eq!(window_to(&app, name, STARTED, true).await, running);
+            assert_eq!(home.ran_args(), args(&["resume", "r"]));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_window_that_cannot_be_meant_is_refused_and_nothing_runs() {
+        let home = Home::windows(
+            json!([
+                a_window("r", Some("T1"), "running"),
+                a_window("r", Some("T2"), "lost"),
+                a_window("r", Some("T3"), "ended"),
+                a_window("r", Some("T4"), "stopped"),
+                a_window("-r", None, "running"),
+                a_window("sk-abc123", None, "running"),
+                a_window("x", None, "running"),
+            ]),
+            MARKS,
+        );
+        let app = home.app();
+        for (name, started, run) in [
+            ("r/T9", STARTED, false),
+            ("r/T1 --x", STARTED, false),
+            ("r/T1", STARTED - 1, false),
+            ("r/T1", STARTED, true),
+            ("r/T2", STARTED, false),
+            ("r/T2", STARTED, true),
+            ("r/T3", STARTED, false),
+            ("r/T3", STARTED, true),
+            ("r/T4", STARTED, false),
+            ("r/T4", STARTED - 1, true),
+            ("-r", STARTED, false),
+            ("sk-abc123", STARTED, false),
+            ("x", STARTED, false),
+        ] {
+            let (status, answer) = window_to(&app, name, started, run).await;
+            assert_eq!(status, 409, "{name} {started} {run}");
+            assert!(said(&answer).ends_with("Nothing was done"), "{answer}");
+            assert!(
+                name.len() < 3 || !said(&answer).contains(name),
+                "fixed words only: {answer}"
+            );
+        }
+        fs::write(home.0.join(".easy-brain/checkpoint.json"), "{").unwrap();
+        assert_eq!(window_to(&app, "r/T1", STARTED, false).await.0, 503);
+        assert_eq!(home.log(), Vec::<String>::new(), "the fake never ran");
+    }
+
+    #[tokio::test]
+    async fn a_start_or_stop_that_is_not_the_confirmed_one_never_runs_the_program() {
+        let home = Home::windows(json!([a_window("r", Some("T1"), "running")]), MARKS);
+        let app = home.app();
+        let host = format!("127.0.0.1:{PORT}");
+        let window = json!({"window": "r/T1", "started": STARTED, "run": false, "confirmed": true});
+        let chat = json!({"run": true, "confirmed": true});
+        for (path, fine) in [(WINDOW, &window), (CHAT, &chat)] {
+            let no_token = request("POST", path).header("host", &host);
+            assert_eq!(send(&app, no_token, &fine.to_string()).await.0, 403);
+            let foreign = good("POST", path).header("origin", "http://evil.invalid");
+            assert_eq!(send(&app, foreign, &fine.to_string()).await.0, 403);
+            assert_eq!(send(&app, good("GET", path), "").await.0, 405);
+            for (key, value) in [
+                ("confirmed", json!(false)),
+                ("confirmed", json!("true")),
+                ("confirmed", json!(null)),
+                ("run", json!("--detach")),
+                ("run", json!(null)),
+                ("program", json!("/bin/sh")),
+                ("args", json!(["status"])),
+            ] {
+                let mut body = fine.clone();
+                body[key] = value;
+                let (status, answer) = send(&app, good("POST", path), &body.to_string()).await;
+                assert_eq!(status, 400, "{path} {body} {answer}");
+            }
+        }
+        for (key, value) in [
+            ("window", json!(5)),
+            ("window", json!(null)),
+            ("started", json!("1764800000")),
+            ("started", json!(-1)),
+            ("started", json!(null)),
+            ("repo", json!("r")),
+        ] {
+            let mut body = window.clone();
+            body[key] = value;
+            assert_eq!(
+                send(&app, good("POST", WINDOW), &body.to_string()).await.0,
+                400,
+                "{body}"
+            );
+        }
+        assert_eq!(home.log(), Vec::<String>::new(), "the fake never ran");
+    }
+
+    #[tokio::test]
+    async fn the_file_decides_about_a_window_and_not_the_exit_code() {
+        let before = json!([a_window("r", Some("T1"), "running")]);
+        let nothing = Home::windows(before.clone(), "exit 0");
+        let (status, answer) = window_to(&nothing.app(), "r/T1", STARTED, false).await;
+        assert_eq!(status, 502);
+        assert!(
+            said(&answer).ends_with("The session was not stopped"),
+            "{answer}"
+        );
+
+        let home = Home::windows(before.clone(), &format!("{MARKS}; exit 1"));
+        home.marks(json!([a_window("r", Some("T1"), "stopped")]));
+        assert_eq!(window_to(&home.app(), "r/T1", STARTED, false).await.0, 200);
+
+        for tail in [
+            "rm \"$HOME/.easy-brain/checkpoint.json\"",
+            "printf '{' > \"$HOME/.easy-brain/checkpoint.json\"",
+        ] {
+            let home = Home::windows(before.clone(), tail);
+            let (status, answer) = window_to(&home.app(), "r/T1", STARTED, false).await;
+            assert_eq!(status, 502);
+            assert!(said(&answer).starts_with("It is not known"), "{answer}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_free_slot_and_a_paused_brain_are_said_in_words() {
+        let before = json!([a_window("r", Some("T1"), "stopped")]);
+        let full = "echo \"error: r/T1: no free slot (total 4 OUTMARK)\" >&2; exit 1";
+        let home = Home::windows(before.clone(), full);
+        let (status, answer) = window_to(&home.app(), "r/T1", STARTED, true).await;
+        assert_eq!(status, 409);
+        assert!(said(&answer).contains("no free slot"), "{answer}");
+        assert!(!answer.to_string().contains("MARK"), "{answer}");
+
+        // the words are looked for in the first 4 KiB of `resume` only, and a lot of output blocks nothing
+        let late = "head -c 5000 /dev/zero | tr '\\0' x >&2; echo 'no free slot (' >&2; head -c 200000 /dev/zero >&2; exit 1";
+        let home = Home::windows(before.clone(), late);
+        let (status, answer) = window_to(&home.app(), "r/T1", STARTED, true).await;
+        assert_eq!(status, 502);
+        assert!(
+            said(&answer).ends_with("The session was not started"),
+            "{answer}"
+        );
+
+        let home = Home::windows(before, MARKS);
+        home.config(r#"{"v":1,"state":"off","repos":[{"name":"r"}]}"#);
+        let (status, answer) = window_to(&home.app(), "r/T1", STARTED, true).await;
+        assert_eq!(status, 409);
+        assert!(said(&answer).contains("the brain is paused"), "{answer}");
+        assert_eq!(home.log(), Vec::<String>::new(), "the fake never ran");
+    }
+
+    #[tokio::test]
+    async fn a_slow_start_or_stop_has_three_times_the_limit_and_is_then_killed() {
+        assert_eq!(LIMIT * LONGER, Duration::from_secs(30));
+        let limit = Duration::from_secs(1);
+        let before = json!([a_window("r", Some("T1"), "running")]);
+        let tail = "echo $$ > \"$HOME/pid\"; sleep 30";
+        let home = Home::windows(before.clone(), tail);
+        let begun = Instant::now();
+        let (status, answer) = window_to(&home.app_with(limit), "r/T1", STARTED, false).await;
+        assert_eq!(status, 504);
+        assert_eq!(
+            said(&answer),
+            format!("{TOO_SLOW}. The session was not stopped")
+        );
+        assert!(begun.elapsed() >= limit * 3);
+        assert!(!runs(&home.0.join("pid")));
+        // easy-brain marks the window before it ends it, so a run that was cut off proves no stop
+        let home = Home::windows(before, &format!("{MARKS}; sleep 30"));
+        home.marks(json!([a_window("r", Some("T1"), "stopped")]));
+        let (status, answer) = window_to(&home.app_with(limit), "r/T1", STARTED, false).await;
+        assert_eq!(status, 504);
+        assert!(said(&answer).starts_with("It is not known"), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn a_start_or_stop_shares_the_one_run_and_needs_a_program() {
+        let home = Home::windows(json!([a_window("r", Some("T1"), "running")]), MARKS);
+        let brain = home.brain(LIMIT);
+        let one = brain.one().ok();
+        assert_eq!(brain.window("r/T1", STARTED, false).unwrap_err().0, 409);
+        assert_eq!(brain.chat_to(true).unwrap_err().0, 409);
+        drop(one);
+        fs::remove_file(home.0.join("pathdir").join(PROGRAM)).unwrap();
+        assert_eq!(brain.window("r/T1", STARTED, false).unwrap_err().0, 503);
+        assert_eq!(brain.chat_to(true).unwrap_err().0, 503);
     }
 }
