@@ -496,13 +496,42 @@ mod tests {
     fn dummy(dir: &Path, name: &str) -> Child {
         let bin = dir.join(name);
         fs::copy("/bin/sh", &bin).unwrap();
-        Command::new(&bin)
-            .args(["-c", "read line"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap()
+        // T159: a child that another test thread forked while the copy was open for writing holds that write end until its
+        // own exec, so the start may fail with "Text file busy" (os error 26) for a moment: try again on that error only
+        for _ in 0..100 {
+            match Command::new(&bin)
+                .args(["-c", "read line"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                child => return child.unwrap(),
+            }
+        }
+        panic!("{} stayed busy", bin.display());
+    }
+
+    /// T159: a dummy starts also while other threads start processes (no "Text file busy", os error 26).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dummies_start_while_other_threads_start_processes() {
+        std::thread::scope(|s| {
+            for t in 0..8 {
+                s.spawn(move || {
+                    let dir = Temp::new(&format!("t159-{t}"));
+                    for _ in 0..25 {
+                        let mut child = dummy(&dir.0, "claude");
+                        assert!(child.try_wait().unwrap().is_none());
+                        child.kill().unwrap();
+                        child.wait().unwrap();
+                    }
+                });
+            }
+        });
     }
 
     fn info_of(child: &Child) -> ProcInfo {

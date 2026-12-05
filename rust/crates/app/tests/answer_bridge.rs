@@ -1637,15 +1637,23 @@ impl Dummy {
         let bin = dir.join(name.split('/').next_back().unwrap());
         // a copy of the shell (not of `sleep`: that is a multicall binary on some systems) that waits on its open stdin
         std::fs::copy("/bin/sh", &bin).unwrap();
-        Dummy(
-            Command::new(&bin)
+        // T159: a child that another test thread forked while the copy was open for writing holds that write end until its
+        // own exec, so the start may fail with "Text file busy" (os error 26) for a moment: try again on that error only
+        for _ in 0..100 {
+            match Command::new(&bin)
                 .args(["-c", "read line"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
-                .unwrap(),
-        )
+            {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                child => return Dummy(child.unwrap()),
+            }
+        }
+        panic!("{} stayed busy", bin.display());
     }
 
     fn running(&mut self) -> bool {
@@ -1679,6 +1687,22 @@ impl Drop for Dummy {
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
+}
+
+/// T159: a dummy starts also while other threads start processes (no "Text file busy", os error 26).
+#[test]
+fn dummies_start_while_other_threads_start_processes() {
+    std::thread::scope(|s| {
+        for t in 0..8 {
+            s.spawn(move || {
+                let home = Home::new(&format!("t159-{t}"));
+                for _ in 0..25 {
+                    let mut dummy = Dummy::new(&home, "claude");
+                    assert!(dummy.running());
+                }
+            });
+        }
+    });
 }
 
 fn proc_of(snapshot: &Value, sid: &str) -> Option<Value> {
