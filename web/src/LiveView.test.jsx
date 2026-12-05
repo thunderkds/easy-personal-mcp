@@ -489,7 +489,7 @@ describe('inline expand (FR-085)', () => {
     render(<LiveView />)
     stream().emit('snapshot', snapshot([session('aaaaaaaa-1', { reply_bridge: true })]))
     fireEvent.click(rowButton('aaaaaaaa'))
-    const box = screen.getByRole('textbox', { name: /Queue a message/ })
+    const box = screen.getByRole('textbox', { name: 'Message to Claude' })
     fireEvent.change(box, { target: { value: 'half a thought' } })
     key(box, 'Escape')
     expect(document.getElementById('live-panel')).not.toBeNull()

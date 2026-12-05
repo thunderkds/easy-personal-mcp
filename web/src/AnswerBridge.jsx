@@ -147,16 +147,25 @@ function Accounts({ initial, byId }) {
 }
 
 /**
- * The Settings block. `accounts`: the page's account list, only for each account's folder. Nothing is drawn when the server has no
+ * The Settings block. `accounts`: the page's account list, only for each account's folder. `focus`: bring the block into view and focus its heading. Nothing is drawn when the server has no
  * such route (the Python server); a failed load names itself and leaves the other settings alone.
  */
-export default function AnswerBridge({ accounts }) {
+export default function AnswerBridge({ accounts, focus = false }) {
   const state = useLoad(getHooks, [])
+  const heading = useRef(null)
+  useEffect(() => {
+    // T157 (FR-156): opened from *Turn on in Settings* in a Live panel: the block comes into view and its heading takes the focus. Nothing is turned on.
+    if (!focus) return
+    heading.current?.scrollIntoView?.({ block: 'start' })
+    heading.current?.focus({ preventScroll: true })
+  }, [focus])
   if (state.status === 'ready' && state.data === null) return null
   const byId = Object.fromEntries(accounts.map((a) => [String(a.id), a]))
   return (
     <section aria-labelledby="h-answer-bridge" className="card">
-      <h2 id="h-answer-bridge">Answer terminal sessions from the app</h2>
+      <h2 id="h-answer-bridge" ref={heading} tabIndex={-1}>
+        Answer terminal sessions from the app
+      </h2>
       {state.status === 'loading' && <Loading label="Loading the answer bridge" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

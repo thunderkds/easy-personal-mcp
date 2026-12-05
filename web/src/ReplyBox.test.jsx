@@ -40,7 +40,7 @@ function stubFetch({ routes = {}, hooks = { accounts: [{ id: 1, label: 'Claude w
   return calls
 }
 const posted = (calls, path) => calls.filter((c) => c.url === path)
-const box = () => screen.getByRole('textbox', { name: /reply/i })
+const box = () => screen.getByRole('textbox', { name: 'Message to Claude' })
 const type = (text) => fireEvent.change(box(), { target: { value: text } })
 const reply = (over = {}) => replyHold(over)
 /** The reply box and the toggle are in the session's panel (T118): the row is opened first. */
@@ -66,18 +66,18 @@ describe('AC1: the box of a session with pending_reply', () => {
     expect(box()).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Hand back to terminal' })).toBeInTheDocument()
-    expect(screen.getByText('waits 1m 20s more')).toBeInTheDocument()
+    expect(screen.getByText('Claude waits for you: 1m 20s more')).toBeInTheDocument()
   })
 
   it('counts down each second', () => {
     vi.useFakeTimers()
     stubFetch()
     render(<ReplyBox sessionId="s1" reply={reply({ until: Date.now() / 1000 + 65 })} />)
-    expect(screen.getByText('waits 1m 5s more')).toBeInTheDocument()
+    expect(screen.getByText('Claude waits for you: 1m 5s more')).toBeInTheDocument()
     act(() => vi.advanceTimersByTime(1000))
-    expect(screen.getByText('waits 1m 4s more')).toBeInTheDocument()
+    expect(screen.getByText('Claude waits for you: 1m 4s more')).toBeInTheDocument()
     act(() => vi.advanceTimersByTime(10_000))
-    expect(screen.getByText('waits 54s more')).toBeInTheDocument()
+    expect(screen.getByText('Claude waits for you: 54s more')).toBeInTheDocument()
   })
 
   it('is drawn in the panel of a session with a hold', () => {

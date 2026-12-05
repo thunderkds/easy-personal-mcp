@@ -11,6 +11,7 @@ export const MARKED_NOTE = 'marked: it waits for you at its next turn end'
 const FAILED_SEND = 'Could not send the reply. Try again.'
 const FAILED_RELEASE = 'Could not hand the session back. Try again.'
 const FAILED_MARK = 'Could not change the mark. Try again.'
+export const TERM_HINT = 'Enter sends, Shift+Enter adds a line.'
 
 const chars = (text) => Array.from(text).length
 /** The server's one line for a failed request, else the fallback; a 409 is the session that is gone. */
@@ -63,8 +64,53 @@ export function GrowingText(props) {
   )
 }
 
-/** `reply`: the snapshot's `pending_reply` `{id, until, last}`. */
-export default function ReplyBox({ sessionId, reply, text: held, onText }) {
+/** Enter sends, Shift+Enter makes a new line; an Enter that ends an input method composition does not send. */
+export const isSend = (e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229 // 229: Safari ends a composition with keyCode 229 and isComposing false
+
+/**
+ * The field and the round Send button that every message box shares (T157, FR-156): the field "Message to Claude", what stands under it (`children`:
+ * the line of the state, counts and errors), then one row with the small controls (`tools`) on the left and Send on the right. Enter sends.
+ */
+export function BoxField({ id, hintId, hint, text, onText, onSend, off = false, sendOff = false, tools, children }) {
+  return (
+    <>
+      <label className="field" htmlFor={id}>
+        <span className="sr-only">Message to Claude</span>
+        <GrowingText
+          id={id}
+          placeholder="Message to Claude"
+          title={hint}
+          aria-describedby={hintId}
+          value={text}
+          disabled={off}
+          onChange={(e) => onText(e.target.value)}
+          onKeyDown={(e) => {
+            if (isSend(e)) {
+              e.preventDefault()
+              onSend()
+            }
+          }}
+        />
+      </label>
+      <p id={hintId} className="sr-only">{hint}</p>
+      {children}
+      <div className="actions">
+        {tools}
+        <button type="button" className="primary box-send" aria-label="Send" title="Send" disabled={off || sendOff || text.trim() === ''} onClick={onSend}>
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+            <path d="M9 14.5v-11M4.5 8L9 3.5 13.5 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </>
+  )
+}
+
+/**
+ * The box of a session that waits for you (FR-122; T157: the shared field and round Send). `reply`: the snapshot's `pending_reply` `{id, until, last}`.
+ * `showLast`: Claude's last text is drawn above the field (only when the conversation cannot be read). `tools`: more small controls beside Hand back.
+ */
+export default function ReplyBox({ sessionId, reply, showLast = true, tools, text: held, onText }) {
   const [own, setOwn] = useState('')
   const text = held ?? own // T121: the composer may hold the text, so a change of state keeps it
   const setText = onText ?? setOwn
@@ -102,53 +148,52 @@ export default function ReplyBox({ sessionId, reply, text: held, onText }) {
       setText('') // the box is closed after "sent": what was typed while the request was out was not sent, so it is not kept
     })
   }
-  const label = `Reply to session ${sessionId.slice(0, 8)}`
   return (
     <div className="reply-box">
-      {reply.last && <p className="reply-last">{reply.last}</p>}
-      <label className="field" htmlFor={`reply-${sessionId}`}>
-        {label}
-        <GrowingText
-          id={`reply-${sessionId}`}
-          aria-describedby={`reply-hint-${sessionId}`}
-          value={text}
-          disabled={sent}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { // 229: Safari ends a composition with keyCode 229 and isComposing false
-              e.preventDefault()
-              send()
-            }
-          }}
-        />
-      </label>
-      {count >= COUNT_FROM && !tooLong && <p className="muted reply-count">{`${count.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`}</p>}
-      {tooLong && (
-        <p role="alert" className="field-error">
-          {`Too long to send: ${count.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="field-error">
-          {error}
-        </p>
-      )}
-      {sent && <p role="status" className="reply-sent">sent</p>}
-      <div className="actions reply-actions">
-        <button type="button" className="primary" disabled={busy || sent || tooLong || text.trim() === ''} onClick={send}>
-          Send
-        </button>
-        <button type="button" disabled={busy || sent} onClick={() => run(() => releaseReply(reply.id), FAILED_RELEASE, () => {})}>
-          Hand back to terminal
-        </button>
-        <span className="muted reply-left">{`waits ${left(reply.until, now)} more`}</span>
-      </div>
-      <p id={`reply-hint-${sessionId}`} className="sr-only">Enter sends, Shift+Enter adds a line.</p>
+      {showLast && reply.last && <p className="reply-last">{reply.last}</p>}
+      <BoxField
+        id={`reply-${sessionId}`}
+        hintId={`reply-hint-${sessionId}`}
+        hint={TERM_HINT}
+        text={text}
+        onText={setText}
+        onSend={send}
+        off={sent}
+        sendOff={busy || tooLong}
+        tools={
+          <>
+            <button type="button" className="box-tool" disabled={busy || sent} onClick={() => run(() => releaseReply(reply.id), FAILED_RELEASE, () => {})}>
+              Hand back to terminal
+            </button>
+            {tools}
+          </>
+        }
+      >
+        <p className="muted box-line">{`Claude waits for you: ${left(reply.until, now)} more`}</p>
+        <Count count={count} />
+        {error && (
+          <p role="alert" className="field-error">
+            {error}
+          </p>
+        )}
+        {sent && <p role="status" className="reply-sent">sent</p>}
+      </BoxField>
     </div>
   )
 }
 
-/** The toggle *Reply from the app*: the state is the server's (`marked`, from the snapshot); a click asks for the other one. */
+/** The count near the limit of a terminal session's text (8,000 characters, shown from 7,000), and the alert past it. */
+export function Count({ count }) {
+  if (count > MAX_CHARS)
+    return (
+      <p role="alert" className="field-error">
+        {`Too long to send: ${count.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`}
+      </p>
+    )
+  return count >= COUNT_FROM ? <p className="muted reply-count">{`${count.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`}</p> : null
+}
+
+/** The toggle *Reply from the app*, a small control of the row of Send (T157): the state is the server's (`marked`, from the snapshot); a click asks for the other one. */
 export function ReplyMark({ sessionId, marked, hold }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -168,8 +213,8 @@ export function ReplyMark({ sessionId, marked, hold }) {
     }
   }
   return (
-    <div className="reply-mark">
-      <button type="button" className="reply-toggle" aria-pressed={marked} disabled={busy} onClick={toggle}>
+    <>
+      <button type="button" className="reply-toggle box-tool" aria-pressed={marked} disabled={busy} onClick={toggle}>
         Reply from the app
       </button>
       {marked && !hold && <span className="muted reply-marked">{MARKED_NOTE}</span>}
@@ -178,6 +223,6 @@ export function ReplyMark({ sessionId, marked, hold }) {
           {error}
         </p>
       )}
-    </div>
+    </>
   )
 }

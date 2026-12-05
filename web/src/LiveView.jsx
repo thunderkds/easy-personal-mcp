@@ -9,6 +9,7 @@ import NewSessionSheet from './NewSessionSheet.jsx'
 import { useNotices } from './PendingAnswer.jsx'
 import { readPrompt } from './PromptCard.jsx'
 import SessionPanel, { STATES, folderName } from './SessionPanel.jsx'
+import { BRAIN_CHAT } from './SessionName.jsx'
 import { termChannel } from './termChannel.js'
 
 // The terminal panel carries xterm (about 85 KB gzip): it loads when the first terminal session is opened, not with the page (T134, FR-138).
@@ -320,7 +321,7 @@ function Bar({ label, text, ratio }) {
 
 /** One session: a button (id, project, states, time) with its three bars. Selecting it opens its panel (FR-128); the row stays in the list.
  * Memoized: it draws again only when its own figures (or its open state) change. */
-const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, card, popped = false, onToggle, tokensPct, costPct, callsPct }) {
+const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, card, popped = false, brain = false, onToggle, tokensPct, costPct, callsPct }) {
   const states = statesOf(s)
   const idle = isIdle(s, now, windowS)
   const tokens = s.tokens_in + s.tokens_out
@@ -351,7 +352,7 @@ const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, 
           {(s.session_id ?? 'starting').slice(0, ID_CHARS)}
         </span>
         <span className="live-name" title={s.project}>
-          {s.name ?? s.proc?.name ?? s.project}
+          {s.name ?? (brain ? BRAIN_CHAT : (s.proc?.name ?? s.project))}
         </span>
         {s.stage !== null && (
           <span className="live-stage">{s.stage_skill ? `Stage ${s.stage} · ${s.stage_skill}` : `Stage ${s.stage}`}</span>
@@ -857,6 +858,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       reveal={e.key === revealId}
       card={e.card}
       popped={e.term ? popped.has(e.term.id) : false}
+      brain={e === brain}
       onToggle={onToggle}
       tokensPct={share(e.s.tokens_in + e.s.tokens_out, maxTokens)}
       costPct={share(e.s.cost, maxCost)}
@@ -940,7 +942,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
             {brain && (
               <section className="live-brain" aria-labelledby="live-brain-chat">
                 <div className="live-brain-head">
-                  <h2 id="live-brain-chat">Brain chat</h2>
+                  <h2 id="live-brain-chat" className="sr-only">{BRAIN_CHAT}</h2>
                   <p>{brain.s.account}</p>
                 </div>
                 <ul className="live-list">{rowOf(brain)}</ul>
@@ -996,6 +998,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
                 key={opened}
                 s={selected.s}
                 gone={gone}
+                brain={chat !== null && selected.s.session_id === chat}
                 app={selected.app}
                 now={now}
                 notice={notices[selected.s.session_id]}
