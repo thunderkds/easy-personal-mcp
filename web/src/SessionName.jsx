@@ -7,8 +7,9 @@ import { why } from './Composer.jsx'
 export const NAME_MAX = 80
 export const ID_CHARS = 8
 
-/** The shown name of a session: the owner's, else Claude's own, else the project and the short session id. */
-export const titleOf = ({ name, claudeName, project, id }) => name || claudeName || [project, typeof id === 'string' && id ? id.slice(0, ID_CHARS) : null].filter(Boolean).join(' ')
+export const BRAIN_CHAT = 'Brain chat'
+/** The shown name of a session: the owner's, else "Brain chat" for the brain chat (T157), else Claude's own, else the project and the short session id. */
+export const titleOf = ({ name, claudeName, project, id, brain = false }) => name || (brain ? BRAIN_CHAT : null) || claudeName || [project, typeof id === 'string' && id ? id.slice(0, ID_CHARS) : null].filter(Boolean).join(' ')
 
 /**
  * The Rename control (T153: in Details, the heading is in the header). `name`: the owner's name now (null = none). `title`: what the heading shows. `id`: the

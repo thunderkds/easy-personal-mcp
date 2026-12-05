@@ -248,8 +248,8 @@ function AgentRunAccount({ initial, accounts, onOpenAgents }) {
 
 const load = () => Promise.all([getAgentRun(), getJson('/api/accounts?by=account')])
 
-/** The Settings view: *Agent run account* (T092) and *Answer terminal sessions from the app* (T107). */
-export default function SettingsView({ onOpenAgents }) {
+/** The Settings view: *Agent run account* (T092) and *Answer terminal sessions from the app* (T107). `settingsAt` (T157): 'answer-bridge' brings that block into view. */
+export default function SettingsView({ onOpenAgents, settingsAt = null }) {
   const state = useLoad(load, [])
   const [agentRun, accounts] = state.status === 'ready' ? state.data : []
   return (
@@ -263,7 +263,7 @@ export default function SettingsView({ onOpenAgents }) {
       )}
       {state.status === 'ready' && agentRun === null && <p className="muted">No settings are available in this version of the app.</p>}
       {state.status === 'ready' && agentRun && <AgentRunAccount initial={agentRun} accounts={accounts.accounts} onOpenAgents={onOpenAgents} />}
-      {state.status === 'ready' && <AnswerBridge accounts={accounts.accounts.filter(isChoice)} />}
+      {state.status === 'ready' && <AnswerBridge accounts={accounts.accounts.filter(isChoice)} focus={settingsAt === 'answer-bridge'} />}
     </main>
   )
 }

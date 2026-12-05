@@ -154,6 +154,7 @@ function Shell() {
   const [appTarget, setAppTarget] = useState(null) // what the New session sheet in Live opens on: {newFor: workspace name}, {resume} or {continueIn} (T104, T128)
   const [wantedApp, setWantedApp] = useState(null) // an app session just started: Live opens its panel (T118, FR-128)
   const [changesTarget, setChangesTarget] = useState(null) // the session whose folder Changes opens on, asked from a Live panel (T137)
+  const [settingsAt, setSettingsAt] = useState(null) // the Settings block to bring into view, asked from a Live panel (T157): 'answer-bridge' or null
   const [chosen, setChosen] = useState(readScope)
   const [period, setPeriod] = useState('7') // Usage period id, app-wide (FR-064); not remembered across reloads
   const [options, setOptions] = useState(undefined)
@@ -247,6 +248,14 @@ function Shell() {
     setActive('changes')
     setMenuOpen(false)
   }, [])
+  const openSettings = useCallback((at) => {
+    setSettingsAt(typeof at === 'string' ? at : null) // a click handler passes its event: no block
+    setActive('settings')
+    setMenuOpen(false)
+  }, [])
+  useEffect(() => {
+    if (active !== 'settings') setSettingsAt(null) // asked once: Settings opened later from the menu starts at the top
+  }, [active])
   const resumeInApp = useCallback((resume) => openApp({ resume }), [openApp])
   const continueInApp = useCallback((workspace, repo) => openApp({ continueIn: { workspace, repo } }), [openApp])
   const scope = options ? validScope(chosen, options) : NO_SCOPE
@@ -346,7 +355,8 @@ function Shell() {
                 steps={firstRun}
                 onOpenAgents={() => setActive('agents')}
                 onOpenWorkspaces={() => setActive('workspaces')}
-                onOpenSettings={() => setActive('settings')}
+                onOpenSettings={openSettings}
+                settingsAt={settingsAt}
                 onOpenUsage={() => setActive('usage')}
                 onNewSession={newAppSession}
                 onOpenAppSession={openAppSession}

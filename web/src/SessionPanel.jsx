@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { answerAppPrompt, closeAppSession, getAppContext, interruptAppSession, setAppEffort, setAppMode, setAppModel, stopAppSession, stopSession } from './api.js'
 import ChatFrame, { ChatLog } from './ChatFrame.jsx'
 import Composer, { why } from './Composer.jsx'
@@ -359,6 +359,15 @@ function Interrupt({ app, controls, onChange }) {
   )
 }
 
+/** Says while it is drawn: the panel's fallback stands where the conversation cannot be read (T157), so the box shows Claude's last text. */
+function Shown({ onShown, children }) {
+  useLayoutEffect(() => {
+    onShown(true)
+    return () => onShown(false)
+  }, [onShown])
+  return children
+}
+
 export const folderName = (folder) => String(folder ?? '').split('/').filter(Boolean).pop() ?? String(folder ?? '')
 
 /**
@@ -369,8 +378,9 @@ export const folderName = (folder) => String(folder ?? '').split('/').filter(Boo
  * `onRenamed(id, name)`: the server's answer to a rename (the owner's name, or null when it was removed).
  * `onBack` closes the panel (Esc and the Back button); the row takes the focus back. `autoFocus`: move the focus to the heading when the panel opens.
  * `gone` (T121, FR-072): the session left the live list; the panel stays with what it last had, says so, and drops its controls and composer.
+ * `brain` (T157, FR-156): the session is the brain chat, named "Brain chat" unless the owner named it.
  */
-export default function SessionPanel({ s, app, now, notice, fallback, lead, onChange, onClosed, onEnd, onResume, onOpenChanges, onOpenSettings, onRenamed, onBack, autoFocus = false, gone = false }) {
+export default function SessionPanel({ s, app, now, notice, fallback, lead, onChange, onClosed, onEnd, onResume, onOpenChanges, onOpenSettings, onRenamed, onBack, autoFocus = false, gone = false, brain = false }) {
   const heading = useRef(null)
   useEffect(() => {
     if (autoFocus) heading.current?.focus()
@@ -378,7 +388,8 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
   const pending = app ? app.items.filter((item) => item.kind === 'prompt' && item.status === 'pending') : []
   const project = s.appOnly ? folderName(app?.folder) || 'session' : s.project
   const id = s.session_id ?? app?.session_id ?? null
-  const title = titleOf({ name: s.name, claudeName: s.proc?.name, project, id }) // the owner's name, else Claude's, else the project and short id (FR-127)
+  const title = titleOf({ name: s.name, claudeName: s.proc?.name, project, id, brain }) // the owner's name, else "Brain chat" or Claude's, else the project and short id (FR-127)
+  const [unread, setUnread] = useState(false) // the fallback is drawn: the conversation cannot be read (yet)
   const ended = app ? isEnded(app) : false
   const appState = app ? (ended ? `${STATES.ended}${app.reason ? `: ${app.reason}` : ''}` : (STATES[app.state] ?? '')) : ''
   const asks = Boolean(s.pending) || s.attention.some((a) => a.state === 'waiting')
@@ -504,7 +515,7 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
             <ChatLog>
               {id ? (
                 <Conversation key={id} sessionId={id} working={working} live={!gone && !ended} listIn={listIn}>
-                  {fallback}
+                  <Shown onShown={setUnread}>{fallback}</Shown>
                 </Conversation>
               ) : (
                 <ol role="log" aria-label="Conversation" className="session-log" tabIndex={0}>
@@ -550,6 +561,8 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
                 }
                 onChange={onChange}
                 onOpenSettings={onOpenSettings}
+                showLast={!id || unread}
+                brain={brain}
               />
             )}
           </>

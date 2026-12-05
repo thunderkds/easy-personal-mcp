@@ -45,24 +45,23 @@ describe('the open panel stays put (F5, F6)', () => {
   it('working -> idle -> needs you -> ended: the same panel node; the typed text and the focus are kept; ended says no longer active', async () => {
     await openOne(busy())
     const node = panel()
-    const queue = within(node).getByLabelText(/Queue a message/)
+    const queue = within(node).getByLabelText('Message to Claude')
     queue.focus()
     fireEvent.change(queue, { target: { value: 'run the tests' } })
 
-    show(liveRow(A, idle())) // idle: no box, the text is kept and the focus stays in the composer
+    show(liveRow(A, idle())) // idle: the same box (T157), with the text and the focus
     expect(panel()).toBe(node)
-    expect(within(node).getByText(/Your text is kept/)).toBeInTheDocument()
-    expect(document.activeElement).not.toBe(document.body)
-    expect(node.contains(document.activeElement)).toBe(true)
+    expect(within(node).getByLabelText('Message to Claude')).toHaveValue('run the tests')
+    expect(within(node).getByLabelText('Message to Claude')).toHaveFocus()
 
     show(liveRow(A, yourTurn())) // needs you: the Reply box has the same text and the focus
     expect(panel()).toBe(node)
-    const reply = within(node).getByLabelText(/Reply to session/)
+    const reply = within(node).getByLabelText('Message to Claude')
     expect(reply).toHaveValue('run the tests')
     expect(reply).toHaveFocus()
 
     show(liveRow(A, busy())) // working again: back in the Queue box, text and focus kept
-    const again = within(node).getByLabelText(/Queue a message/)
+    const again = within(node).getByLabelText('Message to Claude')
     expect(again).toHaveValue('run the tests')
     expect(again).toHaveFocus()
 
@@ -94,7 +93,7 @@ describe('the focus is never taken back (F5, negative)', () => {
   it('the owner moved the focus out of the composer: a change of state leaves it where the owner put it', async () => {
     await openOne(busy())
     const back = within(panel()).getByRole('button', { name: 'Back to sessions' })
-    within(panel()).getByLabelText(/Queue a message/).focus()
+    within(panel()).getByLabelText('Message to Claude').focus()
     back.focus()
     show(liveRow(A, yourTurn()))
     expect(back).toHaveFocus()
@@ -123,7 +122,7 @@ describe('the panel is not remounted when its row key changes (F10)', () => {
     show(liveRow(A, busy()))
     fireEvent.click(rowEl(A))
     const node = panel()
-    fireEvent.change(within(node).getByLabelText(/Queue a message/), { target: { value: 'keep me' } })
+    fireEvent.change(within(node).getByLabelText('Message to Claude'), { target: { value: 'keep me' } })
     apps = [view]
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5100)

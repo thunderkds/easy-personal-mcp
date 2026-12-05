@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import { MAX_KEPT, TRANSCRIPT_POLL_MS } from './Transcript.jsx'
-import { BRIDGE_OFF, QUEUE_NOTE } from './Composer.jsx'
+import { IDLE_LINE, OFF_LINE, QUEUED_NOTE } from './Composer.jsx'
 import { FORCE_WAIT_MS, STILL_RUNNING, STOP_SENT } from './SessionPanel.jsx'
 import { FakeEventSource, entryAssistant, entryReply, entrySkipped, entryTool, entryUser, liveRow, liveServer, openDetails, page, snapshot, stream } from './test/liveStream.js'
 
@@ -550,7 +550,7 @@ describe('cards (AC 3)', () => {
     await within(log()).findByText('x')
     const card = within(panel()).getByRole('region', { name: 'Question from a terminal session' })
     expect(log().contains(card)).toBe(false)
-    const composer = screen.getByRole('textbox', { name: /Queue a message/ })
+    const composer = screen.getByRole('textbox', { name: 'Message to Claude' })
     expect(card.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy() // the card comes first
     expect(log().compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -564,9 +564,9 @@ describe('cards (AC 3)', () => {
 })
 
 describe('the composer by state (AC 4)', () => {
-  const box = () => screen.getByRole('textbox', { name: /Queue a message/ })
+  const box = () => screen.getByRole('textbox', { name: 'Message to Claude' })
 
-  it('a busy terminal session with the bridge on queues: Enter posts the text, the queued text is shown with Edit, Cancel and "sent at the turn end"', async () => {
+  it('a busy terminal session with the bridge on queues: Enter posts the text, the queued text is shown with Edit, Cancel and the note that it is in memory only', async () => {
     const server = liveServer({ pages: [page([])] })
     await open(server, { reply_bridge: true, proc: { busy: true } })
     fireEvent.change(box(), { target: { value: 'then run the linter' } })
@@ -575,11 +575,11 @@ describe('the composer by state (AC 4)', () => {
     const posts = server.posts('/api/reply/queue')
     expect(posts).toHaveLength(1)
     expect(posts[0].body).toEqual({ session_id: SID, text: 'then run the linter', confirmed: true })
-    const shown = within(panel()).getByText(new RegExp(QUEUE_NOTE))
+    const shown = within(panel()).getByText(QUEUED_NOTE)
     expect(shown).toBeInTheDocument()
     expect(within(panel()).getByRole('button', { name: 'Edit' })).toBeInTheDocument()
     expect(within(panel()).getByRole('button', { name: 'Cancel queued text' })).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: /Queue a message/ })).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Message to Claude' })).toBeNull()
   })
 
   it('shows a text the snapshot already carries (`queued`), Edit replaces it, Cancel posts null', async () => {
@@ -587,17 +587,17 @@ describe('the composer by state (AC 4)', () => {
     await open(server, { reply_bridge: true, proc: { busy: true }, queued: { text: 'wait for me' } })
     expect(within(panel()).getByText('wait for me')).toBeInTheDocument()
     fireEvent.click(within(panel()).getByRole('button', { name: 'Edit' }))
-    const edit = screen.getByRole('textbox', { name: 'Edit the queued text' })
+    const edit = screen.getByRole('textbox', { name: 'Message to Claude' })
     expect(edit).toHaveValue('wait for me')
     fireEvent.change(edit, { target: { value: 'wait, then merge' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Replace queued text' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Send' })) // T157: the round Send replaces the queued text
     await waitFor(() => expect(server.posts('/api/reply/queue')).toHaveLength(1))
     expect(server.posts('/api/reply/queue')[0].body.text).toBe('wait, then merge')
     expect(await within(panel()).findByText('wait, then merge')).toBeInTheDocument()
     fireEvent.click(within(panel()).getByRole('button', { name: 'Cancel queued text' }))
     await waitFor(() => expect(server.posts('/api/reply/queue')).toHaveLength(2))
     expect(server.posts('/api/reply/queue')[1].body).toEqual({ session_id: SID, text: null, confirmed: true })
-    expect(await screen.findByRole('textbox', { name: /Queue a message/ })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Message to Claude' })).toBeInTheDocument()
   })
 
   it('the snapshot is the truth again once it changes: a delivered text goes away', async () => {
@@ -605,7 +605,7 @@ describe('the composer by state (AC 4)', () => {
     expect(within(panel()).getByText('wait for me')).toBeInTheDocument()
     act(() => stream().emit('snapshot', snapshot([liveRow(SID, { reply_bridge: true, proc: { busy: true } })])))
     expect(within(panel()).queryByText('wait for me')).toBeNull()
-    expect(screen.getByRole('textbox', { name: /Queue a message/ })).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBeInTheDocument()
   })
 
   it('a queued text delivered while it is being edited ends the edit: the plain box comes back with no "Keep the queued text"', async () => {
@@ -614,7 +614,7 @@ describe('the composer by state (AC 4)', () => {
     expect(screen.getByRole('button', { name: 'Keep the queued text' })).toBeInTheDocument()
     act(() => stream().emit('snapshot', snapshot([liveRow(SID, { reply_bridge: true, proc: { busy: true } })])))
     expect(screen.queryByRole('button', { name: 'Keep the queued text' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Queue' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument()
   })
 
   it('Shift+Enter and an input method composition do not queue; an empty box cannot', async () => {
@@ -626,7 +626,7 @@ describe('the composer by state (AC 4)', () => {
     fireEvent.keyDown(box(), { key: 'Enter', keyCode: 229 })
     expect(server.posts('/api/reply/queue')).toHaveLength(0)
     fireEvent.change(box(), { target: { value: '   ' } })
-    expect(screen.getByRole('button', { name: 'Queue' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
   })
 
   it('more than 8,000 characters is not sent', async () => {
@@ -650,22 +650,25 @@ describe('the composer by state (AC 4)', () => {
   it('a session at your turn that holds a reply keeps the reply box of FR-122', async () => {
     await open(liveServer({ pages: [page([])] }), { reply_bridge: true, pending_reply: { id: 'r1', until: Date.now() / 1000 + 80, last: 'Anything else?' } })
     expect(screen.getByRole('button', { name: 'Hand back to terminal' })).toBeInTheDocument()
-    expect(screen.getByText('Anything else?')).toBeInTheDocument()
-    expect(screen.queryByRole('textbox', { name: /Queue a message/ })).toBeNull()
+    expect(screen.getAllByRole('textbox', { name: 'Message to Claude' })).toHaveLength(1)
+    expect(panel().querySelector('.reply-box')).not.toBeNull()
+    expect(panel().querySelector('.queue-box')).toBeNull()
+    expect(screen.queryByText('Anything else?')).toBeNull() // T157: the conversation is shown above, so Claude's last text is not repeated
   })
 
   it('with the bridge off it says so and links to Settings; nothing can be typed', async () => {
     const onOpenSettings = vi.fn()
     await open(liveServer({ pages: [page([])] }), { proc: { busy: true } }, { onOpenSettings })
-    expect(within(panel()).getByText(BRIDGE_OFF, { exact: false })).toBeInTheDocument()
+    expect(within(panel()).getByText(OFF_LINE)).toBeInTheDocument()
     expect(within(panel()).queryByRole('textbox')).toBeNull()
-    fireEvent.click(within(panel()).getByRole('button', { name: 'Open Settings' }))
-    expect(onOpenSettings).toHaveBeenCalled()
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Turn on in Settings' }))
+    expect(onOpenSettings).toHaveBeenCalledWith('answer-bridge')
   })
 
-  it('an idle session with the bridge on offers the mark, not a queue', async () => {
+  it('an idle session with the bridge on offers the mark and the queue (T157: the same box, its own line)', async () => {
     await open(liveServer({ pages: [page([])] }), { reply_bridge: true, proc: { busy: false } })
-    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBeInTheDocument()
+    expect(screen.getByText(IDLE_LINE)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reply from the app' })).toBeInTheDocument()
   })
 

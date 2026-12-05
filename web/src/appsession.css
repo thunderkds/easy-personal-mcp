@@ -70,7 +70,7 @@ main .session-tabs button[aria-current='true'] { border-color: var(--color-accen
 .reply-actions { align-items: center; }
 .reply-left, .reply-count, .reply-marked { font-family: var(--font-sans); font-size: var(--fs-note); overflow-wrap: anywhere; }
 .reply-mark { flex-direction: row; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
-main button.reply-toggle { min-height: 0; padding: 0 var(--space-2); font-size: var(--fs-label); }
+main button.reply-toggle, main button.box-tool { min-height: 0; padding: 0 var(--space-2); font-size: var(--fs-label); }
 main button.reply-toggle[aria-pressed='true'] { border-color: var(--color-accent-line); background: var(--color-accent-soft); color: var(--color-accent); }
 
 @media (max-width: 39.999rem) {
@@ -78,7 +78,7 @@ main button.reply-toggle[aria-pressed='true'] { border-color: var(--color-accent
   .session-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .session-facts dd { margin-bottom: var(--space-2); }
   .session-log { max-height: 55vh; }
-  .repo-continue button, main button.reply-toggle { min-height: 44px; padding: 0 var(--space-3); }
+  .repo-continue button, main button.reply-toggle, main button.box-tool { min-height: 44px; padding: 0 var(--space-3); }
   .reply-box button { min-height: 44px; }
 }
 
@@ -175,7 +175,9 @@ main .agent-row button { min-height: 0; padding: 0 var(--space-2); font-size: va
 .queue-box, .queue-shown { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .queue-box textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .queue-box p, .queue-shown p { margin: 0; }
-.composer-off { margin: 0; }
+.composer-off { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; }
+.composer-off p { margin: 0; overflow-wrap: anywhere; }
+.box-line { margin: 0; font-family: var(--font-sans); font-size: var(--fs-label); overflow-wrap: anywhere; } /* T157: when the text goes in */
 @container live (min-width: 40rem) {
   .live-split[data-open] { grid-template-columns: minmax(16rem, 2fr) minmax(0, 3fr); }
   .live-split[data-open] .live-sessions { display: flex; }

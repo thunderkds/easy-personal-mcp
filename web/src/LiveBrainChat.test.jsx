@@ -440,3 +440,67 @@ describe('the look', () => {
     expect(rules.join('\n')).not.toMatch(/#[0-9a-f]{3,8}\b|rgb|font-family|width|live-bar|font-size: (?!var\()/i)
   })
 })
+
+describe('T157: the name "Brain chat" (criteria 9, 10)', () => {
+  const panelEl = () => document.getElementById('live-panel')
+  const title = () => within(panelEl()).getByRole('heading', { level: 2 }).textContent
+  const rowName = (key) => rowOf(key).querySelector('.live-name').textContent
+
+  for (const [what, over] of [
+    ['no name', {}],
+    ['Claude\'s name', { proc: { busy: false, name: 'brain work' } }],
+  ])
+    it(`the chat with ${what} is "Brain chat" in its row and in the panel's title`, async () => {
+      await open([workRow(), chatRow(over)])
+      expect(rowName(CHAT)).toBe('Brain chat')
+      fireEvent.click(rowOf(CHAT))
+      expect(title()).toBe('Brain chat')
+    })
+
+  it('the owner\'s own name wins over it', async () => {
+    await open([workRow(), chatRow({ name: 'My brain' })])
+    expect(rowName(CHAT)).toBe('My brain')
+    fireEvent.click(rowOf(CHAT))
+    expect(title()).toBe('My brain')
+  })
+
+  it('with no chat named, the session keeps today\'s title', async () => {
+    brain.answer = { chat: null }
+    await open([workRow(), chatRow()])
+    expect(rowName(CHAT)).toBe('home')
+    fireEvent.click(rowOf(CHAT))
+    expect(title()).toBe('home cccccccc')
+  })
+
+  it('Details still has the project and the session id', async () => {
+    await open([workRow(), chatRow()])
+    fireEvent.click(rowOf(CHAT))
+    fireEvent.click(within(panelEl()).getByRole('button', { name: 'Details' }))
+    expect(within(panelEl()).getByText('Project', { selector: 'dt' }).nextSibling).toHaveTextContent('home')
+    expect(within(panelEl()).getByText('Session', { selector: 'dt' }).nextSibling).toHaveTextContent(CHAT)
+  })
+
+  it('the title stays when GET /api/brain fails later', async () => {
+    await open([workRow(), chatRow()])
+    fireEvent.click(rowOf(CHAT))
+    brain.answer = { status: 500, body: {} }
+    await tick(5000)
+    await tick(5000)
+    expect(title()).toBe('Brain chat')
+    expect(rowName(CHAT)).toBe('Brain chat')
+  })
+
+  it('a project named home that `chat` does not name keeps its title', async () => {
+    await open()
+    expect(rowName(HOME)).toBe('home')
+    fireEvent.click(rowOf(HOME))
+    expect(title()).toBe('home hhhhhhhh')
+  })
+
+  it('is seen once in the list: the heading of the place is for screen readers only, the account stays in sight', async () => {
+    await open()
+    const heading = within(place()).getByRole('heading', { level: 2, name: 'Brain chat' })
+    expect(heading).toHaveClass('sr-only')
+    expect(within(place()).getByText('Claude personal')).not.toHaveClass('sr-only')
+  })
+})

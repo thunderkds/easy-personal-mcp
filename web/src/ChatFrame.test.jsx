@@ -117,13 +117,13 @@ describe('the header and Details (AC 2, 3)', () => {
 
   it('stays open over a refresh, keeps the typed text and the focus of the box, and Esc still closes the panel only when the box is empty', async () => {
     await openTerminal({ reply_bridge: true, proc: { busy: true } })
-    const node = screen.getByRole('textbox', { name: /Queue a message/ })
+    const node = screen.getByRole('textbox', { name: 'Message to Claude' })
     fireEvent.change(node, { target: { value: 'typed' } })
     toggleDetails()
     node.focus()
     show(liveRow(A, { reply_bridge: true, proc: { busy: true }, tool_calls: 4 }))
     expect(details()).not.toBeNull()
-    expect(screen.getByRole('textbox', { name: /Queue a message/ })).toBe(node)
+    expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBe(node)
     expect(node).toHaveValue('typed')
     expect(node).toHaveFocus()
     fireEvent.keyDown(node, { key: 'Escape' })
@@ -319,14 +319,14 @@ describe('the cards and the box (AC 6, 7)', () => {
     const card = { pending_answer: { id: 'p1', kind: 'permission', tool: 'Bash', input: 'ls', complete: true } }
     const busy = { reply_bridge: true, proc: { busy: true } }
     await openTerminal(busy)
-    const node = screen.getByRole('textbox', { name: /Queue a message/ })
+    const node = screen.getByRole('textbox', { name: 'Message to Claude' })
     node.focus()
     fireEvent.change(node, { target: { value: 'half a thou' } })
     show(liveRow(A, { ...busy, ...card }))
     const region = p().getByRole('region', { name: 'Permission request from a terminal session' })
     expect(before(screen.getByRole('log'), region)).toBe(true)
     expect(before(region, composer())).toBe(true)
-    expect(screen.getByRole('textbox', { name: /Queue a message/ })).toBe(node)
+    expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBe(node)
     show(liveRow(A, busy))
     expect(node).toHaveValue('half a thou')
     expect(node).toHaveFocus()
