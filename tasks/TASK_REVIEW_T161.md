@@ -53,16 +53,16 @@ ux-evaluate: 14 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass. Pag
 
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☐ pass / ☐ fail | |
-| Verification command run | ☐ pass / ☐ fail | |
-| Negative cases hold | ☐ pass / ☐ fail | |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | `web/src/steps.test.js` (9 new cases, SC 1-5), `web/src/Steps.test.jsx` (8 new, AC 1-5, 7, 8), `web/src/LiveBrainChat.test.jsx` (2 new, SC 6). Two gaps, both P2 (see Findings 1 and 2): AC 1's sub-agent case and the nested focus holder |
+| Verification command run | ☑ pass / ☐ fail | `cd web && npm test`: `Test Files  58 passed (58)`, `Tests  2220 passed (2220)`; `npm run build`: `✓ built in 173ms`; `python3 scripts/check_static.py`: `check_static: ok` (run by the reviewer on `c1d6ca6b`) |
+| Negative cases hold | ☑ pass / ☐ fail | Three mutations, each reverted at once (`git diff --stat` empty after): (a) `note` taken out of `ENDS_TURN`: 1 red, "a note ends the turn and is never folded (SC 5)"; (b) `keep` only the newest text: 3 red (SC 4, AC 5, the focus case); (c) `brain && !open` to `brain` in `SubAgents.jsx`: **0 red** (Finding 1); (d) the nested step of `holder` in `Transcript.jsx` cut: **0 red** (Finding 2). (c) with a second text in the sub-agent log gave `Expected "1 automatic update" / Received "1 automatic update · 1 answer"`, so the code is right and the test is too weak |
 | verify | ☐ pass / ☐ fail / ☐ N/A | |
-| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☐ pass / ☐ fail | |
-| Full smoke suite still green (no regression) | ☐ pass / ☐ fail | |
-| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☐ N/A | |
-| **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☐ N/A | |
-| **UI: Design-system compliance (tokens/colors/typography verified)** | ☐ pass / ☐ fail / ☐ N/A | |
-| **UI: Responsiveness at target viewports** | ☐ pass / ☐ fail / ☐ N/A | |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass / ☐ fail | `steps.js`, `Transcript.jsx`, `SubAgents.jsx`, `SessionPanel.jsx`, `appsession.css` and the callers: `LiveView.jsx:1001` (only `brain` source), `PastSessions.jsx:159` (`Conversation` with no `brain`), the only `<SessionPanel` is `LiveView.jsx:997`. `lane_check.py`: `lane: C2, 10 files, 325 lines, FITS; unpredicted: tasks/TASK_GUIDE_T161.md, web/src/Steps.test.jsx, web/src/appsession.css, web/src/steps.test.js` (the guide said `app.css`; the selector is in `appsession.css`) |
+| Full smoke suite still green (no regression) | ☑ pass / ☐ fail | the whole `npm test` above: 2220 of 2220; `git diff --stat main...c1d6ca6b -- rust` is empty |
+| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☑ N/A | easy-verifier not run |
+| **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☑ N/A | no baseline pictures in the repo; the other session's draw (`plain-closed-*.png`) read by eye as the same as before: "1 automatic update" lines, texts and "Read 2 files, ran 1 command" |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass / ☐ fail / ☐ N/A | one CSS selector added (`.turn-autos .turn-words` as `.turn-group .turn-words`), only existing tokens; computed font 16px on the line and on Claude's text |
+| **UI: Responsiveness at target viewports** | ☑ pass / ☐ fail / ☐ N/A | 375 and 1280: `sideways false`, `logSideways false`; the long line wraps to two lines at 375 (44px high, 351px wide) and is one line at 1280 (32px high) |
 
 ---
 
@@ -94,4 +94,100 @@ ux-evaluate: 14 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass. Pag
 
 ## Independent review
 
-(Filled by `Reviewer: T161`.)
+**Verdict: pass.** P0: 0, P1: 0, P2: 2, P3: 4. Reviewed commit `c1d6ca6b` (code `edd56ef6`, base `main` at `720f8bed`), by `Reviewer: T161` in a fresh context, from the code; the Supervisor's record was not taken as proof. Persona pass by hand: correctness, testing, maintainability, standards, security, over-engineering (no new dependency, one new function `turns` and one helper `turnWords`, each with callers), ux-evaluate. Reachability: entry point `<Transcript>` through `SubAgents.jsx` found.
+
+### Findings
+
+| # | Sev | File:line | What | Why | Conf |
+|---|-----|-----------|------|-----|------|
+| 1 | P2 | `web/src/Steps.test.jsx:541-551` (the test "a sub-agent's log of the brain chat draws as before (AC 1)") | The test cannot fail if `SubAgents.jsx:237` is changed from `brain={brain && !open}` to `brain={brain}`: its sub-agent log has one text, and that text is the newest of the log, so it is kept in view and the draw is the same either way. Mutation run: the test stayed green. With a second text before `done` in that log the test goes red (`Expected "1 automatic update" / Received "1 automatic update · 1 answer"`) | The guide names "the brain chat's sub-agent logs never fold" in AC 1 and the "Look hard at" list; the only guard for it is a test that does not guard it. The code is right today; a later edit could lose it unseen | 100 |
+| 2 | P2 | `web/src/Transcript.jsx:401` (`holder`, the part `holder(x.inner) ?? x`) | No test reaches the case "a step that had the focus goes into a closed group inside an OPEN turn". Mutation run: replacing the line by `return x` kept all of `Steps.test.jsx` green. The case is reachable: a running step in an open turn finishes at the next refresh and joins the step line before it | In that case the focus would go to the turn's head instead of the step line the step went into (AC 8, the focus). Small harm, but it is a branch written for this ticket with no check | 100 |
+| 3 | P3 | `web/src/Transcript.jsx:346`, `:328` (`Other`, `Message`) with `appsession.css:111` | In an open turn the `auto` messages and the step lines are indented with a border (`data-grouped`), Claude's texts are not (`Message` does not take `grouped`). In `brain-open-375.png` the turn's last text ("noted the report of helper 13.") looks the same as one outside the turn, so the end of an open turn cannot be seen | AC 7 says "drawn as today", so this follows the guide; the cost is only reading: where the open line ends is a guess | 75 |
+| 4 | P3 | `web/src/steps.js:167-179` (`turns`) with `Auto decisions` 2 | Only a running step stays in view. A failed step, a sub-agent card, a todo list and a call with no result while the session does not work (for example an open question) go into the closed turn and are seen only when it is opened. `groupSteps` for the other conversations keeps these always in view (`joins`, line 111). Counted in "N steps", and the guide's AC 5 asks only for running steps, so this is within the guide | The owner may be surprised that a failed step in the brain chat is hidden under a grey line; a count of failed steps in the words would cost one clause. Raise to the Supervisor, not a defect | 75 |
+| 5 | P3 | `README.md:223` | Says a program's messages are one grey line and does not say that the brain chat's grey line also holds Claude's answers and steps (FR-157). Stale-reference sweep hit outside the guide's `Files to Change`. Note: at review time `git status` showed `README.md` modified in the worktree, not by this reviewer and not in `c1d6ca6b`; I left it as it is | Docs drift | 75 |
+| 6 | P3 | `web/src/steps.js:178` | `inner: lineUp(turn, stepsOnly)` is worked out for every turn on every refresh, also for closed turns that never use it. At 2000 entries (`MAX_KEPT`) it is a second linear pass; `npm test` shows no slowness | Could be lazy; not worth a change on its own | 75 |
+
+Gate: nothing with confidence below 75 is listed. No P0 or P1.
+
+### Security review (Risk Medium), by hand
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| Text drawn as React text only | pass | `git diff main...c1d6ca6b -U0` over the five source files, added lines grep `dangerously\|localStorage\|sessionStorage\|console\|fetch\|location\|history\.`: no hit; the only match in the files is the comment at `Transcript.jsx:7` that forbids them. `Autos` shows `turnWords(group)`, built from counts only; texts of messages and answers still go through `Other`, `Message` and `Markdown` as before |
+| Nothing new stored (localStorage, URL, console) | pass | same grep; `opened` is React state keyed by the page's own counter `k`, never persisted |
+| No new request or route | pass | no `getTranscript` / `getJson` call added; `brain` comes from `LiveView.jsx:1001`, where `useBrainChat` already read `GET /api/brain` (no second read) |
+| No change on the server | pass | `git diff --stat main...c1d6ca6b -- rust` prints nothing |
+| New secrets or content leak | pass | the words of the line are fixed text plus numbers |
+
+### Acceptance Criteria
+
+| # | Verdict | Evidence |
+|---|---------|----------|
+| 1 | pass (test gap, Finding 1) | `LiveBrainChat.test.jsx` `T161: ... (criterion 1)`: the chat folds, another session draws as before, no `chat` folds nothing; `Steps.test.jsx` "without `brain`"; `SubAgents.jsx:237` `brain && !open`; `PastSessions.jsx:159` gives no `brain`; `git show` of `steps.js`: `groupSteps` with `brain` off is `lineUp(entries, runOf)`, the old loop with the same `runOf`, and `steps.test.js` "with `brain` off the lines are today's" passes with the old tests untouched. Screenshot `plain-closed-*.png` |
+| 2 | pass | `steps.test.js` SC 1 words `2 automatic updates · 1 answer · 2 steps`, `1 automatic update · 2 steps` (no answers), `1 automatic update` (only autos); `brain-closed-*.png` shows "24 automatic updates · 24 answers · 36 steps", closed |
+| 3 | pass | `steps.test.js` SC 1 (`user` and its text after the line) and the `reply` loop in the SC 5 test; `Steps.test.jsx` AC 2, 3: `mine` and `answer to mine` in view; screenshot: the two typed bubbles with their answers |
+| 4 | pass | `steps.test.js` SC 3 (newest kept, and with a later turn the older one goes into the line); `Steps.test.jsx` AC 4 across a 2 s refresh; the newest text in a typed turn (SC 1) leaves nothing kept; screenshot: "noted the report of helper 13." under the line |
+| 5 | pass | `steps.test.js` SC 4 (`kept: [2]` while working, folded with no work); `Steps.test.jsx` AC 5: `Running npm`, the text and "Claude is working" in view. Mutation (b) turns 3 tests red |
+| 6 | pass | `steps.test.js` SC 5, `[auto, note, text]` gives the turn, the note and the text, and the loop over `user` and `reply`; mutation (a) turns it red |
+| 7 | pass | `Steps.test.jsx` AC 7: open line shows every message, answer and step in order; "Read 2 files" opens to `Read a`, `Read b`; the input and result of a step open; the sub-agent test presses the turn and then `Open log`; `brain-open-*.png` |
+| 8 | pass (Finding 2) | `Steps.test.jsx` AC 8: open, 2 s refresh with entries joining, the old answer's `<li>` is the same node, *Load earlier* keeps the key (`fold('3 automatic updates · 1 answer')` is the same button), open, focused; the focus-into-closed-turn case; my run of the driver: `aria-expanded true` and the line focused before and after a refresh at 375 and 1280 |
+| 9 | pass | the diff touches no cut, cap, paging or `skipped` code; `rust/` empty; `Transcript.jsx` `useTranscript`, `merge`, `trim` unchanged (not in the diff) |
+| 10 | pass | UX table below |
+
+### Success Criteria
+
+| # | Verdict | Evidence |
+|---|---------|----------|
+| 1 | pass | `steps.test.js` "an automatic turn is one line ... (SC 1)" |
+| 2 | pass | "with `brain` off the lines are today's (SC 2)"; all the earlier tests of that file unchanged and green |
+| 3 | pass | "the newest text ... stays in view (SC 3)" |
+| 4 | pass | "a running step stays in view ... (SC 4)" |
+| 5 | pass | "a note ends the turn ... (SC 5)" |
+| 6 | pass | `LiveBrainChat.test.jsx` (2 new) for brain versus another live session and no `chat`; open, refresh, *Load earlier* and focus in `Steps.test.jsx` |
+| 7 | pass | my screenshots, UX table below |
+| 8 | not done here | the auto verify run is the `verify` row, left to the hook; not run by me (told not to) |
+
+### Edge Case Checklist
+
+| Case | Verdict | Evidence |
+|------|---------|----------|
+| A turn with only steps and no text | pass | `steps.test.js` "a turn with steps only names no answers": `1 automatic update · 2 steps` |
+| Newest text in a turn the owner started | pass | SC 1 test: `[…, user, text]` gives no kept text and the text is a plain entry |
+| An open line whose newest answer moves into it at the next refresh | pass | `Steps.test.jsx` AC 8: `first` keeps its `<li>` while `second` joins; open turns draw in order, so nothing is moved |
+| An unknown kind inside a turn | pass | `steps.test.js` "records of other kinds go along": `new-kind` stays in the turn, does not end it |
+| A `skipped` entry inside a turn | pass | the same test and "only automatic messages" (`[auto, skipped, auto]` is one turn) |
+| The chat id changes, or no `chat` | pass | `LiveBrainChat.test.jsx` "with no chat named, nothing folds and nothing fails" (a 500 from `/api/brain`); a changing id is a prop change that recomputes `lines` (`useMemo` deps carry `brain`), and the open state is by `k`, so nothing is lost; not tested for the change itself |
+| Only `auto` entries | pass | `[auto, skipped, auto]`: `2 automatic updates`, as T156's |
+
+Also checked by reading: keys of the flat list stay unique (`group-<min k>` of autos or steps, `e.k` of entries; `k` is unique per entry); the key of a turn is its first automatic message's, so it holds when answers join, when older entries are put in front (test), and when `MAX_KEPT` trims the front (the open state is by any member in `groups`, and a turn is opened by all its automatic messages at once); `Autos` and `Group` get the same `grouped` prop path as before for the other conversations (`data-grouped` is `undefined` when false); `useMemo` now also lists `working`, which for `brain` off only makes new line objects, with no change in what is drawn.
+
+### UX (ux-evaluate, the reviewer's own run)
+
+Driver: the Supervisor's `fake.mjs` and `drive.mjs` unchanged, on port 47162, serving the built page of this tree with made-up data; headless Chrome on its own debug port; the real app, the Rust server and `easy-brain` were not started. Pictures in `/tmp/claude-1000/s/036061655149/scratchpad/rv161/`, each opened with Read.
+
+| # | Check | Width | Verdict | Screenshot | Reason |
+|---|-------|-------|---------|------------|--------|
+| 1 | Closed lines, typed turns, newest answer | 375 / 1280 | pass | `brain-closed-375.png`, `brain-closed-1280.png` | "24 automatic updates · 24 answers · 36 steps" and "2 automatic updates · 1 answer · 3 steps" as grey lines; the owner's two bubbles each with Claude's answer; "noted the report of helper 13." under the last line |
+| 2 | Opened line | 375 / 1280 | pass | `brain-open-375.png`, `brain-open-1280.png` | the tick and the report indented with a border, Claude's text between, "Read 2 files, ran 1 command" as one step line, the arrow turned down. See Finding 3 for the texts not indented |
+| 3 | Open and focus through a refresh | 375 / 1280 | pass | (measured, `results.json`) | `expanded true` and the line focused before and after 2.6 s, both widths |
+| 4 | Other session unchanged | 375 / 1280 | pass | `plain-closed-375.png`, `plain-closed-1280.png` | "1 automatic update" lines, texts, "Read 2 files, ran 1 command", "Claude is working" |
+| 5 | Fit | 375 / 1280 | pass | `brain-closed-375.png` | the long line wraps to two lines beside its arrow, nothing under the arrow; 351 x 44 px at 375, 32 px at 1280; `sideways false`, `logSideways false` both widths |
+| B-a | One primary action | 375 / 1280 | pass | all brain shots | the box and Send stay the action; the line adds none |
+| B-b | Hierarchy | 375 / 1280 | pass | `brain-closed-*.png` | bubbles, Claude's text, quieter grey lines |
+| B-c | Spacing | 375 / 1280 | pass | `brain-open-*.png` | same indent and border as T152 / T156 |
+| B-d | Touch targets | 375 | pass | `brain-closed-375.png` | 44 px high line button |
+| B-e | Readable text | 375 / 1280 | pass | all | computed 16px; muted colour as T156 |
+| B-f | States | 375 / 1280 | pass | closed and open shots | loading and error unchanged by the diff |
+| B-g | Feedback | 375 / 1280 | pass | `brain-open-*.png` | arrow turns, entries show |
+| B-h | Phone layout | 375 | pass | `brain-closed-375.png` | wraps, nothing clipped, no sideways scroll |
+| B-i | One visual language | 375 / 1280 | pass | all | existing fold look and tokens only |
+
+ux-evaluate: 14 pass, 0 fail, 0 not checked. Overall: pass. Page exceptions: `[]`.
+
+### What I could not check
+
+- The auto verify run (Success Criterion 8): the real Rust server with a temp `HOME` and a fake `easy-brain`. Left to the hook; I did not start the real app.
+- A real brain chat file of 1,700+ answers (the guide says copy none into the repo): speed of `turns` at `MAX_KEPT` was not measured, only that the suite and the driver's 13-turn made-up chat are fast.
+- A running step whose call is a sub-agent spawn inside a folded turn with a live sub-agent state: the draw uses the same `draw` as before, but I ran no such page.
+- Keyboard Enter and Space: the lines are `<button>`s, as T156's; I clicked in the driver and tests and did not send the keys.
+- Browsers other than headless Chrome.
