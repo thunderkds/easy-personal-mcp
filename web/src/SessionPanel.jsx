@@ -514,7 +514,7 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
           <>
             <ChatLog>
               {id ? (
-                <Conversation key={id} sessionId={id} working={working} live={!gone && !ended} listIn={listIn}>
+                <Conversation key={id} sessionId={id} working={working} live={!gone && !ended} brain={brain} listIn={listIn}>
                   <Shown onShown={setUnread}>{fallback}</Shown>
                 </Conversation>
               ) : (

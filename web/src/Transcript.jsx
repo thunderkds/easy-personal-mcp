@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { getTranscript } from './api.js'
 import Markdown from './Markdown.jsx'
-import { groupSteps, isName, isSpawn, labelText, readTodos, stepState, stepWords, summary } from './steps.js'
+import { groupSteps, isName, isSpawn, labelText, readTodos, stepState, stepWords, summary, turnWords } from './steps.js'
 
 // The conversation of one open session (T118, FR-123, FR-128): read from the server on demand, every 2 s while this component is on the page, and
 // held in React state only. Nothing of it goes to `localStorage`, a URL or the console (DDR-0007). Every text is React text, never HTML.
@@ -268,9 +268,9 @@ const Tool = memo(function Tool({ e, state, open, grouped, log, onToggle, onOpen
 })
 
 /** Two or more finished calls in a row as one line. The steps of an open one are the next items of the log, so a step keeps its place on the page when it joins. */
-const Group = memo(function Group({ group, open, onToggle }) {
+const Group = memo(function Group({ group, open, grouped, onToggle }) {
   return (
-    <li className="turn turn-group">
+    <li className="turn turn-group" data-grouped={grouped || undefined}>
       <button type="button" className="turn-fold" data-group={group.key} aria-expanded={open} onClick={() => onToggle(group.steps, open)}>
         <Icon kind={stepWords(group.steps[0], 'finished').kind} />
         <span className="turn-words">{summary(group.steps)}</span>
@@ -280,14 +280,16 @@ const Group = memo(function Group({ group, open, onToggle }) {
   )
 })
 
-/** Automatic messages in a row as one line (T156, FR-155). Those of an open one are the next items of the log, as the steps of a group are. */
+/**
+ * Automatic messages in a row as one line (T156, FR-155). Those of an open one are the next items of the log, as the steps of a group are. In the brain chat the
+ * line is a whole automatic turn and names its answers and steps too (T161, FR-157).
+ */
 const Autos = memo(function Autos({ group, open, onToggle }) {
-  const n = group.autos.length
   return (
     <li className="turn turn-autos">
       <button type="button" className="turn-fold" data-group={group.key} aria-expanded={open} onClick={() => onToggle(group.autos, open)}>
         <Icon kind="other" />
-        <span className="turn-words">{n === 1 ? '1 automatic update' : `${n} automatic updates`}</span>
+        <span className="turn-words">{turnWords(group)}</span>
         <Arrow />
       </button>
     </li>
@@ -368,11 +370,12 @@ const Entry = memo(function Entry({ e, prompted, grouped }) {
  * `agent` (FR-130): the id of the sub-agent whose log this is, none for the main thread. `subs`: a Map from a call id to the sub-agent `{id, state}` that call
  * started; an `Agent` / `Task` entry whose id is in it says that state and gets *Open log*, which calls `onOpenLog(agent id)`.
  * `working` (FR-152): whoever writes this log works now; a call with no result is running only then.
+ * `brain` (T161, FR-157): the main log of the live brain chat; Claude's answers to automatic messages fold into their line too.
  */
-export default function Transcript({ sessionId, agent, subs, working = false, onOpenLog, children }) {
+export default function Transcript({ sessionId, agent, subs, working = false, brain = false, onOpenLog, children }) {
   const [t, loadEarlier] = useTranscript(sessionId, agent)
   const [opened, onStep, onGroup] = useOpened()
-  const lines = useMemo(() => groupSteps(t.entries), [t.entries])
+  const lines = useMemo(() => groupSteps(t.entries, { brain, working }), [t.entries, brain, working])
   const focused = useRef(null) // the closed or open line of a step that has the focus
   const log = useRef(null)
   const stick = useRef(true) // a log at the bottom follows new entries; one scrolled up stays where the owner left it
@@ -392,9 +395,14 @@ export default function Transcript({ sessionId, agent, subs, working = false, on
     const el = focused.current
     if (!el || el.isConnected) return
     focused.current = null
-    const group = lines.find((x) => x.steps?.some((e) => String(e.k) === el.dataset.k))
-    if (group && document.activeElement === document.body) log.current?.querySelector(`[data-group="${group.key}"]`)?.focus({ preventScroll: true }) // it went into a closed group
-  }, [lines])
+    // the closed line it went into: a group of steps, or an automatic turn (T161), or a group inside an open turn
+    const holder = (list) => {
+      const x = list.find((l) => !l.entry && l.entries.some((e) => String(e.k) === el.dataset.k))
+      return x?.turn && x.autos.some((e) => opened.groups.has(e.k)) ? (holder(x.inner) ?? x) : x
+    }
+    const group = holder(lines)
+    if (group && document.activeElement === document.body) log.current?.querySelector(`[data-group="${group.key}"]`)?.focus({ preventScroll: true })
+  }, [lines, opened])
   if (t.status === 'loading')
     return (
       <>
@@ -414,6 +422,15 @@ export default function Transcript({ sessionId, agent, subs, working = false, on
     const sub = isSpawn(e) && isName(e.id) ? subs?.get(e.id) : undefined
     const state = isSpawn(e) && e.is_error !== true ? (sub?.state ?? 'state unknown') : stepState(e, working)
     return <Tool key={e.k} e={e} state={state} open={opened.steps.has(e.k)} grouped={grouped} log={sub?.id} onToggle={onStep} onOpenLog={onOpenLog} />
+  }
+  // one flat list: a step that joins a group stays the same item of the page, with its focus and its scroll place
+  const drawLine = (line, grouped) => {
+    if (line.entry) return draw(line.entry, grouped)
+    const open = (line.steps ?? line.autos).some((e) => opened.groups.has(e.k))
+    const Line = line.steps ? Group : Autos
+    const head = <Line key={line.key} group={line} open={open} grouped={grouped} onToggle={onGroup} />
+    if (line.turn) return [head, ...(open ? line.inner.flatMap((x) => drawLine(x, true)) : line.kept.map((e) => draw(e, false)))] // T161: what is kept stays in view
+    return [head, ...(open ? line.entries.map((e) => draw(e, true)) : [])]
   }
   return (
     <>
@@ -441,12 +458,7 @@ export default function Transcript({ sessionId, agent, subs, working = false, on
         )}
         {t.entries.length === 0 && <li className="muted">Nothing yet.</li>}
         {unknown > 0 && <li className="muted">{undrawable(unknown, t.entries.length)}</li>}
-        {lines.flatMap((line) => { // one flat list: a step that joins a group stays the same item of the page, with its focus and its scroll place
-          if (line.entry) return draw(line.entry, false)
-          const open = (line.steps ?? line.autos).some((e) => opened.groups.has(e.k))
-          const Line = line.steps ? Group : Autos
-          return [<Line key={line.key} group={line} open={open} onToggle={onGroup} />, ...(open ? line.entries.map((e) => draw(e, true)) : [])]
-        })}
+        {lines.flatMap((line) => drawLine(line, false))}
         {working && <Working />}
       </ol>
     </>

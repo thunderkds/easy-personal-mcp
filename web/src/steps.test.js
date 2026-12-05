@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupSteps, stepState, stepWords, summary } from './steps.js'
+import { groupSteps, stepState, stepWords, summary, turnWords } from './steps.js'
 
 // The words of a tool call and the groups of finished ones (T152, FR-152): pure functions over the entries of the transcript route.
 const json = (o) => JSON.stringify(o, null, 2) // the server's pretty JSON
@@ -174,5 +174,75 @@ describe('the runs of automatic messages (T156)', () => {
     const { key } = groupSteps([a])[0]
     expect(groupSteps([a, b])[0].key).toBe(key)
     expect(groupSteps([older, a, b])[0].key).toBe(key)
+  })
+})
+
+describe('the brain chat: answers to automatic messages fold too (T161, FR-157)', () => {
+  const auto = () => text('auto')
+  const running = () => tool('Bash', { label: 'npm', input: 'npm test', result: null })
+  /** The lines with `brain` on: an entry by its place, a line by the places of its entries, and a turn as `{turn, kept}`. */
+  const brainShape = (entries, working = false) => {
+    const at = (e) => entries.indexOf(e)
+    return groupSteps(entries, { brain: true, working }).map((x) => {
+      if (x.entry) return at(x.entry)
+      if (x.turn) return { turn: x.entries.map(at), kept: x.kept.map(at), words: turnWords(x) }
+      return x.entries.map(at)
+    })
+  }
+
+  it('an automatic turn is one line with its answers and steps; the owner\'s turn after it is not folded (SC 1)', () => {
+    const list = [auto(), auto(), text(), read('/a'), bash('ls', 'ls'), text('user'), text()]
+    expect(brainShape(list)).toEqual([{ turn: [0, 1, 2, 3, 4], kept: [], words: '2 automatic updates · 1 answer · 2 steps' }, 5, 6])
+  })
+
+  it('with `brain` off the lines are today\'s (SC 2)', () => {
+    const list = [auto(), auto(), text(), read('/a'), bash('ls', 'ls'), text('user'), text()]
+    expect(groupSteps(list, { brain: false })).toEqual(groupSteps(list))
+    expect(shape(list)).toEqual([[0, 1], 2, [3, 4], 5, 6])
+  })
+
+  it('the newest text of the conversation stays in view under its line; the line counts the rest (SC 3)', () => {
+    const list = [auto(), text(), read('/a'), text()]
+    expect(brainShape(list)).toEqual([{ turn: [0, 1, 2, 3], kept: [3], words: '1 automatic update · 1 answer · 1 step' }])
+    const later = [...list, auto(), text()]
+    expect(brainShape(later)).toEqual([{ turn: [0, 1, 2, 3, 4, 5], kept: [5], words: '2 automatic updates · 2 answers · 1 step' }])
+  })
+
+  it('a running step stays in view while the session works; with no work it is a step of the line (SC 4)', () => {
+    const list = [auto(), read('/a'), running()]
+    expect(brainShape(list, true)).toEqual([{ turn: [0, 1, 2], kept: [2], words: '1 automatic update · 1 step' }])
+    expect(brainShape(list, false)).toEqual([{ turn: [0, 1, 2], kept: [], words: '1 automatic update · 2 steps' }])
+  })
+
+  it('a note ends the turn and is never folded (SC 5)', () => {
+    expect(brainShape([auto(), text('note'), text()])).toEqual([{ turn: [0], kept: [], words: '1 automatic update' }, 1, 2])
+    for (const kind of ['user', 'reply']) expect(brainShape([auto(), text(), text(kind), text()])).toEqual([{ turn: [0, 1], kept: [], words: '1 automatic update · 1 answer' }, 2, 3])
+  })
+
+  it('only automatic messages: the line reads as T156\'s; a turn with steps only names no answers', () => {
+    expect(brainShape([auto(), skipped(), auto()])).toEqual([{ turn: [0, 1, 2], kept: [], words: '2 automatic updates' }])
+    expect(brainShape([auto(), read('/a'), read('/b'), text('user')])).toEqual([{ turn: [0, 1, 2], kept: [], words: '1 automatic update · 2 steps' }, 3])
+  })
+
+  it('records of other kinds go along and do not end the turn; what comes before the first automatic message is as today', () => {
+    const odd = { kind: 'new-kind', k: ++n }
+    const list = [text('user'), read('/a'), read('/b'), text(), auto(), odd, skipped(), text(), text('user'), text()]
+    expect(brainShape(list)).toEqual([0, [1, 2], 3, { turn: [4, 5, 6, 7], kept: [], words: '1 automatic update · 1 answer' }, 8, 9])
+  })
+
+  it('opened, a turn has its own lines: messages and texts alone, finished steps in a row as one line (T152)', () => {
+    const list = [auto(), read('/a'), read('/b'), text(), auto(), running(), text()]
+    const [turn] = groupSteps(list, { brain: true, working: true })
+    const at = (e) => list.indexOf(e)
+    expect(turn.inner.map((x) => (x.entry ? at(x.entry) : x.entries.map(at)))).toEqual([0, [1, 2], 3, 4, 5, 6])
+    expect(turn.inner[1].steps).toHaveLength(2)
+  })
+
+  it('the key is the first automatic message\'s: it stays when answers join and when older entries come in front', () => {
+    const [a, b, c, older] = [auto(), text(), read('/a'), auto()]
+    const { key } = groupSteps([a, b], { brain: true })[0]
+    expect(groupSteps([a, b, c, auto(), text()], { brain: true })[0].key).toBe(key)
+    expect(groupSteps([older, a, b], { brain: true })[0].key).toBe(key)
+    expect(groupSteps([older, a, b], { brain: true })[0].autos).toHaveLength(2)
   })
 })

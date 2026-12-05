@@ -450,6 +450,106 @@ describe('automatic messages (T156)', () => {
   })
 })
 
+describe('the brain chat: answers to automatic messages fold too (T161, FR-157)', () => {
+  const said = () => [...log().querySelectorAll('.turn-assistant .turn-text')].map((d) => d.textContent)
+  const turn = [entryAuto('tick 1', { offset: 10 }), entryAssistant('checked the board', { offset: 20 }), read('t1', '/a', { offset: 30 }), read('t2', '/b', { offset: 40 })]
+
+  it('the answers of an automatic turn are in its closed line; the owner\'s turn after it is not (AC 2, 3)', async () => {
+    await show({ pages: [page([...turn, entryUser('mine', { offset: 50 }), entryAssistant('answer to mine', { offset: 60 })])] }, { brain: true })
+    expect(lines()).toEqual(['1 automatic update · 1 answer · 2 steps'])
+    expect(said()).toEqual(['answer to mine'])
+    expect(within(log()).getByText('mine')).toBeInTheDocument()
+  })
+
+  it('without `brain` the conversation draws as before (AC 1)', async () => {
+    await show({ pages: [page([...turn, entryUser('mine'), entryAssistant('answer to mine')])] })
+    expect(lines()).toEqual(['1 automatic update', 'Read 2 files'])
+    expect(said()).toEqual(['checked the board', 'answer to mine'])
+  })
+
+  it('opened, it shows every message, answer and step in order, drawn as today; a step opens to its input (AC 7)', async () => {
+    await show({ pages: [page([...turn, entryUser('mine'), entryAssistant('answer to mine')])] }, { brain: true })
+    press('1 automatic update · 1 answer · 2 steps')
+    expect(fold('1 automatic update · 1 answer · 2 steps')).toHaveAttribute('aria-expanded', 'true')
+    expect(within(log()).getByText('tick 1')).toBeInTheDocument()
+    expect(said()).toEqual(['checked the board', 'answer to mine'])
+    expect(lines()).toEqual(['1 automatic update · 1 answer · 2 steps', 'Read 2 files'])
+    press('Read 2 files')
+    expect(lines()).toEqual(['1 automatic update · 1 answer · 2 steps', 'Read 2 files', 'Read a', 'Read b'])
+    press('Read a')
+    expect(within(log()).getByLabelText('Result of Read')).toHaveTextContent('text of /a')
+    press('1 automatic update · 1 answer · 2 steps')
+    expect(said()).toEqual(['answer to mine'])
+  })
+
+  it('the newest answer stays in view; when a newer one comes, it goes into its line (AC 4)', async () => {
+    await show({ pages: [page([entryAuto('tick 1'), entryAssistant('first')]), page([entryAuto('tick 2'), entryAssistant('second')]), page([])] }, { brain: true })
+    expect(lines()).toEqual(['1 automatic update'])
+    expect(said()).toEqual(['first'])
+    await settle(TRANSCRIPT_POLL_MS)
+    expect(lines()).toEqual(['2 automatic updates · 1 answer'])
+    expect(said()).toEqual(['second'])
+  })
+
+  it('a running step and "Claude is working" stay in view (AC 5)', async () => {
+    await show({ pages: [page([entryAuto('tick'), entryAssistant('on it'), bash('t1', 'npm test', { result: null })])] }, { brain: true, working: true })
+    expect(lines()).toEqual(['1 automatic update', 'Running npm'])
+    expect(said()).toEqual(['on it'])
+    expect(within(log()).getByText('Claude is working')).toBeInTheDocument()
+  })
+
+  it('stays open, with its focus, through the refresh, when entries join it and after Load earlier; nothing it showed is drawn anew (AC 8)', async () => {
+    let more = []
+    await show(
+      {
+        pages: (q) => {
+          if (q.has('before')) return page([entryAuto('tick 0', { offset: 5 })], { start: 0 })
+          return q.has('after') ? page(more, { next: 200 }) : page([entryAuto('tick 1', { offset: 10 }), entryAssistant('first', { offset: 20 })], { start: 10, next: 100 })
+        },
+      },
+      { brain: true },
+    )
+    const button = fold('1 automatic update')
+    button.focus()
+    fireEvent.click(button)
+    const first = within(log()).getByText('first').closest('li')
+    more = [entryAuto('tick 2', { offset: 110 }), entryAssistant('second', { offset: 120 })]
+    await settle(TRANSCRIPT_POLL_MS)
+    more = []
+    expect(lines()).toEqual(['2 automatic updates · 1 answer'])
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(within(log()).getByText('first').closest('li')).toBe(first) // the old answer kept its place: the page does not jump
+    expect(said()).toEqual(['first', 'second'])
+    fireEvent.click(screen.getByRole('button', { name: 'Load earlier' }))
+    await settle()
+    expect(fold('3 automatic updates · 1 answer')).toBe(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    expect(button).toHaveFocus()
+    expect(within(log()).getByText('tick 0')).toBeInTheDocument()
+  })
+
+  it('a step that had the focus and goes into the closed line gives the focus to the line', async () => {
+    let more = []
+    await show({ pages: (q) => (q.has('after') ? page(more, { next: 200 }) : page([entryAuto('tick'), bash('t1', 'npm test', { result: null })], { next: 100 })) }, { brain: true, working: true })
+    fold('Running npm').focus()
+    more = [bash('t1', 'npm test', { result: 'ok' })]
+    await settle(TRANSCRIPT_POLL_MS)
+    expect(lines()).toEqual(['1 automatic update · 1 step'])
+    expect(fold('1 automatic update · 1 step')).toHaveFocus()
+  })
+
+  it('a sub-agent\'s log of the brain chat draws as before (AC 1)', async () => {
+    const logs = { a1: page([entryUser('do it'), entryAuto('report'), entryAssistant('done')]) }
+    await show({ pages: [page([entryAuto('tick'), agentCall('t1'), entryAssistant('waiting')])], agents: () => [listed('a1', 't1')], logs }, { brain: true })
+    expect(lines()).toEqual(['1 automatic update · 1 step'])
+    press('1 automatic update · 1 step')
+    fireEvent.click(within(log()).getByRole('button', { name: 'Open log' }))
+    await settle()
+    expect(lines()).toEqual(['1 automatic update'])
+    expect(said()).toEqual(['done'])
+  })
+})
+
 describe('who wrote a message (T156)', () => {
   const bubbles = () => [...log().querySelectorAll('.turn-user > .turn-text')].map((p) => p.textContent)
 

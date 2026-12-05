@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LiveView from './LiveView.jsx'
 import { FILTERS_KEY } from './LiveFilters.jsx'
-import { FakeEventSource, liveRow, snapshot, stream } from './test/liveStream.js'
+import { FakeEventSource, entryAssistant, entryAuto, entryUser, liveRow, page, snapshot, stream } from './test/liveStream.js'
 import { FakeResizeObserver, FakeSocket, resetFakes } from './test/fakeXterm.js'
 import { appServer, appSession, termSession } from './test/appSessions.js'
 import { FakeChannel, resetChannels } from './test/fakeChannel.js'
@@ -502,5 +502,42 @@ describe('T157: the name "Brain chat" (criteria 9, 10)', () => {
     const heading = within(place()).getByRole('heading', { level: 2, name: 'Brain chat' })
     expect(heading).toHaveClass('sr-only')
     expect(within(place()).getByText('Claude personal')).not.toHaveClass('sr-only')
+  })
+})
+
+describe('T161: answers to automatic messages fold in the brain chat only (criterion 1)', () => {
+  const said = [entryAuto('tick'), entryAssistant('checked the board'), entryUser('mine'), entryAssistant('answer to mine')]
+  const folds = () => [...screen.getByRole('log', { name: 'Conversation' }).querySelectorAll('button[aria-expanded]')].map((b) => b.textContent)
+  beforeEach(() => {
+    server = appServer({
+      routes: {
+        'GET /api/brain': () => brain.answer,
+        [`GET /api/live/sessions/${CHAT}/transcript`]: () => page(said),
+        [`GET /api/live/sessions/${WORK}/transcript`]: () => page(said),
+      },
+    })
+    vi.stubGlobal('fetch', server)
+  })
+
+  it('the brain chat folds its answers; another session draws as before', async () => {
+    await open()
+    fireEvent.click(rowOf(CHAT))
+    await tick()
+    expect(folds()).toEqual(['1 automatic update · 1 answer'])
+    expect(screen.queryByText('checked the board')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }))
+    fireEvent.click(rowOf(WORK))
+    await tick()
+    expect(folds()).toEqual(['1 automatic update'])
+    expect(screen.getByText('checked the board')).toBeInTheDocument()
+  })
+
+  it('with no chat named, nothing folds and nothing fails', async () => {
+    brain.answer = { status: 500, body: {} }
+    await open()
+    fireEvent.click(rowOf(CHAT))
+    await tick()
+    expect(folds()).toEqual(['1 automatic update'])
+    expect(screen.getByText('checked the board')).toBeInTheDocument()
   })
 })
