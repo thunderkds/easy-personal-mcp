@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
@@ -17,7 +19,10 @@ const send = () => within(composer()).getByRole('button', { name: 'Send' })
 const hold = (over = {}) => ({ id: 'r1', until: Date.now() / 1000 + 80, marked: false, last: 'Anything else?', ...over })
 const WORKS = { reply_bridge: true, proc: { busy: true } }
 const IDLE = { reply_bridge: true, proc: { busy: false } }
-const WAITS = { reply_bridge: true, pending_reply: hold(), attention: [{ state: 'your_turn', count: 1 }] }
+// T162: a waiting session is made when a test opens or shows it, never when the file loads: its hold's `until` is the test's own clock
+const WAITS = () => ({ reply_bridge: true, pending_reply: hold(), attention: [{ state: 'your_turn', count: 1 }] })
+/** A session's fields: `over`, or what `over()` makes now. */
+const at = (over) => (typeof over === 'function' ? over() : over)
 
 /** `liveServer` and the reply routes: `reply(body)` answers `POST /api/reply` (a body or `{status, body}`). */
 function server({ reply = () => ({ ok: true }), ...rest } = {}) {
@@ -41,11 +46,11 @@ const posts = (fn, path) => fn.calls.filter((c) => c.method === 'POST' && c.path
 async function open(fn, over = {}, props = {}) {
   vi.stubGlobal('fetch', fn)
   render(<LiveView {...props} />)
-  stream().emit('snapshot', snapshot([liveRow(SID, over)]))
+  stream().emit('snapshot', snapshot([liveRow(SID, at(over))]))
   fireEvent.click(document.getElementById(`live-row-${SID}`))
   if (!fn.state.transcriptStatus) await screen.findByRole('log', { name: 'Conversation' })
 }
-const show = (over) => act(() => stream().emit('snapshot', snapshot([liveRow(SID, over)])))
+const show = (over) => act(() => stream().emit('snapshot', snapshot([liveRow(SID, at(over))])))
 
 beforeEach(() => {
   window.location.hash = '#secret-token'
@@ -65,6 +70,8 @@ describe('one box in each state (criteria 1, 2)', () => {
     ['is idle', IDLE, IDLE_LINE],
   ])
     it(`a session that ${name}: the field "Message to Claude", one round Send and the line "${line}"`, async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(Date.now() + 2000) // T162: a slow run, 2 s between the file's load and this test; the clock then stands still, so the countdown line is exact
       const fn = server()
       await open(fn, over)
       expect(field()).toHaveAttribute('placeholder', 'Message to Claude')
@@ -170,6 +177,7 @@ describe('a queued text (criterion 4)', () => {
     show(IDLE)
     expect(composer().querySelector('.queue-shown')).toBeNull()
     expect(field()).toBeInTheDocument()
+    expect(await screen.findByText('run the tests', { selector: '.session-log *' }, { timeout: 4000 })).toBeInTheDocument()
   })
 })
 
@@ -194,6 +202,42 @@ describe('the small controls (criterion 5)', () => {
     fireEvent.click(within(composer()).getByRole('button', { name: 'Hand back to terminal' }))
     await waitFor(() => expect(posts(fn, '/api/reply/release')).toHaveLength(1))
     expect(posts(fn, '/api/reply/release')[0].body).toEqual({ id: 'r1', confirmed: true })
+  })
+})
+
+describe('T162: a phone (375 px)', () => {
+  const css = readFileSync(resolve(process.cwd(), 'src/appsession.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const phone = css.split('@media (max-width: 39.999rem)').slice(1).map((m) => m.slice(0, m.indexOf('\n}')))
+  const wide = (() => { // the rules outside every @media block
+    let out = ''
+    let skip = -1 // the depth an @media block opened at, or -1
+    let depth = 0
+    for (let i = 0; i < css.length; i += 1) {
+      if (skip < 0 && css.startsWith('@media', i)) skip = depth
+      if (css[i] === '{') depth += 1
+      if (css[i] === '}') depth -= 1
+      if (skip < 0) out += css[i]
+      else if (css[i] === '}' && depth === skip) skip = -1
+    }
+    return out
+  })()
+  const rule = (blocks, selector) => blocks.flatMap((b) => b.match(/[^{}]+\{[^{}]*\}/g) ?? []).filter((r) => r.split('{')[0].split(',').some((x) => x.trim() === selector))
+
+  it('Hand back keeps its full name; its visible words past "Hand back" are left out below 40rem, so the row holds Send', async () => {
+    await open(server(), WAITS)
+    const back = within(composer()).getByRole('button', { name: 'Hand back to terminal' })
+    expect(back).toHaveTextContent('Hand back to terminal') // as before from 40rem
+    const more = back.querySelector('.box-more')
+    expect(more).toHaveTextContent('to terminal')
+    expect(rule(phone, '.box-more').some((r) => /display: none/.test(r))).toBe(true)
+    expect(rule([wide], '.box-more')).toEqual([]) // shown from 40rem
+  })
+
+  it('the line under the field and the queue hint are 16 px (--fs-note) below 40rem, 14 px from 40rem', () => {
+    for (const selector of ['.box-line', '.chat-panel .queue-box > .muted']) {
+      expect(rule(phone, selector).some((r) => /font-size: var\(--fs-note\)/.test(r))).toBe(true)
+      expect(rule([wide], selector).some((r) => /font-size: var\(--fs-label\)/.test(r))).toBe(true)
+    }
   })
 })
 

@@ -108,7 +108,7 @@ The design is `docs/design/live-chat/` (the box of an app session); it does not 
 
 | Screen / Component | Verification method | Expected result |
 |---|---|---|
-| The three states beside `desktop-1280-working.png` and `phone-375-working.png` | screenshot | the same box: frame, field, round button at the right; no model, mode, effort or Interrupt |
+| The three states beside `desktop-1280-whole-chat.png` and `phone-375-whole-chat.png` (T162: the two names before were of pictures that are not in `docs/design/live-chat/`; the review compared with these two) | screenshot | the same box: frame, field, round button at the right; no model, mode, effort or Interrupt |
 | App session, terminal panel, Past | screenshots on `main` and on the branch | no difference |
 
 ### 2. Design-System Compliance
