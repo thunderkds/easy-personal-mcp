@@ -99,10 +99,10 @@ Options to weigh (choose by a measured run, not by reading):
 
 ## Edge Case Checklist
 
-- [ ] The race is shown red first: a loop of runs with the failure count, before the change
-- [ ] `edge_store_python_values` fails in a worktree under a hidden folder: it is not this ticket (learnings)
-- [ ] Never run `cargo test` under `nohup` or from a background script (learnings, T150)
-- [ ] Stale references: comments beside both helpers
+- [x] The race is shown red first: a loop of runs with the failure count, before the change (7 of 20)
+- [x] `edge_store_python_values` fails in a worktree under a hidden folder: it is not this ticket (learnings)
+- [x] Never run `cargo test` under `nohup` or from a background script (learnings, T150)
+- [x] Stale references: comments beside both helpers
 
 ## Files to Change (Predicted)
 
@@ -126,8 +126,8 @@ The loop of runs first, with its failure count. Then the change. Then the same l
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` run (Risk Low: no `security-review`)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T159.md` (Hard-Stop Gate 5)
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first
+- [x] `code-review` run (Risk Low: no `security-review`; done by hand by the reviewer, no `Skill` tool)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T159.md` (Hard-Stop Gate 5; only the known `edge_store_python_values` fails in the worktree)
+- [x] Auto verify run passed (`1cd1dc14`)
+- [x] New learnings flagged to the Supervisor (`memory/learnings.md`, T159 entry)
