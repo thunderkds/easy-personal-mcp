@@ -9,6 +9,7 @@
 ## Board
 
 ### Todo
+- [ ] **T162** — T157 follow-up — the flaky "waits" test of `TermBox.test.jsx`, and T157's four P3 findings | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T162.md` (2026-12-05); Depends on none; owner's answer Q27 2026-12-05; the flaky "waits" test of `web/src/TermBox.test.jsx` (about 1 run in 8, 1 of 2201; T157's verify and `main` after `72611e61`) and T157's four P3 findings of `tasks/TASK_REVIEW_T157.md`; added by the brain
 - [ ] **T160** — Readable text from `warnings`, `improvement_plan` and `save_report`, and readable saved reports | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T160.md` (2026-12-05); Depends on none; owner's words 2026-12-05: "for the report from the warning and plan, let make the format should be the readable for human, not the machine with long line"; today `content[0].text` is the whole JSON on one line; `structuredContent` stays; added by the brain; held: no new ticket starts before 2026-12-06 about 12:00
 - [ ] **T158** — The verify recipe never reads the owner's real agent folders: a throwaway `HOME` and an empty `EASY_PERSONAL_AGENT_ROOT` for every start of the app | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T158.md` (2026-12-04); Depends on none; found in the verify runs of T150 and T156; owner's yes 2026-12-04; added by the brain
 
