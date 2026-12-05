@@ -11,7 +11,8 @@
 
 ## Auto decisions
 
-Mode: auto (session tag [admin], owner 2026-12-05)
+Mode: auto
+Session tag [admin], owner 2026-12-05.
 1. Started before the hold of the guide ("not before 2026-12-06 about 12:00"): the owner chose "Start now" on 2026-12-05 14:19.
 2. The prompt words changed in all four prompt goldens (`golden/` and `golden-rich/`, `__all` and `__scoped`), not only the two the guide names: the two in `golden-rich/` hold the same text and the same test reads them.
 3. "One short line for the rules that did not fire" is "The other rules that were checked did not fire." with no count: the MCP answer has no list of the rules that were measured and did not fire (`checked` is off for MCP), and a count would be made up.
