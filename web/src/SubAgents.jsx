@@ -157,8 +157,9 @@ function Node({ a, kids, onOpen }) {
  * (Transcript's). Give it `key={sessionId}`: a new session starts at main (FR-130). The path is `[{id, type}]` from the main thread down.
  * `listIn` (T153, FR-153): the element of Details the sub-agents list is drawn in, null while Details is closed; left out, the list stands above the log.
  * `working` (FR-152): the session works now. `live`: it is still there, so its sub-agents can run, also while it waits. A past session gives neither.
+ * `brain` (T161, FR-157): the session is the live brain chat; only its main log folds Claude's answers to automatic messages.
  */
-export default function Conversation({ sessionId, working = false, live = false, listIn, children }) {
+export default function Conversation({ sessionId, working = false, live = false, brain = false, listIn, children }) {
   const [path, setPath] = useState([])
   const list = useAgents(sessionId)
   const owners = useOwners(sessionId, list.agents)
@@ -233,7 +234,7 @@ export default function Conversation({ sessionId, working = false, live = false,
         </nav>
       )}
       {listIn === undefined ? agents : listIn && createPortal(agents, listIn)}
-      <Transcript key={open?.id ?? 'main'} sessionId={sessionId} agent={open?.id} subs={subs} working={works} onOpenLog={openFromLog}>
+      <Transcript key={open?.id ?? 'main'} sessionId={sessionId} agent={open?.id} subs={subs} working={works} brain={brain && !open} onOpenLog={openFromLog}>
         {open ? null : children}
       </Transcript>
     </>

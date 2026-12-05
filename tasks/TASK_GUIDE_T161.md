@@ -39,7 +39,7 @@ T156 left this open on purpose ("Folding Claude's answers and steps of an automa
 - [x] Restated intent matches the owner's words
 - [x] Terms align with the glossary (*brain chat*, *automatic update*)
 - [x] Every criterion traces to the requirement
-- [ ] FR-157 is in `PRD.md` (first commit of the ticket)
+- [x] FR-157 is in `PRD.md` (first commit of the ticket)
 
 ---
 

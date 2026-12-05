@@ -112,13 +112,18 @@ const joins = (e) => e.kind === 'tool' && stepState(e, false) === 'finished' && 
 const PARTS = ['user', 'reply', 'note', 'assistant', 'tool'] // what ends a run; other records go along with it
 const LEAST = { steps: 2, autos: 1 } // a step alone is its own line; an automatic message never is (T156, FR-155)
 const runOf = (e) => (e.kind === 'auto' ? 'autos' : joins(e) ? 'steps' : null)
+const stepsOnly = (e) => (joins(e) ? 'steps' : null) // inside an open automatic turn its messages stand alone (T161)
 
 /**
  * The entries as lines: `{entry}`, for two or more finished calls in a row `{key, steps, entries}`, and for automatic messages in a row, one is enough,
  * `{key, autos, entries}`. `entries` also holds the other records between them.
  * `k` only grows, also for older entries put in front, so the smallest one names the first member the line was made with: the key stays while the line grows.
  */
-export function groupSteps(entries) {
+export function groupSteps(entries, { brain = false, working = false } = {}) {
+  return brain ? turns(entries, working) : lineUp(entries, runOf)
+}
+
+function lineUp(entries, runOf) {
   const lines = []
   let run = [] // from the first member of the run on
   let members = []
@@ -149,4 +154,52 @@ export function groupSteps(entries) {
   }
   close()
   return lines
+}
+
+const ENDS_TURN = ['user', 'reply', 'note'] // what ends an automatic turn: the owner's message, and one whose writer is not certain (T156)
+
+/**
+ * The brain chat (T161, FR-157): an automatic turn, a run of automatic messages and everything after it up to the owner's next message or a note, is one line
+ * `{key, autos, turn: {answers, steps}, entries, kept, inner}`. `entries`: the whole turn in order; `kept`: what stays in view under the closed line (the newest
+ * text of the conversation, a step running while the session works); `answers` and `steps` are the texts and calls the closed line holds; `inner`: the turn's
+ * own lines when it is open, its finished steps in a row as one line. The key is its first automatic message's, so it stays as the turn grows.
+ */
+function turns(entries, working) {
+  const newest = entries.findLast((e) => e.kind === 'assistant')
+  const keep = (e) => e === newest || (e.kind === 'tool' && stepState(e, working) === 'running')
+  const lines = []
+  let plain = [] // entries outside an automatic turn
+  let turn = null
+  const end = () => {
+    if (!turn) return
+    const autos = turn.filter((e) => e.kind === 'auto')
+    const kept = turn.filter(keep)
+    const held = (kind) => turn.filter((e) => e.kind === kind && !kept.includes(e))
+    lines.push({ key: `group-${Math.min(...autos.map((e) => e.k))}`, autos, turn: { answers: held('assistant'), steps: held('tool') }, entries: turn, kept, inner: lineUp(turn, stepsOnly) })
+    turn = null
+  }
+  for (const e of entries) {
+    if (turn && ENDS_TURN.includes(e.kind)) end()
+    if (turn) {
+      turn.push(e)
+    } else if (e.kind === 'auto') {
+      lines.push(...lineUp(plain, runOf))
+      plain = []
+      turn = [e]
+    } else plain.push(e)
+  }
+  end()
+  lines.push(...lineUp(plain, runOf))
+  return lines
+}
+
+/** A closed automatic turn in words, "3 automatic updates · 2 answers · 4 steps"; a count of 0 is left out. */
+export function turnWords(line) {
+  const n = line.autos.length
+  const words = [n === 1 ? '1 automatic update' : `${n} automatic updates`]
+  if (line.turn) {
+    if (line.turn.answers.length > 0) words.push(many(line.turn.answers.length, 'answer'))
+    if (line.turn.steps.length > 0) words.push(many(line.turn.steps.length, 'step'))
+  }
+  return words.join(' · ')
 }

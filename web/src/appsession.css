@@ -102,7 +102,7 @@ main button.turn-fold:hover { background: var(--color-raised); color: var(--colo
 .turn-fold[aria-expanded='true'] > .turn-arrow { transform: rotate(90deg); }
 .turn-words { display: flex; align-items: baseline; gap: var(--space-1); min-width: 0; white-space: nowrap; }
 .turn-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); color: var(--color-text); }
-.turn-group .turn-words { display: block; white-space: normal; }
+.turn-group .turn-words, .turn-autos .turn-words { display: block; white-space: normal; }
 .turn-state { flex: none; font-size: var(--fs-label); color: var(--color-muted); }
 .turn-state[data-state='failed'] { color: var(--color-red); }
 main .turn-autos > button.turn-fold:not(:hover) { color: var(--color-muted); } /* automatic messages (T156, FR-155): quieter than the steps */
