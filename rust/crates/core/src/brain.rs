@@ -8,6 +8,9 @@
 //! `ok`, `missing`, `unsupported` (`v` is another version) or `unreadable` (the open rules, the size cap, not JSON, or a
 //! field the format requires is missing or of another type). A field the page does not show is never looked at, so session
 //! ids, folders, commits, `loop.json` `last`, a request's `taken_by` and a question's `window` cannot reach the answer.
+//!
+//! [`takes_aim`] and [`window_state`] (T150, FR-150) read one window for a start or a stop, and [`chat_program`] the name of the
+//! chat's program, which is only compared with the processes that run.
 
 use crate::board::read_capped;
 use crate::live::{clean_block, hidden};
@@ -253,6 +256,7 @@ fn checkpoint(data: &Map<String, Value>) -> Read1<Value> {
                 "branch": field(window, "branch", nullable(name))?,
                 "uncommitted": field(window, "uncommitted", nullable(Value::as_u64))?,
                 "state": field(window, "state", word)?,
+                "started": started(window)?,
             }))
         })
         .collect::<Read1<Vec<Value>>>()?;
@@ -266,6 +270,14 @@ fn checkpoint(data: &Map<String, Value>) -> Read1<Value> {
         "windows": windows,
         "windows_total": all.len(),
     }))
+}
+
+/// When the window was started, in Unix seconds. Optional: an easy-brain before its T035 wrote none.
+fn started(window: &Map<String, Value>) -> Read1<Option<u64>> {
+    match window.get("started") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value.as_u64().map(Some).ok_or(Bad::Unreadable),
+    }
 }
 
 fn strings(value: &Value) -> Option<Vec<&str>> {
@@ -754,6 +766,125 @@ pub fn saved_reply(home: Option<&Path>, n: u64, hash: &str, reply: &Reply) -> Sa
     }
 }
 
+/// One window as easy-brain's commands name it, each part checked.
+#[derive(Debug, PartialEq)]
+pub struct Aim {
+    pub repo: String,
+    pub ticket: Option<String>,
+    pub started: u64,
+}
+
+/// Why a window is not stopped or started from the page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoAim {
+    Unread,
+    Gone,
+    Hidden,
+    /// Not a registered repo, or not a name that easy-brain gives a window.
+    BadName,
+    Replaced,
+    NotRunning,
+    NotStopped,
+    Paused,
+}
+
+/// The raw entry of window `wanted` in `checkpoint.json`, read anew.
+fn window_now(home: Option<&Path>, wanted: &str) -> Read1<Option<Map<String, Value>>> {
+    let me = me();
+    let data = object(&open_folder(home, me)?, "checkpoint.json", me)?;
+    let all = field(&data, "windows", Value::as_array)?;
+    Ok(all
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|window| window.get("name").is_some_and(|name| name == wanted))
+        .cloned())
+}
+
+/// easy-brain's own rule for a ticket's ID.
+fn is_ticket(id: &str) -> bool {
+    id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+/// Whether the window that the owner saw as `wanted`, started at `started`, can be started (`run`) or stopped now, and how
+/// easy-brain's commands name it. Everything comes from a fresh read of its files: the page only says which window it means.
+pub fn takes_aim(home: Option<&Path>, wanted: &str, started: u64, run: bool) -> Result<Aim, NoAim> {
+    let window = window_now(home, wanted)
+        .map_err(|_| NoAim::Unread)?
+        .ok_or(NoAim::Gone)?;
+    let text = |key| field(&window, key, Value::as_str).map_err(|_| NoAim::Unread);
+    let (repo, state) = (text("repo")?, text("state")?);
+    let ticket = match window.get("ticket") {
+        Some(Value::Null) => None,
+        _ => Some(text("ticket")?),
+    };
+    if [Some(wanted), Some(repo), ticket]
+        .into_iter()
+        .flatten()
+        .any(secret)
+    {
+        return Err(NoAim::Hidden);
+    }
+    let me = me();
+    let config = open_folder(home, me)
+        .and_then(|dir| object(&dir, "config.json", me))
+        .map_err(|_| NoAim::Unread)?;
+    let repos = field(&config, "repos", Value::as_array).map_err(|_| NoAim::Unread)?;
+    let name = ticket.map_or(repo.to_string(), |id| format!("{repo}/{id}"));
+    if repo.is_empty()
+        || repo.starts_with('-')
+        || !ticket.is_none_or(is_ticket)
+        || name != wanted
+        || !repos.iter().any(|known| known["name"] == repo)
+    {
+        return Err(NoAim::BadName);
+    }
+    if self::started(&window) != Ok(Some(started)) {
+        return Err(NoAim::Replaced);
+    }
+    match (run, state) {
+        (false, "running") | (true, "stopped") => {}
+        (false, _) => return Err(NoAim::NotRunning),
+        (true, _) => return Err(NoAim::NotStopped),
+    }
+    if run && self::config(&config).map_err(|_| NoAim::Unread)?["state"] != "on" {
+        return Err(NoAim::Paused);
+    }
+    Ok(Aim {
+        repo: repo.into(),
+        ticket: ticket.map(String::from),
+        started,
+    })
+}
+
+/// The state that `checkpoint.json` now gives window `wanted`; None when it has no such window.
+pub fn window_state(home: Option<&Path>, wanted: &str) -> Result<Option<String>, Bad> {
+    window_now(home, wanted)?
+        .map(|window| field(&window, "state", Value::as_str).map(String::from))
+        .transpose()
+}
+
+/// The file name of the brain chat's program, as easy-brain finds it: that of `claude_path` in `config.json`, else `claude`.
+/// None when it cannot be known. Only compared with the processes that run, never sent.
+pub fn chat_program(home: Option<&Path>) -> Option<String> {
+    let me = me();
+    let config = match open_folder(home, me).and_then(|dir| object(&dir, "config.json", me)) {
+        Ok(config) => config,
+        Err(Bad::Missing) => return Some("claude".into()),
+        Err(_) => return None,
+    };
+    match config.get("claude_path") {
+        None | Some(Value::Null) => Some("claude".into()),
+        Some(path) => {
+            let path = Path::new(path.as_str()?);
+            let file = path.is_absolute().then(|| path.file_name())??;
+            file.to_str().map(String::from)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -878,7 +1009,7 @@ mod tests {
                 "loop": {"status": "ok", "at": "2026-11-30T05:00:00Z", "stopped": false, "running": 2, "waiting": 1},
                 "checkpoint": {"status": "ok", "at": "2026-11-30T04:00:00Z",
                     "report": {"text": "r: started T1", "lines": null, "cut": false, "hidden": false},
-                    "windows": [{"name": "r/T1", "repo": "r", "ticket": "T1", "branch": "b/one", "uncommitted": 2, "state": "running"}],
+                    "windows": [{"name": "r/T1", "repo": "r", "ticket": "T1", "branch": "b/one", "uncommitted": 2, "state": "running", "started": null}],
                     "windows_total": 1},
                 "restarts": {"status": "ok", "lines": [{"at": "2026-11-30T04:01:00Z", "window": "r/T1", "how": "resume"}]},
                 "requests": {"status": "ok", "total": 1, "list": [{"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z",
@@ -1149,7 +1280,7 @@ mod tests {
         home.put("checkpoint.json", &data.to_string());
         assert_eq!(
             home.read()["checkpoint"]["windows"][0],
-            json!({"name": "r\\u{a}\\u{202e}x", "repo": "r", "ticket": null, "branch": null, "uncommitted": null, "state": "lost"})
+            json!({"name": "r\\u{a}\\u{202e}x", "repo": "r", "ticket": null, "branch": null, "uncommitted": null, "state": "lost", "started": null})
         );
         data["windows"][0].as_object_mut().unwrap().remove("branch");
         home.put("checkpoint.json", &data.to_string());
@@ -1815,5 +1946,224 @@ mod tests {
             json!({"status": "ok", "list": [], "open": 0, "unread": 0})
         );
         assert_eq!(read(None, 0)["questions"], json!({"status": "missing"}));
+    }
+
+    // ---- T150: start and stop (FR-150) ----
+
+    /// A home with the repos `r` and `-r`, and these windows.
+    fn with_windows(windows: &[Value]) -> Home {
+        let home = Home::good();
+        let mut config = config_file();
+        config["repos"] = json!([{"name": "r"}, {"name": "-r"}, {"name": "sk-abc123"}]);
+        home.put("config.json", &config.to_string());
+        let mut data = checkpoint_file("r");
+        data["windows"] = json!(windows);
+        home.put("checkpoint.json", &data.to_string());
+        home
+    }
+
+    /// `r/T1`, running since 1764800000, with these changes.
+    fn started_window(changes: Value) -> Value {
+        let mut window = window("r/T1");
+        window["started"] = json!(1_764_800_000);
+        let changes = changes.as_object().unwrap().clone();
+        window.as_object_mut().unwrap().extend(changes);
+        window
+    }
+
+    fn aim(home: &Home, name: &str, started: u64, run: bool) -> Result<Aim, NoAim> {
+        takes_aim(Some(&home.0), name, started, run)
+    }
+
+    #[test]
+    fn a_window_has_its_start_time_and_an_old_file_or_null_has_none() {
+        for (started, want) in [
+            (json!(1_764_800_000), json!(1_764_800_000)),
+            (json!(null), json!(null)),
+        ] {
+            let home = with_windows(&[started_window(json!({"started": started}))]);
+            assert_eq!(home.read()["checkpoint"]["windows"][0]["started"], want);
+        }
+        let home = with_windows(&[started_window(json!({"started": "now"}))]);
+        assert_eq!(home.read()["checkpoint"], json!({"status": "unreadable"}));
+    }
+
+    #[test]
+    fn a_window_of_the_file_is_stopped_while_it_runs_and_started_while_it_is_stopped() {
+        let found = |ticket: Option<&str>| {
+            Ok(Aim {
+                repo: "r".into(),
+                ticket: ticket.map(String::from),
+                started: 1_764_800_000,
+            })
+        };
+        let repo = json!({"name": "r", "ticket": null});
+        for (state, run) in [("running", false), ("stopped", true)] {
+            let mut alone = started_window(repo.clone());
+            alone["state"] = json!(state);
+            let home = with_windows(&[started_window(json!({"state": state})), alone]);
+            assert_eq!(aim(&home, "r/T1", 1_764_800_000, run), found(Some("T1")));
+            assert_eq!(aim(&home, "r", 1_764_800_000, run), found(None));
+            let wrong = if run {
+                NoAim::NotRunning
+            } else {
+                NoAim::NotStopped
+            };
+            assert_eq!(aim(&home, "r", 1_764_800_000, !run), Err(wrong));
+        }
+    }
+
+    #[test]
+    fn a_window_that_is_not_the_one_the_owner_saw_is_refused() {
+        let now = 1_764_800_000;
+        for (changes, name, started, run, want) in [
+            (json!({}), "r/T2", now, false, NoAim::Gone),
+            (json!({}), "", now, false, NoAim::Gone),
+            (json!({}), "r/T1", now - 1, false, NoAim::Replaced),
+            (
+                json!({"state": "stopped"}),
+                "r/T1",
+                now - 1,
+                true,
+                NoAim::Replaced,
+            ),
+            (json!({"started": null}), "r/T1", 0, false, NoAim::Replaced),
+            (
+                json!({"state": "lost"}),
+                "r/T1",
+                now,
+                false,
+                NoAim::NotRunning,
+            ),
+            (
+                json!({"state": "ended"}),
+                "r/T1",
+                now,
+                false,
+                NoAim::NotRunning,
+            ),
+            (
+                json!({"state": "lost"}),
+                "r/T1",
+                now,
+                true,
+                NoAim::NotStopped,
+            ),
+            (
+                json!({"state": "ended"}),
+                "r/T1",
+                now,
+                true,
+                NoAim::NotStopped,
+            ),
+            (
+                json!({"name": "-r/T1", "repo": "-r"}),
+                "-r/T1",
+                now,
+                false,
+                NoAim::BadName,
+            ),
+            (
+                json!({"name": "x/T1", "repo": "x"}),
+                "x/T1",
+                now,
+                false,
+                NoAim::BadName,
+            ),
+            (
+                json!({"name": "r/-T1", "ticket": "-T1"}),
+                "r/-T1",
+                now,
+                false,
+                NoAim::BadName,
+            ),
+            (
+                json!({"name": "r/T 1", "ticket": "T 1"}),
+                "r/T 1",
+                now,
+                false,
+                NoAim::BadName,
+            ),
+            (
+                json!({"name": "r/", "ticket": ""}),
+                "r/",
+                now,
+                false,
+                NoAim::BadName,
+            ),
+            (json!({"ticket": "T9"}), "r/T1", now, false, NoAim::BadName),
+            (
+                json!({"name": "sk-abc123", "repo": "sk-abc123", "ticket": null}),
+                "sk-abc123",
+                now,
+                false,
+                NoAim::Hidden,
+            ),
+            (
+                json!({"name": "r/sk-abc123", "ticket": "sk-abc123"}),
+                "r/sk-abc123",
+                now,
+                false,
+                NoAim::Hidden,
+            ),
+        ] {
+            let home = with_windows(&[started_window(changes.clone())]);
+            assert_eq!(
+                aim(&home, name, started, run),
+                Err(want),
+                "{changes} {name}"
+            );
+        }
+        let home = with_windows(&[started_window(json!({}))]);
+        home.put("checkpoint.json", "{");
+        assert_eq!(aim(&home, "r/T1", now, false), Err(NoAim::Unread));
+    }
+
+    #[test]
+    fn a_paused_brain_starts_no_window_and_still_stops_one() {
+        for (state, run, want) in [
+            ("stopped", true, Err(NoAim::Paused)),
+            ("running", false, Ok(())),
+        ] {
+            let home = with_windows(&[started_window(json!({"state": state}))]);
+            let config = json!({"v": 1, "state": "off", "repos": [{"name": "r"}]});
+            home.put("config.json", &config.to_string());
+            assert_eq!(aim(&home, "r/T1", 1_764_800_000, run).map(|_| ()), want);
+            home.put("config.json", "{");
+            assert_eq!(aim(&home, "r/T1", 1_764_800_000, run), Err(NoAim::Unread));
+        }
+    }
+
+    #[test]
+    fn the_state_of_a_window_is_read_back_by_its_name() {
+        let home = with_windows(&[started_window(json!({"state": "stopped"}))]);
+        assert_eq!(
+            window_state(Some(&home.0), "r/T1"),
+            Ok(Some("stopped".into()))
+        );
+        assert_eq!(window_state(Some(&home.0), "r/T2"), Ok(None));
+        home.put("checkpoint.json", "{");
+        assert_eq!(window_state(Some(&home.0), "r/T1"), Err(Bad::Unreadable));
+    }
+
+    #[test]
+    fn the_chat_program_is_the_file_name_of_claude_path_else_claude() {
+        let home = Home::good();
+        for (path, want) in [
+            (json!("/opt/x/claude-next"), Some("claude-next")),
+            (json!(null), Some("claude")),
+            (json!("/"), None),
+            (json!("claude"), None),
+            (json!(5), None),
+        ] {
+            let mut data = config_file();
+            data["claude_path"] = path;
+            home.put("config.json", &data.to_string());
+            assert_eq!(chat_program(Some(&home.0)).as_deref(), want, "{data}");
+        }
+        home.put("config.json", "{");
+        assert_eq!(chat_program(Some(&home.0)), None);
+        fs::remove_file(home.file("config.json")).unwrap();
+        assert_eq!(chat_program(Some(&home.0)).as_deref(), Some("claude"));
     }
 }

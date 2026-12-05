@@ -1274,10 +1274,10 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 
 `GET /api/brain` (guard and token as every `/api/` route) answers what four files of `~/.easy-brain/` and its `requests/` and `questions/` say, in easy-brain's format `v` 1 (its `docs/format.md`). They are read anew for each request, the read runs no program, and nothing is written, stored or logged (`Cache-Control: no-store`). This is the **eighth exception of NFR-002**. `HOME` names the folder.
 
-- **Answer.** `{folder, program, chat, config, loop, checkpoint, restarts, requests, questions}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see the switch below). `chat` is a session id or `null` (see the brain chat below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
+- **Answer.** `{folder, program, chat, chat_runs, config, loop, checkpoint, restarts, requests, questions}`, always a 200. `program` (T144) is true when an `easy-brain` program was found (see Pause and Resume below). `chat` is a session id or `null`, and `chat_runs` (T150) is `true`, `false` or `null` (see the brain chat below). `folder` is `ok`, `missing` (easy-brain is not set up) or `unreadable`. Each other part has its own `status`, and its data only when that is `ok`:
   - `config`: `{state, repos, repos_total}`; `state` is `on` (also when the file has none) or `off`; `repos` are names only.
   - `loop` (`loop.json`): `{at, stopped, running, waiting}`; `stopped` is true when `at` is more than 600 s old, and `null` when `at` is more than 60 s ahead of the clock. `running` is `null` when easy-brain could not ask tmux.
-  - `checkpoint`: `{at, report: {text, lines, cut, hidden}, windows, windows_total}`; a window is `{name, repo, ticket, branch, uncommitted, state}`.
+  - `checkpoint`: `{at, report: {text, lines, cut, hidden}, windows, windows_total}`; a window is `{name, repo, ticket, branch, uncommitted, state, started}`; `started` (T150) is a time in seconds, or `null` when easy-brain wrote none.
   - `restarts` (`restarts.jsonl`): `{lines}`, the newest 10 good lines, newest first, each `{at, window, how}`.
   - `requests` (T148, `requests/R<n>.json`): `{list, total}`, see the request box below.
   - `questions` (T149, `questions/Q<n>.json`): `{list, open, unread}`, see the approval box below.
@@ -1292,9 +1292,22 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 
 `chat` is the id of the session that `GET /api/live` lists now and that was started in `~/.easy-brain/home`; with several, the one with the newest record. It is the id Live already shows. The start folder is the first `cwd` of the session's transcript and must be that whole path: another folder named `home` never matches, and neither does a session that only moved there. `null`: no such session, no live feed, or the chat's Claude account is one the app does not follow.
 
-The page's *Open the brain chat* selects that session in Live. With `null` the page says "No brain chat seen in Live" and shows `easy-brain chat` to copy. It starts nothing. Live reads `chat` too (T154, FR-154): it draws that session's row in a section of its own, "Brain chat", above the filters and the account groups.
+The page's *Open the brain chat* selects that session in Live. With `null` there is no such button. Live reads `chat` too (T154, FR-154): it draws that session's row in a section of its own, "Brain chat", above the filters and the account groups.
 
-### On/off switch (T144, FR-144)
+### Start and stop the chat and one window (T150, FR-150)
+
+Both routes need guard, token and JSON content type; any other field is a 400. The program, the one run at a time and the dropped standard output are those of Pause and Resume below. The time limit is 30 s. The page asks once first, and the button of that step takes no click in the first 0.7 s (see the approval box). What easy-brain's files or the processes say after the run is the answer; the exit code never makes a success.
+
+- **The chat.** `POST /api/brain/chat` `{"run": true | false, "confirmed": true}` runs `easy-brain chat --detach` or `easy-brain chat --stop` and answers `{"runs": true | false}`. easy-brain opens the chat in a tmux session of its own, so it goes on when this app ends.
+- **`chat_runs`.** True when one of your processes has the start folder `~/.easy-brain/home` and is the program that `claude_path` of `config.json` names, else `claude`. It is `null` when `config.json` or the processes cannot be read: then the page has no button, and the route is a 503. `chat_runs` is true and `chat` is `null` for a chat that Live does not list.
+- **One window.** `POST /api/brain/window` `{"window": "<name>", "started": <its start>, "run": true | false, "confirmed": true}` runs `easy-brain resume <repo> [--ticket <ID>]` or `easy-brain stop <repo> [--ticket <ID>] --started <its start>`, and answers `{"state": "running" | "stopped"}`. The page names only a window. The repo, the ticket and the state come from a new read of `checkpoint.json`, and the repo must be a registered one.
+- **Refused before anything runs (409).** The window is gone, has another start, is not in the state that the button needs, or has a name that looks like it holds a secret; and a start while the brain is paused.
+- **No free slot (409).** The error output of `resume` is searched for that text of easy-brain, in its first 4 KiB. It is not shown, stored or logged.
+- **Not known.** easy-brain writes "stopped" before it ends the window. So when the run was cut off, when a `stop` failed although the file says "stopped", or when the file cannot be read after the run, the answer says that it is not known. Then look at the window.
+
+A window that you stopped shows as "stopped by you", and easy-brain does not open it again by itself.
+
+### Pause and Resume: the on/off switch (T144, FR-144)
 
 `POST /api/brain/state` `{"on": true | false, "confirmed": true}` (guard, token and JSON content type; any other field is a 400) runs the installed `easy-brain on` or `easy-brain off`. The app writes no file of easy-brain itself. The page asks once first.
 

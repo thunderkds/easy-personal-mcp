@@ -277,6 +277,8 @@ API_CALLS: dict[str, list[str]] = {
     "/api/jobs": [""],
     "/api/brain": [],  # T143: asked by `brain()`, whose answers may hold the planted report and names
     "/api/brain/answer": [""],  # T149: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
+    "/api/brain/chat": [""],  # T150: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
+    "/api/brain/window": [""],  # T150: likewise
     "/api/brain/request": [""],  # T148: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/brain/state": [""],  # T144: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
@@ -360,6 +362,10 @@ GUARD_CALLS = [
     ("brain request foreign origin", "POST", "/api/brain/request", {"Origin": "http://evil.invalid"}),
     ("brain answer no token", "POST", "/api/brain/answer", {"x-dashboard-token": None}),  # T149
     ("brain answer foreign origin", "POST", "/api/brain/answer", {"Origin": "http://evil.invalid"}),
+    ("brain chat no token", "POST", "/api/brain/chat", {"x-dashboard-token": None}),  # T150
+    ("brain chat foreign origin", "POST", "/api/brain/chat", {"Origin": "http://evil.invalid"}),
+    ("brain window no token", "POST", "/api/brain/window", {"x-dashboard-token": None}),
+    ("brain window foreign origin", "POST", "/api/brain/window", {"Origin": "http://evil.invalid"}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
     ("transcript wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": "wrong"}),
     ("transcript wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"Host": "localhost:1"}),
@@ -497,6 +503,13 @@ WRITE_CALLS = [
     ("brain answer key as option", "POST", "/api/brain/answer", '{"id":"Q99","hash":"0123456789abcdef","option":"{key}","confirmed":true}'),
     ("brain answer key as field", "POST", "/api/brain/answer", '{"id":"Q99","hash":"0123456789abcdef","option":1,"confirmed":true,"{key}":1}'),
     ("brain answer key not JSON", "POST", "/api/brain/answer", '{{key}'),
+    ("brain chat key as run", "POST", "/api/brain/chat", '{"run":"{key}","confirmed":true}'),  # T150
+    ("brain chat key as field", "POST", "/api/brain/chat", '{"run":false,"confirmed":true,"{key}":1}'),
+    ("brain chat key not JSON", "POST", "/api/brain/chat", '{{key}'),
+    ("brain window key as window", "POST", "/api/brain/window", '{"window":"{key}","started":1,"run":false,"confirmed":true}'),
+    ("brain window key as started", "POST", "/api/brain/window", '{"window":"x","started":"{key}","run":false,"confirmed":true}'),
+    ("brain window key as field", "POST", "/api/brain/window", '{"window":"x","started":1,"run":false,"confirmed":true,"{key}":1}'),
+    ("brain window key not JSON", "POST", "/api/brain/window", '{{key}'),
     ("alert pause key as flag", "POST", "/api/alerts/pause", '{"paused":"{key}"}'),  # T074
     ("alert pause key as field", "POST", "/api/alerts/pause", '{"{key}":true}'),
     ("alert pause key not JSON", "POST", "/api/alerts/pause", '{{key}'),
@@ -1817,6 +1830,35 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
     asked.write_bytes(planted)
     for used in (run.nowhere / "brain-next.json", run.nowhere / "brain-stdin"):
         used.unlink()
+    # T150 (FR-150): the same fake starts and stops the chat and one window; its error output is read for one fixed text and goes nowhere
+    checkpoint = run.nowhere / ".easy-brain" / "checkpoint.json"
+    planted, name = checkpoint.read_bytes(), v["brain_repo"]
+    file = json.loads(planted)
+    for state in ("stopped", "running"):
+        file["windows"][0] |= {"name": name, "started": 1764800000, "state": state}
+        (run.nowhere / f"brain-{state}.json").write_text(json.dumps(file))
+    checkpoint.write_text(json.dumps(file))
+    become = 'cp "$HOME/brain-{}.json" "$HOME/.easy-brain/checkpoint.json"'
+    for label, route, over, tail, want in (
+        ("chat stop with no chat", "chat", {"run": False}, "exit 1", 200),
+        ("chat start that is not done", "chat", {"run": True}, "exit 1", 502),
+        ("window stop that is not done", "window", {"run": False}, "exit 1", 502),
+        ("window stop that works", "window", {"run": False}, become.format("stopped"), 200),
+        ("window start with no free slot", "window", {"run": True}, f"echo 'no free slot ({v['brain_stderr']})' >&2; exit 1", 409),
+        ("window start that works", "window", {"run": True}, become.format("running"), 200),
+        ("window start of a running one", "window", {"run": True}, "exit 1", 409),
+    ):
+        fake.write_text(script + tail + "\n")
+        aim = {"window": name, "started": 1764800000} if route == "window" else {}
+        status, blob = request(port, "POST", f"/api/brain/{route}", base, json.dumps(aim | over | {"confirmed": True}).encode())
+        run.add(f"api brain {label} -> {status}", blob)
+        checks.append(f"check T150 brain {label}  {'ok' if status == want else 'FAILED'} (status {status})")
+    line = "chat --stop\nchat --detach\n" + f"stop {name} --started 1764800000\n" * 2 + f"resume {name}\n" * 2
+    good = (run.nowhere / "brain-argv").read_text().endswith(" -\n" + line)
+    checks.append(f"check T150 the fake easy-brain ran six times, with these words only  {'ok' if good else 'FAILED'}")
+    checkpoint.write_bytes(planted)
+    for state in ("stopped", "running"):
+        (run.nowhere / f"brain-{state}.json").unlink()
     fake.unlink()
 
 
