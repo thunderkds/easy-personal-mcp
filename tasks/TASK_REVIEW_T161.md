@@ -18,9 +18,10 @@ Mode: auto
 4. A turn's open state is kept by the `k` of its automatic messages only, so opening a turn never opens the step lines inside it — RULE: `tasks/TASK_GUIDE_T161.md § Approach` (`useOpened` keys by the members' own `k`)
 5. The grey line's words wrap at 375 px (`.turn-autos .turn-words` as `.turn-group .turn-words`): before, "24 automatic updates · 24 answers · 36 steps" ran under its arrow — RULE: `tasks/TASK_GUIDE_T161.md § Acceptance Criteria` (10)
 6. The screenshots use a fake server with the built page; the run on the real server is the auto verify run — RULE: `tasks/TASK_GUIDE_T161.md § Evaluation & Acceptance` (Success Criterion 8)
-Checks: tests `npm test` in `web` on the tree of `edd56ef6` — 2220 passed, 58 files; `npm run build` — built; `python3 scripts/check_static.py` — `check_static: ok`; red run of the 3 test files against `main`'s `web/` (`720f8bed`) — 14 failed, 133 passed; ux-evaluate by the Supervisor — pass (below); reviews — pending (`Reviewer: T161`)
+7. The four P3 findings of the reviews are left open (indent of Claude's texts in an open turn; a failed step, sub-agent card or todo list shows only when its turn is opened; `inner` worked out on every refresh; README does not say the line starts closed) and listed under `Not done:` — RULE: `.claude/skills/code-review/SKILL.md § Severity Scale` (P3: must fix before merge — Optional)
+Checks: tests `npm test` in `web` on the tree of `f2ab95e6` — 2221 passed, 58 files; `npm run build` — built; `python3 scripts/check_static.py` — `check_static: ok`; red run of the 3 test files against `main`'s `web/` (`720f8bed`) — 14 failed, 133 passed; ux-evaluate by the Supervisor — pass; reviews — fresh-context `Reviewer: T161`: PASS on `c1d6ca6b` (0 P0, 0 P1, 2 P2, 4 P3), the 2 P2 test gaps closed in `f2ab95e6`, then a second fresh `Reviewer: T161`: PASS on `f2ab95e6` (0 P0, 0 P1, 0 P2, 4 P3), both mutations red; the Supervisor loaded `code-review` (lane `C2, 10 files, 325 lines, FITS`; one P2, the stale `README.md:223`, fixed in `f2ab95e6`) and `security-review` (one read-only scan of `main...c1d6ca6b`: no finding; no new HTML, storage, URL, console or request; `rust/` unchanged)
 Memory: pending (after the auto verify pass)
-Not done: merge (admin: after the auto verify pass); auto verify: not started; push (told not to)
+Not done: merge (admin: after the auto verify pass); auto verify: not started; push (told not to); the 4 P3 findings (decision 7) — yours to confirm
 
 ## Supervisor's real run (2026-12-05, built page of `edd56ef6`)
 
@@ -53,12 +54,12 @@ ux-evaluate: 14 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass. Pag
 
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | `web/src/steps.test.js` (9 new cases, SC 1-5), `web/src/Steps.test.jsx` (8 new, AC 1-5, 7, 8), `web/src/LiveBrainChat.test.jsx` (2 new, SC 6). Two gaps, both P2 (see Findings 1 and 2): AC 1's sub-agent case and the nested focus holder |
-| Verification command run | ☑ pass / ☐ fail | `cd web && npm test`: `Test Files  58 passed (58)`, `Tests  2220 passed (2220)`; `npm run build`: `✓ built in 173ms`; `python3 scripts/check_static.py`: `check_static: ok` (run by the reviewer on `c1d6ca6b`) |
-| Negative cases hold | ☑ pass / ☐ fail | Three mutations, each reverted at once (`git diff --stat` empty after): (a) `note` taken out of `ENDS_TURN`: 1 red, "a note ends the turn and is never folded (SC 5)"; (b) `keep` only the newest text: 3 red (SC 4, AC 5, the focus case); (c) `brain && !open` to `brain` in `SubAgents.jsx`: **0 red** (Finding 1); (d) the nested step of `holder` in `Transcript.jsx` cut: **0 red** (Finding 2). (c) with a second text in the sub-agent log gave `Expected "1 automatic update" / Received "1 automatic update · 1 answer"`, so the code is right and the test is too weak |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | `web/src/steps.test.js` (9 new cases, SC 1-5), `web/src/Steps.test.jsx` (8 new, AC 1-5, 7, 8), `web/src/LiveBrainChat.test.jsx` (2 new, SC 6). First review: two gaps, both P2 (Findings 1 and 2: AC 1's sub-agent case and the nested focus holder). Both closed by two tests in `web/src/Steps.test.jsx` in `f2ab95e6` (second review below) |
+| Verification command run | ☑ pass / ☐ fail | `cd web && npm test`: `Test Files  58 passed (58)`, `Tests  2220 passed (2220)`; `npm run build`: `✓ built in 173ms`; `python3 scripts/check_static.py`: `check_static: ok` (run by the reviewer on `c1d6ca6b`). Again on `f2ab95e6`: `Test Files  58 passed (58)`, `Tests  2221 passed (2221)`; `✓ built in 193ms`; `check_static: ok` |
+| Negative cases hold | ☑ pass / ☐ fail | Three mutations, each reverted at once (`git diff --stat` empty after): (a) `note` taken out of `ENDS_TURN`: 1 red, "a note ends the turn and is never folded (SC 5)"; (b) `keep` only the newest text: 3 red (SC 4, AC 5, the focus case); (c) `brain && !open` to `brain` in `SubAgents.jsx`: **0 red** (Finding 1); (d) the nested step of `holder` in `Transcript.jsx` cut: **0 red** (Finding 2). (c) with a second text in the sub-agent log gave `Expected "1 automatic update" / Received "1 automatic update · 1 answer"`, so the code is right and the test is too weak. On `f2ab95e6` (c) and (d) redone: (c) 1 red, "a sub-agent's log of the brain chat draws as before (AC 1)"; (d) 1 red, "a step that had the focus and joins a closed line inside an open turn gives the focus to that line, not to the turn"; both reverted at once, `git diff --stat -- web` empty |
 | verify | ☐ pass / ☐ fail / ☐ N/A | |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass / ☐ fail | `steps.js`, `Transcript.jsx`, `SubAgents.jsx`, `SessionPanel.jsx`, `appsession.css` and the callers: `LiveView.jsx:1001` (only `brain` source), `PastSessions.jsx:159` (`Conversation` with no `brain`), the only `<SessionPanel` is `LiveView.jsx:997`. `lane_check.py`: `lane: C2, 10 files, 325 lines, FITS; unpredicted: tasks/TASK_GUIDE_T161.md, web/src/Steps.test.jsx, web/src/appsession.css, web/src/steps.test.js` (the guide said `app.css`; the selector is in `appsession.css`) |
-| Full smoke suite still green (no regression) | ☑ pass / ☐ fail | the whole `npm test` above: 2220 of 2220; `git diff --stat main...c1d6ca6b -- rust` is empty |
+| Full smoke suite still green (no regression) | ☑ pass / ☐ fail | the whole `npm test` above: 2220 of 2220 on `c1d6ca6b`, 2221 of 2221 on `f2ab95e6`; `git diff --stat main...f2ab95e6 -- rust` is empty |
 | **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☑ N/A | easy-verifier not run |
 | **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☑ N/A | no baseline pictures in the repo; the other session's draw (`plain-closed-*.png`) read by eye as the same as before: "1 automatic update" lines, texts and "Read 2 files, ran 1 command" |
 | **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass / ☐ fail / ☐ N/A | one CSS selector added (`.turn-autos .turn-words` as `.turn-group .turn-words`), only existing tokens; computed font 16px on the line and on Claude's text |
@@ -191,3 +192,66 @@ ux-evaluate: 14 pass, 0 fail, 0 not checked. Overall: pass. Page exceptions: `[]
 - A running step whose call is a sub-agent spawn inside a folded turn with a live sub-agent state: the draw uses the same `draw` as before, but I ran no such page.
 - Keyboard Enter and Space: the lines are `<button>`s, as T156's; I clicked in the driver and tests and did not send the keys.
 - Browsers other than headless Chrome.
+
+### Second review (f2ab95e6)
+
+**Verdict: pass.** P0: 0, P1: 0, P2: 0, P3: 4. Reviewed commit `f2ab95e6` (base `main` at `720f8bed`), by `Reviewer: T161` in a fresh context, from the code. The whole change `git diff main...f2ab95e6` was read again, with extra weight on `git diff c1d6ca6b f2ab95e6`: that diff is `web/src/Steps.test.jsx` (two tests), one sentence of `README.md:223`, and the record file. `git diff --stat c1d6ca6b f2ab95e6 -- web/src` lists only `web/src/Steps.test.jsx`, so no source of the page changed since the first review. Persona pass by hand: correctness, testing, maintainability, standards, security, over-engineering (nothing new in this step: no function, no option), ux-evaluate (cited, see below).
+
+#### Findings
+
+| # | Sev | File:line | What | Why | Conf |
+|---|-----|-----------|------|-----|------|
+| 1 | P2 closed | `web/src/Steps.test.jsx:552-562` (was 541-551) | First review's Finding 1 is closed. The sub-agent log now has two texts (`checked`, then `done`) and expects `['checked', 'done']` in view with the line `1 automatic update`. Mutation `brain={brain && !open}` to `brain={brain}` in `SubAgents.jsx` turns exactly this test red | The test now guards AC 1's "sub-agent logs never fold" | 100 |
+| 2 | P2 closed | `web/src/Steps.test.jsx:541-550`, guarding `web/src/Transcript.jsx:401-404` (`holder`) | First review's Finding 2 is closed. The new test opens the turn, focuses the running step, lets it finish at the next poll, and expects the lines `['1 automatic update · 2 steps', 'Read 1 file, ran 1 command']` with focus on the step line. Mutation of `(holder(x.inner) ?? x)` to `x` turns exactly this test red | The branch written for this ticket now has a check | 100 |
+| 3 | P3 | `web/src/Transcript.jsx:346`, `:328` with `appsession.css:111` | Unchanged from the first review (Finding 3): the texts in an open turn are not indented, so its end cannot be seen. Follows AC 7 "drawn as today" | Reading only | 75 |
+| 4 | P3 | `web/src/steps.js:167-179` | Unchanged (first review Finding 4): a failed step, a sub-agent card or a todo list in a closed turn is seen only when opened. Within the guide's AC 5. Raise to the Supervisor | Owner may be surprised | 75 |
+| 5 | P3 | `web/src/steps.js:178` | Unchanged (first review Finding 6): `inner` is worked out for every turn on every refresh | Could be lazy | 75 |
+| 6 | P3 | `README.md:223` | First review's Finding 5 is closed: the sentence now says the brain chat's line also holds what Claude said and did, "3 automatic updates · 2 answers · 4 steps", and that the newest answer stays in view. This matches FR-157. Sweep of `automatic update` outside `tasks/`: only `README.md`, `PRD.md`, `web/src/steps.js` and the three test files, nothing stale. Open only as a note: the README sentence does not say "closed by default", which the line itself shows | None needed | 75 |
+
+Gate: nothing with confidence below 75 is listed. No P0 or P1. The first review's P3 numbers 3, 4 and 6 stay open as before (now rows 3 to 5); none blocks the merge.
+
+Read of the two new tests: the focus test uses `working: true`, a running `bash` with `result: null`, then a poll that returns the result; the expected lines show the step joined the finished `Read` into one line inside the open turn, and `fold(...)toHaveFocus()` is the step line, not the turn's head. It uses the same helpers as its neighbours (`show`, `press`, `fold`, `settle`, `TRANSCRIPT_POLL_MS`), made-up text only. The sub-agent test change keeps the old assertion's meaning (a sub-agent log draws as before) and makes it able to fail.
+
+#### Mutations (each reverted with the Edit tool at once; `git diff --stat -- web` empty after both)
+
+| # | Mutation | Run | Result |
+|---|----------|-----|--------|
+| a | `web/src/SubAgents.jsx:237` `brain={brain && !open}` to `brain={brain}` | `npx vitest run src/Steps.test.jsx src/LiveBrainChat.test.jsx` | `Test Files  1 failed | 1 passed (2)`, `Tests  1 failed | 104 passed (105)`; red: "a sub-agent's log of the brain chat draws as before (AC 1)" |
+| b | `web/src/Transcript.jsx:401-404` `(holder(x.inner) ?? x)` to `x` | `npx vitest run src/Steps.test.jsx src/LiveBrainChat.test.jsx src/steps.test.js` | `Test Files  1 failed | 2 passed (3)`, `Tests  1 failed | 147 passed (148)`; red: "a step that had the focus and joins a closed line inside an open turn gives the focus to that line, not to the turn", at the `toHaveFocus()` line |
+
+#### Commands run and results
+
+| Command | Result |
+|---------|--------|
+| `git diff --stat main...f2ab95e6` | 12 files, 505 insertions, 26 deletions |
+| `git diff --stat c1d6ca6b f2ab95e6 -- web/src` | `web/src/Steps.test.jsx` only (13 insertions, 2 deletions) |
+| `cd web && npm test` | `Test Files  58 passed (58)`, `Tests  2221 passed (2221)` |
+| `cd web && npm run build` | `✓ built in 193ms` |
+| `python3 scripts/check_static.py` | `check_static: ok` |
+| `git diff --stat main...f2ab95e6 -- rust` | prints nothing |
+| `git diff main...f2ab95e6 -U0 -- web/src README.md PRD.md`, added lines grep `dangerously\|localStorage\|sessionStorage\|console\|fetch\|location\|history\.\|getTranscript\|getJson` | one hit: `vi.stubGlobal('fetch', server)` in `LiveBrainChat.test.jsx` (a test's fake server, no page code) |
+| `git status --short` after the runs | empty |
+
+#### Security review (Risk Medium), by hand
+
+| Check | Result | Evidence |
+|-------|--------|----------|
+| No `dangerouslySetInnerHTML`, no new storage, URL, console | pass | the grep above: no hit in page source; `Autos` shows `turnWords(group)`, built from counts only; texts still go through `Other`, `Message`, `Markdown` |
+| No new request | pass | no `getTranscript` / `getJson` added; `brain` is a prop from `LiveView.jsx` through `SessionPanel.jsx:517` and `SubAgents.jsx` |
+| No server change | pass | `git diff --stat main...f2ab95e6 -- rust` is empty |
+| This step's own diff | pass | one test file and one README sentence |
+
+#### UX
+
+`git diff --stat c1d6ca6b f2ab95e6 -- web/src` lists only `Steps.test.jsx`, so the built page is the same as the one the first review and the Supervisor ran. The UX table of the first review (14 pass, 0 fail, Overall: pass, 375 and 1280 px) is cited as it stands; ux-evaluate was not run again, because no pixel of the page can differ. The build of `f2ab95e6` succeeded.
+
+#### Acceptance Criteria after this step
+
+AC 1 to 10 hold as in the first review. AC 1 (sub-agent logs) and AC 8 (focus into a group inside an open turn) now have a test that fails under the mutation, so "pass (test gap)" and "pass (Finding 2)" there become plain pass.
+
+#### What I could not check
+
+- The auto verify run (Success Criterion 8), real Rust server: left to the hook; I did not start the real app.
+- Speed of `turns` at 2000 entries (`MAX_KEPT`) on a real brain chat file; same as the first review.
+- Keyboard Enter and Space, and browsers other than headless Chrome; the lines are `<button>`s as T156's.
+- The built page was not looked at again (see UX); only the test file changed.
