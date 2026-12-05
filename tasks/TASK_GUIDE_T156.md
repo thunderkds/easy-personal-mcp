@@ -227,9 +227,9 @@ Core tests for each row first, then the route tests, then the page tests, each r
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` and `security-review` run (Medium risk)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T156.md` (Hard-Stop Gate 5)
-- [ ] The three UI Evidence rows are filled (Hard-Stop Gate 6)
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first
+- [x] `code-review` and `security-review` run (Medium risk)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T156.md` (Hard-Stop Gate 5)
+- [x] The three UI Evidence rows are filled (Hard-Stop Gate 6)
+- [x] Auto verify run passed
+- [x] New learnings flagged to the Supervisor
