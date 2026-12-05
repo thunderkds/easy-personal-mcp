@@ -460,6 +460,34 @@ describe('open a saved report (HUN-222 AC2, AC3, AC4, AC7)', () => {
   })
 })
 
+// T160: a saved report reads as short lines: the line breaks of a fix stay, and a long word wraps at 375 px.
+describe('T160: readable saved report', () => {
+  it('keeps the two lines of a fix and the paragraphs of the summary in the text', async () => {
+    const summary = 'Cache reuse is low.\n\nOne project uses most tokens.'
+    const fixes = [{ text: 'Keep the prompt start the same.\nAvoid editing CLAUDE.md mid-session.', tool: 'warnings', number: 0.19 }]
+    const { section } = await renderReports({ report: { ...reportOne, summary, fixes } })
+    const open = await openFirst(section)
+    expect(open.querySelector('.report-summary').textContent).toBe(summary)
+    const fix = open.querySelector('ol.report-fixes > li')
+    expect(fix.textContent).toContain('Keep the prompt start the same.\nAvoid editing CLAUDE.md mid-session.')
+  })
+
+  it('CSS: a fix keeps its line breaks, and a long word in the summary or a fix wraps', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const css = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
+    const rule = (selector) => {
+      const at = css.indexOf(`\n${selector} {`)
+      expect(at, selector).toBeGreaterThan(-1)
+      return css.slice(at, css.indexOf('}', at))
+    }
+    expect(rule('.report-summary')).toMatch(/white-space: pre-wrap;/)
+    expect(rule('.report-summary')).toMatch(/overflow-wrap: anywhere;/)
+    expect(rule('ol.report-fixes li')).toMatch(/white-space: pre-wrap;/)
+    expect(rule('ol.report-fixes li')).toMatch(/overflow-wrap: anywhere;/)
+  })
+})
+
 // HUN-224: an opened report uses the Warnings & plan cards (FR-079).
 const jumpSteps = jumpHit.steps
 const withRules = (rules) => ({ ...reportOne, rules })

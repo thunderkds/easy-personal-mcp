@@ -223,7 +223,7 @@ fn over_stdio(home: &Home, requests: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-/// The answer with the real clock's `as_of_utc` (`warnings`) blanked, in `structuredContent` and in the text copy of it.
+/// The answer with the real clock's `as_of_utc` (`warnings`) blanked, in `structuredContent` and in the readable text.
 fn unclocked(answer: &Value) -> String {
     let text = answer.to_string();
     let mut out = String::new();
@@ -235,7 +235,18 @@ fn unclocked(answer: &Value) -> String {
         out += "as_of_utc";
         rest = &tail[skip..];
     }
-    out + rest
+    // the readable text of `warnings` (T160) names the same moment
+    let mut text = out + rest;
+    let mut at = 0;
+    while let Some(found) = text[at..].find("checked ") {
+        let start = at + found + "checked ".len();
+        let end = (start + "2026-01-20 00:00 UTC".len()).min(text.len());
+        if text.get(start..end).is_some_and(|t| t.ends_with(" UTC")) {
+            text.replace_range(start..end, "<time>");
+        }
+        at = start;
+    }
+    text
 }
 
 fn requests() -> Vec<Value> {
