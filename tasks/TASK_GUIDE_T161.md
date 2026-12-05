@@ -45,7 +45,9 @@ T156 left this open on purpose ("Folding Claude's answers and steps of an automa
 
 ## Dependencies & Reachability
 
-**Depends on**: T157 — Live chat 6 (same screen: `SessionPanel.jsx`, `LiveView.jsx`, the brain chat's name)
+**Depends on**: T157
+
+**Note**: T157 (Live chat 6) changed the same screen: `SessionPanel.jsx`, `LiveView.jsx` and the brain chat's name.
 
 **Entry point**: the Live tab → *Brain chat* → its panel; `<Transcript>` in `web/src/Transcript.jsx`, drawn through `SubAgents.jsx`.
 
