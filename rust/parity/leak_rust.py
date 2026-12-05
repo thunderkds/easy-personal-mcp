@@ -168,6 +168,10 @@ TRANSCRIPT_PATTERNS = {
     "transcript_result_block": "LEAKCANARY transcript result block {t}",
     "transcript_secret": "sk-ant-TCANARY{t}",  # in a tool's output: shown unredacted on the route (owner choice: parity), nowhere else
     "transcript_reply": "LEAKCANARY transcript reply {t}",
+    # T156 (FR-155): a message a program wrote, one the owner typed while Claude worked, one whose writer is not certain
+    "transcript_auto": "LEAKCANARY transcript auto {t}",
+    "transcript_queued": "LEAKCANARY transcript queued {t}",
+    "transcript_note": "LEAKCANARY transcript note {t}",
     "transcript_past": "LEAKCANARY transcript past {t}",
     # T124 (FR-129, DDR-0008): a sub-agent's own file. Its strings may appear on the guarded `?agent=` answer only (not on the main
     # answer, not on the `/agents` list); the meta file's `description` on no surface at all (FR-082: never read).
@@ -1169,8 +1173,9 @@ def term_scan(run: "Run") -> tuple[list[str], list[str]]:
 def transcript_lines(t: Canaries, session: str, cwd: str, start: datetime.datetime, live: bool, finish: bool = True) -> str:
     """T115: the transcript of a session as Claude Code writes it (2.1.327 shapes, `tasks/evidence-T110/SPIKE.md`) with every planted
     string in a place the route shows: typed text, a thinking block (not shown), assistant text, a Bash command, a Write input, a
-    string tool result (with a secret-shaped string in it), a block-list tool result, and a Stop hook reply (`isMeta`). The past
-    session holds one typed text and one reply. No tool result is an error (the ingest check counts exactly one)."""
+    string tool result (with a secret-shaped string in it), a block-list tool result, a Stop hook reply (`isMeta`), and T156's report
+    of a helper, text typed while Claude worked and text from an unknown origin. The past session holds one typed text and one reply.
+    No tool result is an error (the ingest check counts exactly one)."""
     v, n = t.values, [0]
 
     def line(kind: str, content, extra: dict | None = None) -> str:
@@ -1183,6 +1188,11 @@ def transcript_lines(t: Canaries, session: str, cwd: str, start: datetime.dateti
         return json.dumps({"isSidechain": False, "entrypoint": "cli", "cwd": cwd, "sessionId": session, "version": "2.1.327",
                            "timestamp": when, "type": kind, "message": message, **(extra or {})}) + "\n"  # fmt: skip
 
+    def queued(text: str) -> str:
+        record = json.loads(line("attachment", ""))
+        del record["message"]
+        return json.dumps(record | {"attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": "human"}, "humanTurn": True}}) + "\n"
+
     if not live:
         return line("user", v["transcript_past"]) + line("assistant", [{"type": "text", "text": "done"}])
     return "".join([
@@ -1194,6 +1204,9 @@ def transcript_lines(t: Canaries, session: str, cwd: str, start: datetime.dateti
         line("assistant", [{"type": "tool_use", "id": "toolu_t115_2", "name": "Write", "input": {"file_path": "/work/transcript/a.txt", "content": v["transcript_write_input"]}}]),
         line("user", [{"type": "tool_result", "tool_use_id": "toolu_t115_2", "content": [{"type": "text", "text": v["transcript_result_block"]}]}]),
         line("user", "Stop hook feedback:\n" + v["transcript_reply"], {"isMeta": True}),
+        line("user", v["transcript_auto"], {"origin": {"kind": "task-notification"}}),
+        queued(v["transcript_queued"]),
+        line("user", v["transcript_note"], {"origin": {"kind": "made-up"}}),
     ] + ([line("assistant", [{"type": "text", "text": "done"}])] if finish else []))  # fmt: skip
 
 
@@ -1617,8 +1630,9 @@ def transcripts(run: Run, checks: list[str], port: int, token: str) -> None:
     checks.append(f"check T115 thinking block not shown  {'ok' if status == 200 and 'transcript_thinking' not in shown else 'FAILED'}")
     got = body(blob) if status == 200 else {}
     kinds = [e.get("kind") for e in got.get("entries", [])]
-    ok = status == 200 and got.get("complete") is True and {"user", "assistant", "tool", "reply"} <= set(kinds)
-    checks.append(f"check T115 transcript entries are user, assistant, tool, reply  {'ok' if ok else 'FAILED'} ({kinds})")
+    # T156: the Stop hook feedback was written before this app began to listen, so it is a `note`, not a `reply`
+    ok = status == 200 and got.get("complete") is True and kinds == ["user", "assistant", "tool", "tool", "note", "auto", "user", "note", "assistant"]
+    checks.append(f"check T115 T156 transcript entries are user, assistant, tool, note, auto  {'ok' if ok else 'FAILED'} ({kinds})")
     status, blob = request(port, "GET", route(TRANSCRIPT_LIVE_ID, f"?after={got.get('next', 0)}"), base)
     run.add(f"{TRANSCRIPT_OK}live session poll from next -> {status}", blob)
     ok = status == 200 and not body(blob)["entries"]

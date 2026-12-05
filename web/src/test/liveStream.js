@@ -33,6 +33,8 @@ export const page = (entries, over = {}) => ({ entries, next: 100, complete: tru
 export const entryUser = (text, over = {}) => ({ kind: 'user', text, ...over })
 export const entryAssistant = (text, over = {}) => ({ kind: 'assistant', text, ...over })
 export const entryReply = (text) => ({ kind: 'reply', text })
+export const entryAuto = (text, over = {}) => ({ kind: 'auto', text, ...over })
+export const entryNote = (text, over = {}) => ({ kind: 'note', text, hook: false, ...over })
 export const entryTool = (id, over = {}) => ({ kind: 'tool', id, name: 'Bash', label: 'ls', input: 'ls -la', result: 'total 0', is_error: false, ...over })
 export const entrySkipped = (count) => ({ kind: 'skipped', count })
 

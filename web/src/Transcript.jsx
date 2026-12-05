@@ -25,14 +25,24 @@ function joinTool(old, e) {
   return out
 }
 
-/** New entries into the list. A tool entry whose id is already listed is merged in place, in either order of call and result. */
+/**
+ * New entries into the list. A tool entry whose id is already listed is merged in place, in either order of call and result. A message the owner typed while
+ * Claude worked can come again as a record of its own, with the same id at another offset: it is listed once (T156). One record's blocks share both.
+ */
 function merge(old, incoming, tag, front) {
   if (incoming.length === 0) return old
   const list = [...old]
+  const typed = new Map(list.filter((e) => e.kind === 'user' && isName(e.id)).map((e) => [e.id, e.offset])) // message id -> where its record is
+  const again = (e) => {
+    if (e.kind !== 'user' || !isName(e.id)) return false
+    if (!typed.has(e.id)) typed.set(e.id, e.offset)
+    return typed.get(e.id) !== e.offset
+  }
   const fresh = []
   let at = null // tool id -> index in `list`, built once and only when a tool entry comes
   const byId = new Map() // tool id -> index in `fresh`
   for (const e of incoming) {
+    if (again(e)) continue
     if (e.kind !== 'tool' || !isName(e.id)) {
       fresh.push({ ...e, k: tag() })
       continue
@@ -270,7 +280,21 @@ const Group = memo(function Group({ group, open, onToggle }) {
   )
 })
 
-/** What the owner opened, by the entries' own keys `k`: steps that show their input, and steps whose group shows its steps. A group is open when one of its steps is in `groups`. */
+/** Automatic messages in a row as one line (T156, FR-155). Those of an open one are the next items of the log, as the steps of a group are. */
+const Autos = memo(function Autos({ group, open, onToggle }) {
+  const n = group.autos.length
+  return (
+    <li className="turn turn-autos">
+      <button type="button" className="turn-fold" data-group={group.key} aria-expanded={open} onClick={() => onToggle(group.autos, open)}>
+        <Icon kind="other" />
+        <span className="turn-words">{n === 1 ? '1 automatic update' : `${n} automatic updates`}</span>
+        <Arrow />
+      </button>
+    </li>
+  )
+})
+
+/** What the owner opened, by the entries' own keys `k`: steps that show their input, and the steps or automatic messages whose line shows them. A line is open when one of its members is in `groups`. */
 function useOpened() {
   const [opened, setOpened] = useState({ steps: new Set(), groups: new Set() })
   const change = (edit) =>
@@ -316,11 +340,21 @@ export function Message({ kind, text, cut, prompted }) {
   )
 }
 
-const KINDS = ['user', 'reply', 'assistant', 'tool', 'skipped'] // the entry kinds the route gives (`kind`, FR-123); any other draws nothing
+/** A message a program wrote, in its open line (`auto`), or one whose writer is not certain (`note`): always the characters as sent. */
+const Other = ({ e }) => (
+  <li className={`turn turn-${e.kind}`} data-grouped={e.kind === 'auto' || undefined}>
+    {e.kind === 'note' && <span className="turn-who">{e.hook === true ? 'Stop hook feedback' : 'Not typed in this chat, or not known'}</span>}
+    <p className="turn-text">{textOf(e.text)}</p>
+    {e.cut === true && <span className="muted turn-cut">{CUT_NOTE}</span>}
+  </li>
+)
+
+const KINDS = ['user', 'reply', 'auto', 'note', 'assistant', 'tool', 'skipped'] // the entry kinds the route gives (`kind`, FR-123); any other draws nothing
 export const undrawable = (n, m) => `${n} of ${m} entries cannot be shown on this page.` // AC 5: entries whose kind this page does not know
 
 const Entry = memo(function Entry({ e, prompted, grouped }) {
   if (e.kind === 'user' || e.kind === 'reply' || e.kind === 'assistant') return <Message kind={e.kind} text={e.text} cut={e.cut} prompted={prompted} />
+  if (e.kind === 'auto' || e.kind === 'note') return <Other e={e} />
   if (e.kind === 'skipped') {
     const n = Number.isInteger(e.count) && e.count > 0 ? e.count : 1
     return <li className="turn muted turn-skipped" data-grouped={grouped || undefined}>{n === 1 ? '1 other record' : `${n} other records`}</li>
@@ -409,8 +443,9 @@ export default function Transcript({ sessionId, agent, subs, working = false, on
         {unknown > 0 && <li className="muted">{undrawable(unknown, t.entries.length)}</li>}
         {lines.flatMap((line) => { // one flat list: a step that joins a group stays the same item of the page, with its focus and its scroll place
           if (line.entry) return draw(line.entry, false)
-          const open = line.steps.some((e) => opened.groups.has(e.k))
-          return [<Group key={line.key} group={line} open={open} onToggle={onGroup} />, ...(open ? line.entries.map((e) => draw(e, true)) : [])]
+          const open = (line.steps ?? line.autos).some((e) => opened.groups.has(e.k))
+          const Line = line.steps ? Group : Autos
+          return [<Line key={line.key} group={line} open={open} onToggle={onGroup} />, ...(open ? line.entries.map((e) => draw(e, true)) : [])]
         })}
         {working && <Working />}
       </ol>

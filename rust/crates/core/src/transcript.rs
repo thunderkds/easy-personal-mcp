@@ -4,15 +4,20 @@
 //! them; the caller (`transcript_route.rs`) opens the file anew for every request.
 //!
 //! Entries, in file order, each a JSON object with a `kind` (never `type`: the page reads `kind`, T129) and the byte `offset` of the line it came from:
-//! - `user` `{text, cut}`: typed text (a string, or a `text` block of a block list);
-//! - `reply` `{text, cut}`: an `isMeta` record whose string starts with `Stop hook feedback:` (what the app sent, T110);
+//! - `user` `{text, cut, id}`: the owner's typed text, also one typed while Claude worked (a `queued_command` attachment); `id`
+//!   is the id of its record, when it has one. A slash command is shown as typed, not as its tags;
+//! - `auto` `{text, cut}`: a message a program wrote (T156, FR-155): a loop tick, a report, a message between agents, a summary, the
+//!   feedback of another Stop hook;
+//! - `note` `{text, cut, hook}`: a message whose writer is not certain. `hook`: it is *Stop hook feedback*;
+//! - `reply` `{text, cut}`: *Stop hook feedback* (an `isMeta` record whose string starts with that label) that the app knows it sent
+//!   ([`Sent`], T110). Who wrote a record is decided by [`writer`], by the record's markers, never by words in a text;
 //! - `assistant` `{text, cut}`: one `text` block; `thinking` blocks are not shown;
 //! - `tool` `{id, name, label, input, result, is_error, cut}`: a `tool_use` block, its `tool_result` (matched by id, even
 //!   from a later record) filled in; `result` is `null` until it comes. A result whose call is outside the window
 //!   (an `after` poll that starts after the call, or a *Load earlier* page that ends before the result) comes as a
 //!   `tool` with the same `id`, `orphan: true`, `name`, `label` and `input` `null`: the page merges by `id`;
 //! - `skipped` `{count}`: one entry for a run of other or unknown records (summary, system, attachment, a line that is not
-//!   JSON, a sub-agent record of the main file, an `isMeta` record that is not a hook reply). Never an error.
+//!   JSON, a sub-agent record of the main file, any other `isMeta` record). Never an error.
 //!
 //! Every text is cut at [`TEXT_MAX_CHARS`] characters (`cut: true`), while it is built (a 5 MB tool input is never
 //! pretty-printed whole); hidden and control characters are visible escapes (`live::clean_block`, the FR-115 rule); nothing
@@ -24,6 +29,7 @@
 //! one byte scan plus the newest few hundred lines, not a parse of the whole file.
 
 use crate::ingest::json::Value as Raw;
+use crate::ingest::time::epoch_micros_naive_is_utc;
 use crate::live::{self, Next, call_label, clean_block, next_line};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -62,6 +68,25 @@ pub struct Page {
     pub start: Option<u64>,
     /// `false`: a cap cut the answer, more lies further in the asked direction (after `next`, or before the first entry).
     pub complete: bool,
+}
+
+/// Did this app send a *Stop hook feedback* text to the session whose file is read? (T156, FR-155.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    /// It sent exactly this text to this session.
+    Yes,
+    /// It has listened without a gap since before the record and did not send it.
+    No,
+    /// It cannot tell: the record is older than its listening, has no usable time, or a sent text was pushed out.
+    Unknown,
+}
+
+/// Answers for a feedback text (without its label) and the time of its record (microseconds since the epoch).
+pub type AskSent<'a> = &'a dyn Fn(&str, Option<i64>) -> Sent;
+
+/// The answer for a file no running app can know about: a past session, a sub-agent's log.
+pub fn nobody_knows(_text: &str, _at: Option<i64>) -> Sent {
+    Sent::Unknown
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -217,29 +242,201 @@ fn input_cap(name: &str, input: &Value) -> Cap {
     cap
 }
 
+/// A text of the kind `user`, `auto`, `note` or `assistant`. A `user` entry has the id of its record when there is one: a text
+/// queued while Claude worked may come again as a record of its own, and the page shows one id once.
+fn said(kind: &str, offset: u64, raw: &str, id: &Value) -> Option<Op> {
+    if kind == "note" {
+        return note(offset, raw, false);
+    }
+    let said = text_entry(kind, offset, raw)?;
+    let id = id
+        .as_str()
+        .filter(|id| (1..=64).contains(&id.len()))
+        .filter(|id| id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+    match (said, id) {
+        (Op::Entry(mut e, _), Some(id)) if kind == "user" => {
+            e["id"] = json!(id);
+            Some(entry(e))
+        }
+        (said, _) => Some(said),
+    }
+}
+
+/// A text whose writer is not certain. `hook`: it is the feedback of a Stop hook.
+fn note(offset: u64, raw: &str, hook: bool) -> Option<Op> {
+    match text_entry("note", offset, raw)? {
+        Op::Entry(mut e, _) => {
+            e["hook"] = json!(hook);
+            Some(entry(e))
+        }
+        skip => Some(skip),
+    }
+}
+
+/// The texts of a message: a string, or the `text` blocks of a list.
+fn texts(content: &Value) -> impl Iterator<Item = &str> {
+    let blocks = content.as_array().map_or(&[][..], Vec::as_slice);
+    content.as_str().into_iter().chain(
+        blocks
+            .iter()
+            .filter(|b| b["type"] == "text")
+            .filter_map(|b| b["text"].as_str()),
+    )
+}
+
+/// The text of a message that is nothing but one text.
+fn whole(content: &Value) -> Option<&str> {
+    match content {
+        Value::Array(blocks) if blocks.len() != 1 => None,
+        _ => texts(content).next(),
+    }
+}
+
+/// The attachment of a message that was queued while Claude worked.
+fn queued(record: &Value) -> Option<&Value> {
+    let attachment = &record["attachment"];
+    (record["type"] == "attachment" && attachment["type"] == "queued_command").then_some(attachment)
+}
+
+/// `text` after the element `<tag>…</tag>` it starts with, and what is inside (no markup).
+fn element<'a>(text: &'a str, tag: &str) -> Option<(&'a str, &'a str)> {
+    let (inside, rest) = text
+        .strip_prefix(&format!("<{tag}>"))?
+        .split_once(&format!("</{tag}>"))?;
+    (!inside.contains('<')).then(|| (inside, rest.trim_start()))
+}
+
+/// Is the whole text one `<tag>…</tag>`? What is inside.
+fn only<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+    let end = format!("</{tag}>");
+    text.strip_prefix(&format!("<{tag}>"))?
+        .strip_suffix(&end)
+        .filter(|inside| !inside.contains(&end))
+}
+
+/// A slash command as it was typed, `/loop 10m …`, when the whole text is the tags Claude Code writes for one: the message and
+/// the name, in either order, then the arguments, if any.
+fn typed_command(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (name, rest) = match element(text, "command-message") {
+        Some((_, rest)) => element(rest, "command-name")?,
+        None => {
+            let (name, rest) = element(text, "command-name")?;
+            (name, element(rest, "command-message")?.1)
+        }
+    };
+    let args = match rest {
+        "" => "",
+        rest => only(rest, "command-args")?.trim(),
+    };
+    name.starts_with('/')
+        .then(|| format!("{name} {args}").trim_end().to_string())
+}
+
+/// Who wrote a `user` record (T156, FR-155), by the record's own markers; the first case that fits wins. `origin` and
+/// `promptSource` are not documented by Claude Code: one that is missing or new never gives `auto`.
+enum Writer<'a> {
+    /// The feedback of a Stop hook, without its label: what the app sent and what another hook said look the same.
+    Hook(&'a str),
+    /// The owner, as a slash command.
+    Command(String),
+    /// The kind of the record's texts.
+    Kind(&'static str),
+    /// Not a message of the conversation (system reminders, skill texts).
+    Nobody,
+}
+
+fn writer<'a>(record: &Value, content: &'a Value) -> Writer<'a> {
+    let meta = record["isMeta"] == true;
+    let origin = record["origin"]["kind"].as_str();
+    if meta && let Some(rest) = whole(content).and_then(|s| s.strip_prefix(REPLY_LABEL)) {
+        return Writer::Hook(rest.strip_prefix('\n').unwrap_or(rest));
+    }
+    if record["isCompactSummary"] == true || origin == Some("task-notification") {
+        return Writer::Kind("auto");
+    }
+    if meta {
+        let program = origin == Some("peer") || record["promptSource"] == "system";
+        return if program && texts(content).next().is_some() {
+            Writer::Kind("auto")
+        } else {
+            Writer::Nobody
+        };
+    }
+    if let Some(typed) = whole(content).and_then(typed_command) {
+        return Writer::Command(typed);
+    }
+    let unmarked = record["origin"].is_null();
+    let output = |text: &str| {
+        let text = text.trim();
+        only(text, "local-command-stdout").is_some() || only(text, "bash-stdout").is_some()
+    };
+    if unmarked && whole(content).is_some_and(output) {
+        return Writer::Kind("note");
+    }
+    if unmarked || origin == Some("human") {
+        return Writer::Kind("user");
+    }
+    Writer::Kind("note")
+}
+
 /// The changes one line makes. `offset` is where the line starts.
-fn ops(offset: u64, line: &[u8], sidechain: bool) -> Vec<Op> {
+fn ops(offset: u64, line: &[u8], sidechain: bool, sent: AskSent) -> Vec<Op> {
     let Ok(record) = serde_json::from_slice::<Value>(line) else {
         return vec![Op::Skip];
     };
-    let (kind, content) = (record["type"].as_str(), &record["message"]["content"]);
-    if (record["isSidechain"] == true && !sidechain) || !matches!(kind, Some("user" | "assistant"))
-    {
+    let kind = record["type"].as_str();
+    if record["isSidechain"] == true && !sidechain {
         return vec![Op::Skip];
     }
-    let user = kind == Some("user");
-    if user && record["isMeta"] == true {
-        let reply = content.as_str().and_then(|s| s.strip_prefix(REPLY_LABEL));
-        return match reply {
-            Some(rest) => text_entry("reply", offset, rest.strip_prefix('\n').unwrap_or(rest))
-                .into_iter()
-                .collect(),
-            None => vec![Op::Skip],
+    if let Some(queued) = queued(&record) {
+        let kind = match queued["origin"]["kind"].as_str() {
+            Some("human") => "user",
+            Some("task-notification" | "peer") => "auto",
+            _ => "note",
         };
+        let id = &queued["source_uuid"];
+        return texts(&queued["prompt"])
+            .filter_map(|text| said(kind, offset, text, id))
+            .collect();
     }
-    let text_kind = if user { "user" } else { "assistant" };
+    if !matches!(kind, Some("user" | "assistant")) {
+        return vec![Op::Skip];
+    }
+    let content = &record["message"]["content"];
+    let user = kind == Some("user");
+    let mut text_kind = "assistant";
+    if user {
+        match writer(&record, content) {
+            Writer::Hook(feedback) => {
+                let at = record["timestamp"]
+                    .as_str()
+                    .and_then(|t| epoch_micros_naive_is_utc(t.as_bytes()));
+                let said = match sent(feedback, at) {
+                    Sent::Yes => text_entry("reply", offset, feedback),
+                    Sent::No if feedback.trim().is_empty() => None,
+                    Sent::No => texts(content)
+                        .next()
+                        .and_then(|whole| text_entry("auto", offset, whole)),
+                    Sent::Unknown => note(offset, feedback, true),
+                };
+                return said.into_iter().collect();
+            }
+            Writer::Command(typed) => {
+                return said("user", offset, &typed, &record["uuid"])
+                    .into_iter()
+                    .collect();
+            }
+            Writer::Nobody => return vec![Op::Skip],
+            Writer::Kind(kind) => text_kind = kind,
+        }
+    }
+    let one;
     let blocks = match content {
-        Value::String(s) => return text_entry(text_kind, offset, s).into_iter().collect(),
+        Value::String(s) => {
+            one = [json!({"type": "text", "text": s})];
+            &one[..]
+        }
         Value::Array(blocks) => blocks,
         _ => return vec![Op::Skip],
     };
@@ -247,11 +444,8 @@ fn ops(offset: u64, line: &[u8], sidechain: bool) -> Vec<Op> {
     for block in blocks {
         match block["type"].as_str() {
             Some("text") => {
-                out.extend(text_entry(
-                    text_kind,
-                    offset,
-                    block["text"].as_str().unwrap_or(""),
-                ));
+                let text = block["text"].as_str().unwrap_or("");
+                out.extend(said(text_kind, offset, text, &record["uuid"]));
             }
             Some("tool_use") if !user => {
                 let name = block["name"].as_str().unwrap_or("");
@@ -365,6 +559,7 @@ fn read_after<R: BufRead + Seek>(
     reader: &mut R,
     start: u64,
     sidechain: bool,
+    sent: AskSent,
 ) -> Result<Page, Error> {
     reader
         .seek(SeekFrom::Start(start))
@@ -377,7 +572,7 @@ fn read_after<R: BufRead + Seek>(
             Next::Skipped(_) => return Err(Error::Unreadable),
             Next::End => break,
         };
-        let mut todo = ops(at, &line, sidechain);
+        let mut todo = ops(at, &line, sidechain, sent);
         fit_alone(&mut todo);
         let pending = usize::from(f.skipped.is_some());
         let held = f.entries.len() + pending;
@@ -558,7 +753,12 @@ impl Reverse {
 }
 
 /// `Before` and the first view: a byte scan for the line starts below `to`, then a newest-first parse until a cap.
-fn read_before<R: BufRead + Seek>(reader: &mut R, to: u64, sidechain: bool) -> Result<Page, Error> {
+fn read_before<R: BufRead + Seek>(
+    reader: &mut R,
+    to: u64,
+    sidechain: bool,
+    sent: AskSent,
+) -> Result<Page, Error> {
     let (starts, next) = line_starts(reader, to)?;
     let mut rev = Reverse::default();
     let mut complete = true;
@@ -569,7 +769,7 @@ fn read_before<R: BufRead + Seek>(reader: &mut R, to: u64, sidechain: bool) -> R
         let Next::Line(line) = next_line(reader).map_err(|_| Error::Unreadable)? else {
             return Err(Error::Unreadable); // the file shrank or changed under the read
         };
-        let mut todo = ops(at, &line, sidechain);
+        let mut todo = ops(at, &line, sidechain, sent);
         fit_alone(&mut todo);
         if rev.full(&todo) {
             complete = false;
@@ -590,29 +790,31 @@ fn read_before<R: BufRead + Seek>(reader: &mut R, to: u64, sidechain: bool) -> R
 /// Answers `window` from `reader`, a transcript positioned anywhere (it is rewound). A line over the bound or a failed read
 /// is [`Error::Unreadable`]; a last line without its newline is not complete and is left for the next poll. An `After`
 /// that starts inside a line reads that line's tail as one skipped record. `sidechain`: keep the `isSidechain` records (a
-/// sub-agent's own file, FR-129); the main file passes `false` and still drops them.
+/// sub-agent's own file, FR-129); the main file passes `false` and still drops them. `sent`: who knows what the app sent
+/// (FR-155).
 pub fn parse<R: BufRead + Seek>(
     reader: &mut R,
     window: Window,
     sidechain: bool,
+    sent: AskSent,
 ) -> Result<Page, Error> {
     let len = reader
         .seek(SeekFrom::End(0))
         .map_err(|_| Error::Unreadable)?;
     match window {
-        Window::After(n) if n <= len => read_after(reader, n, sidechain),
+        Window::After(n) if n <= len => read_after(reader, n, sidechain, sent),
         // the file is not the one the page followed: its first view again
-        Window::After(_) => read_before(reader, u64::MAX, sidechain),
-        Window::Before(to) => read_before(reader, to, sidechain),
+        Window::After(_) => read_before(reader, u64::MAX, sidechain, sent),
+        Window::Before(to) => read_before(reader, to, sidechain, sent),
     }
 }
 
 /// Opens the file with the live tail's rules (no symlink at the end, no blocking, a regular file judged on the open
 /// handle) and answers `window`. A file that is gone, unreadable, not regular or has an oversized line is
-/// [`Error::Unreadable`]. The file is read anew by every call: nothing is kept between calls. `sidechain` as in [`parse`].
-pub fn read(path: &Path, window: Window, sidechain: bool) -> Result<Page, Error> {
+/// [`Error::Unreadable`]. The file is read anew by every call: nothing is kept between calls. `sidechain` and `sent` as in [`parse`].
+pub fn read(path: &Path, window: Window, sidechain: bool, sent: AskSent) -> Result<Page, Error> {
     let (file, _) = live::open_regular(path).ok_or(Error::Unreadable)?;
-    parse(&mut BufReader::new(file), window, sidechain)
+    parse(&mut BufReader::new(file), window, sidechain, sent)
 }
 
 /// The ends of a transcript [`last_folder`] reads, each only when the one before it named no folder.
@@ -757,7 +959,13 @@ mod tests {
     use std::io::Cursor;
 
     fn page(text: &str, window: Window) -> Page {
-        parse(&mut Cursor::new(text.as_bytes().to_vec()), window, false).unwrap()
+        parse(
+            &mut Cursor::new(text.as_bytes().to_vec()),
+            window,
+            false,
+            &nobody_knows,
+        )
+        .unwrap()
     }
 
     fn types(p: &Page) -> Vec<String> {
@@ -848,7 +1056,7 @@ mod tests {
             [
                 "user",
                 "user",
-                "reply",
+                "note",
                 "skipped",
                 "assistant",
                 "skipped",
@@ -992,7 +1200,7 @@ mod tests {
         let mut huge = Cursor::new(vec![b'x'; live::MAX_LINE_BYTES + 10]);
         huge.get_mut().push(b'\n');
         assert_eq!(
-            parse(&mut huge, Window::After(0), false),
+            parse(&mut huge, Window::After(0), false, &nobody_knows),
             Err(Error::Unreadable)
         );
     }
@@ -1155,6 +1363,263 @@ mod tests {
         );
     }
 
+    // ---- T156 (FR-155): who wrote a record ----
+
+    /// A `user` record with `extra` beside its message.
+    fn rec(content: Value, extra: Value) -> String {
+        let mut record = json!({"type": "user", "timestamp": "2026-12-04T10:00:00.000Z",
+                                "message": {"role": "user", "content": content}});
+        for (key, value) in extra.as_object().unwrap() {
+            record[key] = value.clone();
+        }
+        format!("{record}\n")
+    }
+
+    fn queued(origin: Value, prompt: Value) -> String {
+        let attachment = json!({"type": "queued_command", "prompt": prompt, "source_uuid": "u-1", "origin": origin});
+        format!(
+            "{}\n",
+            json!({"type": "attachment", "uuid": "a-1", "attachment": attachment})
+        )
+    }
+
+    /// The kinds and texts of a file, read from both directions.
+    fn told(text: &str, sent: AskSent) -> Vec<(String, String)> {
+        let read = |window| {
+            parse(
+                &mut Cursor::new(text.as_bytes().to_vec()),
+                window,
+                false,
+                sent,
+            )
+            .unwrap()
+        };
+        let p = read(Window::Before(u64::MAX));
+        assert_eq!(p, read(Window::After(0)));
+        p.entries
+            .iter()
+            .map(|e| {
+                (
+                    e["kind"].as_str().unwrap().to_string(),
+                    e["text"].as_str().unwrap_or("").to_string(),
+                )
+            })
+            .collect()
+    }
+
+    fn one(line: &str) -> (String, String) {
+        let mut all = told(line, &nobody_knows);
+        assert_eq!(all.len(), 1, "{line}");
+        all.remove(0)
+    }
+
+    const REPORT: &str = "<task-notification>\n<status>done</status>\n</task-notification>";
+
+    #[test]
+    fn each_row_of_the_table_gives_its_kind() {
+        let o = |kind: &str| json!({"origin": {"kind": kind}});
+        let meta = |mut extra: Value| {
+            extra["isMeta"] = json!(true);
+            extra
+        };
+        let rows: Vec<(&str, String, &str, &str)> = vec![
+            ("summary", rec(json!("long"), json!({"isCompactSummary": true})), "auto", "long"),
+            ("report", rec(json!(REPORT), o("task-notification")), "auto", REPORT),
+            ("peer", rec(json!("hi"), meta(o("peer"))), "auto", "hi"),
+            ("peer blocks", rec(json!([{"type":"text","text":"hi"}]), meta(o("peer"))), "auto", "hi"),
+            ("loop tick", rec(json!("tick"), meta(json!({"promptSource": "system"}))), "auto", "tick"),
+            ("reminder", rec(json!("r"), meta(json!({}))), "skipped", ""),
+            ("skill text", rec(json!([{"type":"text","text":"s"}]), meta(json!({"promptSource": "typed"}))), "skipped", ""),
+            ("peer without text", rec(json!([{"type":"image"}]), meta(o("peer"))), "skipped", ""),
+            ("queued human", queued(json!({"kind": "human"}), json!("typed")), "user", "typed"),
+            ("queued human blocks", queued(json!({"kind": "human"}), json!([{"type":"text","text":"typed"},{"type":"image"}])), "user", "typed"),
+            ("queued report", queued(json!({"kind": "task-notification"}), json!(REPORT)), "auto", REPORT),
+            ("queued peer", queued(json!({"kind": "peer"}), json!("p")), "auto", "p"),
+            ("queued new", queued(json!({"kind": "unclassified"}), json!("q")), "note", "q"),
+            ("queued without origin", queued(Value::Null, json!("q")), "note", "q"),
+            ("other attachment", "{\"type\":\"attachment\",\"attachment\":{\"type\":\"hook_success\",\"prompt\":\"x\"}}\n".into(), "skipped", ""),
+            ("stdout", rec(json!("<local-command-stdout>ok</local-command-stdout>"), json!({})), "note", "<local-command-stdout>ok</local-command-stdout>"),
+            ("bash stdout", rec(json!("<bash-stdout>ok</bash-stdout>"), json!({})), "note", "<bash-stdout>ok</bash-stdout>"),
+            ("human", rec(json!("typed"), o("human")), "user", "typed"),
+            ("older claude", rec(json!("typed"), json!({})), "user", "typed"),
+            ("null origin", rec(json!("typed"), json!({"origin": null})), "user", "typed"),
+            ("new origin", rec(json!("x"), o("something-new")), "note", "x"),
+            ("origin without a kind", rec(json!("x"), json!({"origin": {}})), "note", "x"),
+        ];
+        for (name, line, kind, text) in rows {
+            assert_eq!(one(&line), (kind.to_string(), text.to_string()), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_missing_or_unknown_marker_is_never_folded_whatever_the_text_says() {
+        assert_eq!(
+            one(&rec(json!(REPORT), json!({"origin": {"kind": "human"}}))).0,
+            "user"
+        );
+        assert_eq!(one(&rec(json!(REPORT), json!({}))).0, "user");
+        assert_eq!(
+            one(&rec(
+                json!(REPORT),
+                json!({"origin": {"kind": "something-new"}})
+            ))
+            .0,
+            "note"
+        );
+        // a text that only starts or ends like a command's output stays the owner's
+        for text in [
+            "<bash-stdout>a</bash-stdout> why?",
+            "see <bash-stdout>a</bash-stdout>",
+            "<bash-stdout>a</bash-stdout> and <bash-stdout>b</bash-stdout>",
+            "<bash-stdout>a</local-command-stdout>",
+        ] {
+            assert_eq!(
+                one(&rec(json!(text), json!({}))),
+                ("user".into(), text.into())
+            );
+        }
+    }
+
+    #[test]
+    fn a_slash_command_shows_as_typed_only_when_the_whole_text_is_its_tags() {
+        let m = "<command-message>loop</command-message>";
+        let n = "<command-name>/loop</command-name>";
+        let a = "<command-args>10m look <b>at</b> it</command-args>";
+        for text in [
+            format!("{m}\n{n}\n{a}"),
+            format!("{n}\n            {m}\n            {a}"),
+        ] {
+            assert_eq!(
+                one(&rec(json!(text), json!({}))),
+                ("user".into(), "/loop 10m look <b>at</b> it".into())
+            );
+            assert_eq!(
+                one(&rec(
+                    json!([{"type":"text","text":text}]),
+                    json!({"origin": {"kind": "human"}})
+                ))
+                .1,
+                "/loop 10m look <b>at</b> it"
+            );
+        }
+        for text in [
+            format!("{n}{m}<command-args></command-args>"),
+            format!("{m}\n{n}"),
+        ] {
+            assert_eq!(one(&rec(json!(text), json!({}))).1, "/loop");
+        }
+        for text in [
+            format!("{m}\n{n}\n{a} and more"),
+            format!("why {m}\n{n}\n{a}"),
+            format!("{n}\n{a}"),
+            format!("{m}\n{a}\n{n}"),
+            format!("{m}\nx\n{n}\n{a}"),
+            n.to_string(),
+        ] {
+            assert_eq!(
+                one(&rec(json!(text), json!({}))),
+                ("user".into(), text.clone())
+            );
+        }
+    }
+
+    #[test]
+    fn a_hook_feedback_is_a_reply_an_update_or_a_note_by_what_the_app_knows() {
+        let line = rec(json!("Stop hook feedback:\ngo on"), json!({"isMeta": true}));
+        let at = Some(1_796_378_400_000_000);
+        let say = |sent: Sent| {
+            told(&line, &move |text: &str, time: Option<i64>| {
+                assert_eq!((text, time), ("go on", at));
+                sent
+            })
+        };
+        assert_eq!(say(Sent::Yes), [("reply".to_string(), "go on".to_string())]);
+        assert_eq!(
+            say(Sent::No),
+            [("auto".to_string(), "Stop hook feedback:\ngo on".to_string())]
+        );
+        assert_eq!(
+            say(Sent::Unknown),
+            [("note".to_string(), "go on".to_string())]
+        );
+        // a hook's note says so; any other note does not
+        let hook = |line: &str| page(line, Window::After(0)).entries[0]["hook"].clone();
+        assert_eq!(hook(&line), true);
+        assert_eq!(
+            hook(&rec(json!("x"), json!({"origin": {"kind": "new"}}))),
+            false
+        );
+        // a record without a time asks without one; without `isMeta` the words alone are what someone typed
+        let bare = rec(
+            json!("Stop hook feedback:\ngo on"),
+            json!({"isMeta": true, "timestamp": null}),
+        );
+        told(&bare, &|_: &str, time: Option<i64>| {
+            assert_eq!(time, None);
+            Sent::Unknown
+        });
+        assert_eq!(
+            one(&rec(json!("Stop hook feedback:\ngo on"), json!({}))).0,
+            "user"
+        );
+    }
+
+    #[test]
+    fn an_update_is_cut_and_escaped_and_an_empty_one_is_no_entry() {
+        let auto = json!({"origin": {"kind": "task-notification"}});
+        let p = page(
+            &rec(json!("a".repeat(20_000)), auto.clone()),
+            Window::Before(u64::MAX),
+        );
+        assert_eq!(p.entries[0]["cut"], true);
+        assert_eq!(
+            p.entries[0]["text"].as_str().unwrap().chars().count(),
+            TEXT_MAX_CHARS
+        );
+        assert_eq!(
+            one(&rec(json!("a\u{202e}b <b>x</b>"), auto.clone())).1,
+            "a\\u{202e}b <b>x</b>"
+        );
+        for empty in ["", " \n"] {
+            assert!(told(&rec(json!(empty), auto.clone()), &nobody_knows).is_empty());
+            assert!(
+                told(
+                    &queued(json!({"kind": "human"}), json!(empty)),
+                    &nobody_knows
+                )
+                .is_empty()
+            );
+        }
+    }
+
+    #[test]
+    fn a_users_entry_names_its_record_so_a_queued_text_is_not_shown_twice() {
+        let text = queued(json!({"kind": "human"}), json!("typed"))
+            + &rec(json!("typed"), json!({"uuid": "u-1"}))
+            + &rec(json!("other"), json!({"uuid": "no id!"}))
+            + &user("older");
+        let p = page(&text, Window::After(0));
+        let ids: Vec<Value> = p.entries.iter().map(|e| e["id"].clone()).collect();
+        assert_eq!(ids, [json!("u-1"), json!("u-1"), Value::Null, Value::Null]);
+        assert!(p.entries[3].get("id").is_none());
+    }
+
+    #[test]
+    fn a_sub_agents_log_goes_by_the_same_rows() {
+        let side = |content: &str, extra: Value| {
+            let mut extra = extra;
+            extra["isSidechain"] = json!(true);
+            rec(json!(content), extra)
+        };
+        let text = side("the prompt", json!({}))
+            + &side(REPORT, json!({"origin": {"kind": "task-notification"}}))
+            + &side("p", json!({"isMeta": true, "origin": {"kind": "peer"}}));
+        let mut file = Cursor::new(text.as_bytes().to_vec());
+        let p = parse(&mut file, Window::After(0), true, &nobody_knows).unwrap();
+        assert_eq!(types(&p), ["user", "auto", "auto"]);
+        assert_eq!(types(&page(&text, Window::After(0))), ["skipped"]);
+    }
+
     fn side(text: &str) -> String {
         format!(
             "{}\n",
@@ -1169,6 +1634,7 @@ mod tests {
             &mut Cursor::new(text.as_bytes().to_vec()),
             Window::Before(u64::MAX),
             true,
+            &nobody_knows,
         )
         .unwrap();
         assert_eq!(types(&kept), ["user", "assistant", "assistant"]);
@@ -1180,6 +1646,7 @@ mod tests {
             &mut Cursor::new(text.as_bytes().to_vec()),
             Window::After(0),
             true,
+            &nobody_knows,
         )
         .unwrap();
         assert_eq!(forward.entries, kept.entries);

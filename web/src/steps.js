@@ -109,29 +109,38 @@ export function readTodos(name, input) {
 
 /** A finished call that can share a line. A failed one, a sub-agent and a todo list that can be read are always seen. */
 const joins = (e) => e.kind === 'tool' && stepState(e, false) === 'finished' && !isSpawn(e) && readTodos(e.name, e.input) === null
-const PARTS = ['user', 'reply', 'assistant', 'tool'] // what ends a run; other records go along with it
+const PARTS = ['user', 'reply', 'note', 'assistant', 'tool'] // what ends a run; other records go along with it
+const LEAST = { steps: 2, autos: 1 } // a step alone is its own line; an automatic message never is (T156, FR-155)
+const runOf = (e) => (e.kind === 'auto' ? 'autos' : joins(e) ? 'steps' : null)
 
 /**
- * The entries as lines: `{entry}`, or for two or more finished calls in a row `{key, steps, entries}`, where `entries` also holds the other records between them.
- * `k` only grows, also for older entries put in front, so the smallest one names the first step the group was made with: the key stays while the group grows.
+ * The entries as lines: `{entry}`, for two or more finished calls in a row `{key, steps, entries}`, and for automatic messages in a row, one is enough,
+ * `{key, autos, entries}`. `entries` also holds the other records between them.
+ * `k` only grows, also for older entries put in front, so the smallest one names the first member the line was made with: the key stays while the line grows.
  */
 export function groupSteps(entries) {
   const lines = []
-  let run = [] // from the first call of the run on
-  let steps = []
+  let run = [] // from the first member of the run on
+  let members = []
+  let what = null // 'steps' or 'autos'
   const close = () => {
-    if (steps.length > 1) {
-      const end = run.lastIndexOf(steps.at(-1)) + 1
-      lines.push({ key: `group-${Math.min(...steps.map((e) => e.k))}`, steps, entries: run.slice(0, end) })
+    if (members.length >= LEAST[what]) {
+      const end = run.lastIndexOf(members.at(-1)) + 1
+      lines.push({ key: `group-${Math.min(...members.map((e) => e.k))}`, [what]: members, entries: run.slice(0, end) })
       run = run.slice(end)
     }
     for (const entry of run) lines.push({ entry })
     run = []
-    steps = []
+    members = []
+    what = null
   }
   for (const e of entries) {
-    if (joins(e)) steps.push(e)
-    else if (PARTS.includes(e.kind) || steps.length === 0) {
+    const joined = runOf(e)
+    if (joined) {
+      if (joined !== what) close()
+      what = joined
+      members.push(e)
+    } else if (PARTS.includes(e.kind) || members.length === 0) {
       close()
       lines.push({ entry: e })
       continue
