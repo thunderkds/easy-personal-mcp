@@ -538,15 +538,26 @@ describe('the brain chat: answers to automatic messages fold too (T161, FR-157)'
     expect(fold('1 automatic update · 1 step')).toHaveFocus()
   })
 
+  it('a step that had the focus and joins a closed line inside an open turn gives the focus to that line, not to the turn', async () => {
+    let more = []
+    await show({ pages: (q) => (q.has('after') ? page(more, { next: 200 }) : page([entryAuto('tick'), read('t1', '/a'), bash('t2', 'npm test', { result: null })], { next: 100 })) }, { brain: true, working: true })
+    press('1 automatic update · 1 step')
+    fold('Running npm').focus()
+    more = [bash('t2', 'npm test', { result: 'ok' })]
+    await settle(TRANSCRIPT_POLL_MS)
+    expect(lines()).toEqual(['1 automatic update · 2 steps', 'Read 1 file, ran 1 command'])
+    expect(fold('Read 1 file, ran 1 command')).toHaveFocus()
+  })
+
   it('a sub-agent\'s log of the brain chat draws as before (AC 1)', async () => {
-    const logs = { a1: page([entryUser('do it'), entryAuto('report'), entryAssistant('done')]) }
+    const logs = { a1: page([entryUser('do it'), entryAuto('report'), entryAssistant('checked'), entryAssistant('done')]) }
     await show({ pages: [page([entryAuto('tick'), agentCall('t1'), entryAssistant('waiting')])], agents: () => [listed('a1', 't1')], logs }, { brain: true })
     expect(lines()).toEqual(['1 automatic update · 1 step'])
     press('1 automatic update · 1 step')
     fireEvent.click(within(log()).getByRole('button', { name: 'Open log' }))
     await settle()
     expect(lines()).toEqual(['1 automatic update'])
-    expect(said()).toEqual(['done'])
+    expect(said()).toEqual(['checked', 'done'])
   })
 })
 
