@@ -11,6 +11,7 @@
 ### Todo
 - [ ] **T157** — Live chat 6 — Message box of a terminal session like Claude's, and the name "Brain chat" | Supervisor | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T157.md` (2026-12-04); Depends on T156; PRD FR-156
 - [ ] **T158** — The verify recipe never reads the owner's real agent folders: a throwaway `HOME` and an empty `EASY_PERSONAL_AGENT_ROOT` for every start of the app | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T158.md` (2026-12-04); Depends on none; found in the verify runs of T150 and T156; owner's yes 2026-12-04; added by the brain
+- [ ] **T159** — The tests that copy and run `/bin/sh` never fail with "Text file busy" (os error 26): `Dummy::new` in `rust/crates/app/tests/answer_bridge.rs` and `dummy` in `session_procs.rs` | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T159.md` (2026-12-05); Depends on none; found in the local merges of T156 and T150 (4 of 20 runs failed before them, 9 of 20 after T156); owner's yes 2026-12-05 (Q24); added by the brain; held: no new ticket starts before 2026-12-06 about 12:00
 
 ### In Progress
 
