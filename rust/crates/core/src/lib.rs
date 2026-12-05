@@ -20,6 +20,7 @@ pub mod metrics;
 pub mod plan;
 pub mod prices;
 pub mod pyjson;
+pub mod readable;
 pub mod repo_diff;
 pub mod report_files;
 pub mod reports;

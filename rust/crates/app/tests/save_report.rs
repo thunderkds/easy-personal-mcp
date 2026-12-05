@@ -307,9 +307,13 @@ fn a_call_stores_the_report_and_both_dashboards_routes_show_it() {
         saved.len() == 20 && saved.ends_with('Z') && saved.as_bytes()[10] == b'T',
         "{saved}"
     );
-    let text: Value =
-        serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert_eq!(&text, body);
+    // the text block is one plain line for a person (T160); the JSON stays in structuredContent
+    let want = format!(
+        "Report 3 saved at {} {} UTC.\n",
+        &saved[..10],
+        &saved[11..16]
+    );
+    assert_eq!(answer["result"]["content"][0]["text"], want.as_str());
     assert_eq!(mcp.home.rows(), 3);
     let home_dir = mcp.home.dir.clone();
     let stderr = mcp.finish();

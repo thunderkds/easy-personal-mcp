@@ -541,9 +541,24 @@ fn closing_stdin_before_any_message_also_exits_zero() {
 
 const TIME_TOOLS: [&str; 2] = ["warnings", "improvement_plan"];
 
-/// The text block of a tool answer, parsed: it must equal the structured body.
+/// The text block of a tool answer, parsed: it must equal the structured body (the tools other than `warnings`,
+/// `improvement_plan` and `save_report`).
 fn text_body(answer: &Value) -> Value {
     serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+/// The text block of a tool answer (T160): plain text for a person, not the JSON of the structured body.
+fn plain_text(answer: &Value) -> String {
+    let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(serde_json::from_str::<Value>(text).is_err(), "{text}");
+    assert!(!text.contains("{\""), "{text}");
+    for line in text.lines() {
+        assert!(
+            line.chars().count() <= 100 || !line.trim().contains(' '),
+            "{line:?}"
+        );
+    }
+    text.to_string()
 }
 
 #[test]
@@ -554,12 +569,12 @@ fn warnings_and_plan_answer_over_the_fixture_store_with_their_top_level_keys() {
     let body = structured(&answer);
     assert!(body["hits"].is_array(), "{body}");
     assert!(body["abstained"].is_array(), "{body}");
-    assert_eq!(&text_body(&answer), body);
+    assert!(plain_text(&answer).starts_with("Warnings, checked "));
 
     let answer = mcp.call("improvement_plan", json!({}));
     let body = structured(&answer);
     assert!(body["groups"].is_array(), "{body}");
-    assert_eq!(&text_body(&answer), body);
+    assert!(plain_text(&answer).starts_with("Improvement plan\n"));
 
     // the same with explicit "no filter" values
     for tool in TIME_TOOLS {
@@ -582,8 +597,13 @@ fn a_store_with_no_events_gives_an_empty_hits_and_groups_list() {
     let mut mcp = Mcp::started(&home);
     let answer = mcp.call("warnings", json!({}));
     assert_eq!(structured(&answer)["hits"], json!([]));
+    assert!(plain_text(&answer).contains("\nNo rule fired.\n"));
     let answer = mcp.call("improvement_plan", json!({}));
     assert_eq!(structured(&answer)["groups"], json!([]));
+    assert_eq!(
+        plain_text(&answer),
+        "Improvement plan\n\nNothing to fix: no rule fired.\n"
+    );
 }
 
 fn rich_golden(name: &str) -> Value {

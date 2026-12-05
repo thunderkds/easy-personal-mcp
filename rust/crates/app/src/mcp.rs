@@ -25,6 +25,7 @@ use easy_personal_core::clock;
 use easy_personal_core::kit::kit_summary;
 use easy_personal_core::metrics::{usage_breakdown_scoped, usage_summary_scoped};
 use easy_personal_core::plan::improvement_plan_scoped;
+use easy_personal_core::readable;
 use easy_personal_core::reports::{SaveError, save};
 use easy_personal_core::rules::{evaluate_scoped, shipped_rules};
 use easy_personal_core::scope::Scope;
@@ -81,8 +82,9 @@ const INVESTIGATE_DESCRIPTION: &str =
 /// `INVESTIGATE_PROMPT` of `surfaces/mcp.py` (FR-075).
 const INVESTIGATE_PROMPT: &str = "Investigate my Claude Code usage with the easy-personal tools and tell me what to change. Use only numbers the tools return.\n\n1. Call `warnings` and `improvement_plan`. Use the same scope for both.\n2. Call `usage_breakdown` with by=\"project\" and again with by=\"model\", for the last 7 days (set since to the date 7 days ago).\n3. Call `session_outliers` for the last 7 days.\n4. For each warning that fired, explain in plain words what caused it. Read the hit's causes when it has them. Tie it to the projects, models or sessions you found in steps 2 and 3.\n5. Suggest at most 5 fixes, ranked by expected saving (largest first). Cite one number from a tool result for each fix, and name the tool it came from.\n6. Say plainly when a change looks intended rather than wasteful (for example, one big project that I am working on right now). Do not suggest a fix for it.\n\nDo not guess. If a tool returns no data or abstains, say so. Do not change any file.\n";
 
-/// `SAVE_REPORT_STEP` of `surfaces/mcp.py` (FR-077): the last step, after the scope line.
-const SAVE_REPORT_STEP: &str = "7. Save the report: call `save_report` once, with a summary of what you found (at most 2,000 characters), the fixes from step 5 (at most 5, each with its text and the tool and number it cites) and the same scope you used above. Do not put keys, tokens or message text in it; the tool refuses them. Then tell me the report id it returns. If `save_report` is not available, tell me to reconnect the easy-personal server in /mcp, and do not retry.\n";
+/// `SAVE_REPORT_STEP` of `surfaces/mcp.py` (FR-077): the last step, after the scope line. Since T160 it also asks for
+/// a summary and fixes a person can read (the retired Python text lacks that sentence).
+const SAVE_REPORT_STEP: &str = "7. Save the report: call `save_report` once, with a summary of what you found (at most 2,000 characters), the fixes from step 5 (at most 5, each with its text and the tool and number it cites) and the same scope you used above. Write them for a person to read: the summary in short paragraphs, with lines of at most about 80 characters and a blank line between topics, and each fix in one or two plain sentences. Do not put keys, tokens or message text in it; the tool refuses them. Then tell me the report id it returns. If `save_report` is not available, tell me to reconnect the easy-personal server in /mcp, and do not retry.\n";
 
 const BREAKDOWN_DESCRIPTION: &str = "Tokens grouped by day (OS local time), model, project (folder name) or tool for\n[since, until), with an API-equivalent cost (price-table date shown; a model missing\nfrom the table abstains). Each group has the same typed / agent / unknown `split`. `total`\nequals usage_summary; tool groups overlap. Project groups put every scratch folder (temp,\ngone, not in a git repo, or hidden) into one group `Scratch` (`scratch: true`) that lists\nthem in `folders`.";
 
@@ -664,7 +666,13 @@ fn run_tool(
                         .map_err(|e| e.to_string())
                 }
             })?;
-            Ok(CallToolResult::structured(body))
+            let (workspace, account) = (workspace.as_deref(), account.as_deref());
+            let text = if name == "warnings" {
+                readable::warnings_text(&body, workspace, account)
+            } else {
+                readable::plan_text(&body, workspace, account)
+            };
+            Ok(readable_result(text, body))
         }
         "kit_summary" => {
             let (workspace, account) = scope_args(args)?;
@@ -728,7 +736,8 @@ fn run_tool(
                 now_micros,
             )
             .map_err(|e: SaveError| e.to_string())?;
-            Ok(CallToolResult::structured(
+            Ok(readable_result(
+                readable::saved_text(saved.id, &saved.saved_utc),
                 json!({"id": saved.id, "saved_utc": saved.saved_utc}),
             ))
         }
@@ -745,6 +754,14 @@ fn run_tool(
         }
         _ => unreachable!("call_tool checks the name first"),
     }
+}
+
+/// A result whose text block is plain text for a person (T160) and whose `structuredContent` is the JSON body, unchanged,
+/// for a program. `CallToolResult::structured` would put that JSON on one line as the text.
+fn readable_result(text: String, body: Value) -> CallToolResult {
+    let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
+    result.structured_content = Some(body);
+    result
 }
 
 /// The prompt text: Python's fixed text, the scope line when a `workspace` or `account` is given (an empty one counts as
@@ -895,20 +912,73 @@ mod tests {
         })
     }
 
-    /// The body of a successful result, after checking that the text block carries the same JSON.
+    /// The text block of a result.
+    fn text_of(result: &CallToolResult) -> String {
+        let block = serde_json::to_value(&result.content[0]).unwrap();
+        block["text"].as_str().unwrap().to_string()
+    }
+
+    /// The body of a successful result of a tool whose text block carries the same JSON (the usage tools).
+    fn json_body(result: &CallToolResult) -> Value {
+        assert_eq!(result.is_error, Some(false));
+        let structured = result
+            .structured_content
+            .clone()
+            .expect("structured content");
+        let parsed: Value = serde_json::from_str(&text_of(result)).unwrap();
+        assert_eq!(
+            parsed, structured,
+            "text block and structured content differ"
+        );
+        structured
+    }
+
+    /// The body of a successful `warnings` or `improvement_plan` result, after checking that the text block is for a person (T160): not JSON, and no
+    /// line over the width but one long word.
     fn body(result: &CallToolResult) -> Value {
         assert_eq!(result.is_error, Some(false));
         let structured = result
             .structured_content
             .clone()
             .expect("structured content");
-        let text = serde_json::to_value(&result.content[0]).unwrap();
-        let parsed: Value = serde_json::from_str(text["text"].as_str().unwrap()).unwrap();
-        assert_eq!(
-            parsed, structured,
-            "text block and structured content differ"
+        let text = text_of(result);
+        assert!(
+            serde_json::from_str::<Value>(&text).is_err() && !text.contains("{\""),
+            "the text block is JSON: {text}"
         );
+        for line in text.lines() {
+            assert!(
+                line.chars().count() <= readable::WIDTH || !line.trim().contains(' '),
+                "{line:?}"
+            );
+        }
         structured
+    }
+
+    #[test]
+    fn the_text_block_of_warnings_and_plan_is_the_readable_text_of_the_body() {
+        let copy = Copy::of("store-rich/store-v11.sqlite");
+        for (arguments, workspace) in [
+            (json!({}), None),
+            (json!({"workspace": "acme"}), Some("acme")),
+        ] {
+            let result = run(&copy.store(), "warnings", arguments.clone()).unwrap();
+            let found = body(&result);
+            assert_eq!(
+                text_of(&result),
+                readable::warnings_text(&found, workspace, None)
+            );
+            let result = run(&copy.store(), "improvement_plan", arguments).unwrap();
+            let found = body(&result);
+            assert_eq!(
+                text_of(&result),
+                readable::plan_text(&found, workspace, None)
+            );
+        }
+        let golden = read_json(&parity_dir().join("golden/mcp__warnings__all.json"));
+        let result = run(&Copy::of("store-v11.sqlite").store(), "warnings", json!({})).unwrap();
+        assert!(text_of(&result).starts_with("Warnings, checked 2026-01-20 00:00 UTC\n"));
+        assert_eq!(body(&result), golden, "structuredContent stays the golden");
     }
 
     fn check_goldens(golden_dir: &str, store: &str) {
@@ -1085,7 +1155,7 @@ mod tests {
         ] {
             let summary = run(&copy.store(), "usage_summary", arguments.clone()).unwrap();
             assert_eq!(
-                body(&summary),
+                json_body(&summary),
                 usage_summary_scoped(&conn, None, None, scope).unwrap(),
                 "{arguments}"
             );
@@ -1093,7 +1163,7 @@ mod tests {
             with_by["by"] = json!("model");
             let breakdown = run(&copy.store(), "usage_breakdown", with_by).unwrap();
             assert_eq!(
-                body(&breakdown),
+                json_body(&breakdown),
                 usage_breakdown_scoped(&conn, "model", None, None, scope).unwrap(),
                 "{arguments}"
             );
@@ -1118,11 +1188,11 @@ mod tests {
         ] {
             let golden = |file: &str| read_json(&parity_dir().join("golden-rich").join(file));
             let result = run(&copy.store(), "usage_summary", arguments.clone()).unwrap();
-            assert_eq!(body(&result), golden(summary), "{arguments}");
+            assert_eq!(json_body(&result), golden(summary), "{arguments}");
             let mut with_by = arguments.clone();
             with_by["by"] = json!("model");
             let result = run(&copy.store(), "usage_breakdown", with_by).unwrap();
-            assert_eq!(body(&result), golden(breakdown), "{arguments}");
+            assert_eq!(json_body(&result), golden(breakdown), "{arguments}");
         }
     }
 
