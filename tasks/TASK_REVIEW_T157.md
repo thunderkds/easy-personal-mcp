@@ -6,17 +6,33 @@
 > on made-up data. Leave the owner's running app and its port alone. Push nothing.
 
 > Sibling of `tasks/TASK_GUIDE_T157.md`. "Auto decisions" and "Supervisor's real run" are by the Supervisor (who wrote the code); the
-> rest is filled by the reviewer (fresh context). The reviewer ticked its rows with a crossed box (`☒`); the Supervisor changes only that sign.
+> rest is filled by the reviewer (fresh context). The reviewer ticked its rows with a crossed box (`☑`); the Supervisor changes only that sign.
 
 ---
 
 ## Auto decisions
 
-(Supervisor's part: left empty by the reviewer.)
+Mode: auto
+1. The shared part `BoxField` lives in `ReplyBox.jsx` beside `GrowingText`, not in `Composer.jsx`, so the two files do not import each other in a ring — RULE: `tasks/TASK_GUIDE_T157.md § Approach` ("one field-and-button part"; place not named)
+2. "Is the conversation readable" is read from the panel's own fallback being drawn (`Shown` in `SessionPanel.jsx`), so `Transcript.jsx` is not touched — RULE: `tasks/TASK_GUIDE_T157.md § Files Must NOT Touch` (`Transcript.jsx`: T156)
+3. The words for the brain chat after T150: "A session that runs already must be started again after that. Stop chat and Start chat on the Brain page." (T150 is merged) — RULE: `tasks/TASK_GUIDE_T157.md § Acceptance Criteria` (8)
+4. The panel's region keeps the label "Session in <project>" for the brain chat, because the list's place is already the region "Brain chat"; the heading, the row and the Changes title say "Brain chat" — RULE: `tasks/TASK_GUIDE_T157.md § Acceptance Criteria` (9, 10)
+5. The four P3 findings of the review are left open: a fix to code or tests after the review would need a new review — RULE: the repo's flow (any change after the review needs a new one); earlier tickets left P3 open by the owner's word
+Checks: tests `npm test` in `web` on the tree of `4a74ecbc` — 2201 passed, 58 files; `npm run build` — built; `python3 scripts/check_static.py` — `check_static: ok`; reviews — fresh-context `Reviewer: T157` with `code-review`, `ux-evaluate` and `security-review` (by hand, no Skill tool in the spawn): PASS on `4a74ecbc` (0 P0, 0 P1, 0 P2, 4 P3); real run — see below (not /verify)
+Memory: `learnings.md`, `decisions.md` and `MEMORY.md` — on `main`, after the auto verify pass (the order the owner gave)
+Not done: auto verify (not run in this session); merge (admin: after the auto verify pass); push (told not to); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
 
-## Supervisor's real run
+Refused command of the Supervisor, reported: `pkill -f "user-data-dir=/tmp/tmp"` (to end headless Chrome of my own screenshot try) — "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions]." Not run in another form; `pgrep` then showed no such process left (the stopped background task had ended them).
 
-(Supervisor's part: left empty by the reviewer. The reviewer's own real run is under "Demonstration", WITNESS.)
+## Supervisor's real run (2026-12-05, built page of `4a74ecbc`)
+
+Driver: `/tmp/claude-1000/s/238302629360/scratchpad/ui/fake.mjs` (a fake server: the built page of this branch and made-up Live snapshots, one session per state) and `drive.mjs` (headless Chrome over its debug port). Not the Rust server: the reviewer's run above is the one on the real server. Nothing real was read or sent. Pictures in `out/` beside the driver, each opened with Read.
+
+- works, waits, idle (375 x 667 and 1280 x 800): one field "Message to Claude" (16 px, 44 px high), one round Send (44 x 44 at 375), the lines "Sent when Claude finishes this turn", "Claude waits for you: 1m 20s more", "Claude is idle: sent at the end of its next turn"; *Hand back to terminal* only while it waits; *Reply from the app* in the row of Send; no sideways scroll.
+- queued: "Queued", the text, "Kept in memory only: lost when the app exits or the session leaves the live list.", *Edit*, *Cancel queued text*; no field.
+- bridge off: the sentence, *Turn on in Settings*, the restart line; the click opened Settings with `document.activeElement` = the heading "Answer terminal sessions from the app" (top 363 px of 800), the account still "Off".
+- brain chat (Claude's name `brain loop` set): row and title "Brain chat"; the place shows only the account name.
+- 375 x 667, 3 lines typed, a permission card and a hold: Allow, Deny, *Answer in terminal*, the field (92 px), *Hand back* and Send all inside the window; no sideways scroll. Page exceptions: none.
 
 ---
 
@@ -24,16 +40,16 @@
 
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☒ pass / ☐ fail | `web/src/TermBox.test.jsx` (new, 25 tests: criteria 1 to 8, 11, 12), `web/src/LiveBrainChat.test.jsx` (new block `T157: the name "Brain chat" (criteria 9, 10)`, 7 tests). Repointed pin tests: `ReplyBox.test.jsx`, `LivePanel.test.jsx`, `LiveView.test.jsx`, `ChatFrame.test.jsx`, `LiveDrop.test.jsx`: every request they check stays; only labels and the place of a control moved (diff read, line by line). Gap: P3 1 below (the delivery test does not assert the text in the conversation) |
-| Verification command run | ☒ pass / ☐ fail | The literal command, as one line: `(cd web && npm test && npm run build) && python3 scripts/check_static.py` gave `exit 0`. `npm test`: `Test Files  58 passed (58)`, `Tests  2201 passed (2201)`. `npm run build`: `✓ built in 524ms`. `check_static: ok`. `git status --short` empty after it (the built page is not tracked) |
-| Negative cases hold | ☒ pass / ☐ fail | 6 mutants, each made red by a named test, each undone (`git status --short` empty after): see "Mutants" |
-| verify | ☐ pass / ☐ fail / ☒ N/A | not my work (the Supervisor's `/verify`) |
-| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☒ pass / ☐ fail | scope = the 18 web/doc files of `main...4a74ecbc` + callers of `Composer`, `ReplyBox`, `MessageBox`, `titleOf`, `onOpenSettings` (`SessionPanel`, `LiveView`, `App`, `FirstRun` caller, `PastSessions`); `rust/`, `src/`, `TermPanel.jsx` are not in the diff |
-| Full smoke suite still green (no regression) | ☒ pass / ☐ fail | the whole web suite passes (2201); no Rust or Python file is in the diff, so `cargo` and `pytest` were not run |
-| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☒ N/A | not run: not part of the guide's verification command |
-| **UI: Visual regression (diff or verdict pasted)** | ☒ pass / ☐ fail / ☐ N/A | `main` page built from `git archive main web` into the scratchpad, same made-up world, same server binary. Settings and Past at 375 px: `ImageChops.difference(...).getbbox()` is `None` (2 of 2). At 1280 px the only difference is a box `(16, 560, 200, 588)`, the hover tint of the sidebar's *Workflow* item left by my own mouse click (crop read: same text, only the row's background). The terminal boxes were read one by one against `docs/design/live-chat/desktop-1280-whole-chat.png`: frame, field, round Send at the right, no model, mode, effort or Interrupt. App session box: not run in the real app (needs a real `claude`); `MessageBox` renders the same elements in the same order as on `main` (diff read) and the new CSS classes (`box-tool`, `box-line`, `composer-off`) are used only by terminal boxes. The guide's pictures `desktop-1280-working.png` and `phone-375-working.png` are not in `docs/design/live-chat/` (P3 2) |
-| **UI: Design-system compliance (tokens/colors/typography verified)** | ☒ pass / ☐ fail / ☐ N/A | CSS diff is 8 lines: only `var(--space-*)`, `var(--font-sans)`, `var(--fs-label)`; no colour literal; `Send` is the `box-send` button of `BoxField` for all three boxes. Computed at 375 px: the line and the small buttons are `14px` (`--fs-label`, as the existing rule `.chat-panel .queue-box > .muted` already set for the queue hint), field `16px`; muted `rgb(140,149,144)` on `rgb(18,20,19)` |
-| **UI: Responsiveness at target viewports** | ☒ pass / ☐ fail / ☐ N/A | 375 x 667 and 375 x 812 with 3 lines typed and a permission card: Allow, Deny, *Answer in terminal* and Send each 44 px high and not covered after scrolling to them; textarea 92 px, inside the window; `sideways` `[0, 0]`. 375 px: Send 44 x 44, *Hand back*, *Reply from the app*, *Edit*, *Cancel queued text*, *Turn on in Settings* 44 px high. 1280 px: empty field 44 px, one line. No sideways scroll in any state at either width |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | `web/src/TermBox.test.jsx` (new, 25 tests: criteria 1 to 8, 11, 12), `web/src/LiveBrainChat.test.jsx` (new block `T157: the name "Brain chat" (criteria 9, 10)`, 7 tests). Repointed pin tests: `ReplyBox.test.jsx`, `LivePanel.test.jsx`, `LiveView.test.jsx`, `ChatFrame.test.jsx`, `LiveDrop.test.jsx`: every request they check stays; only labels and the place of a control moved (diff read, line by line). Gap: P3 1 below (the delivery test does not assert the text in the conversation) |
+| Verification command run | ☑ pass / ☐ fail | The literal command, as one line: `(cd web && npm test && npm run build) && python3 scripts/check_static.py` gave `exit 0`. `npm test`: `Test Files  58 passed (58)`, `Tests  2201 passed (2201)`. `npm run build`: `✓ built in 524ms`. `check_static: ok`. `git status --short` empty after it (the built page is not tracked) |
+| Negative cases hold | ☑ pass / ☐ fail | 6 mutants, each made red by a named test, each undone (`git status --short` empty after): see "Mutants" |
+| verify | ☐ pass / ☐ fail / ☑ N/A | not my work (the Supervisor's `/verify`) |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass / ☐ fail | scope = the 18 web/doc files of `main...4a74ecbc` + callers of `Composer`, `ReplyBox`, `MessageBox`, `titleOf`, `onOpenSettings` (`SessionPanel`, `LiveView`, `App`, `FirstRun` caller, `PastSessions`); `rust/`, `src/`, `TermPanel.jsx` are not in the diff |
+| Full smoke suite still green (no regression) | ☑ pass / ☐ fail | the whole web suite passes (2201); no Rust or Python file is in the diff, so `cargo` and `pytest` were not run |
+| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☑ N/A | not run: not part of the guide's verification command |
+| **UI: Visual regression (diff or verdict pasted)** | ☑ pass / ☐ fail / ☐ N/A | `main` page built from `git archive main web` into the scratchpad, same made-up world, same server binary. Settings and Past at 375 px: `ImageChops.difference(...).getbbox()` is `None` (2 of 2). At 1280 px the only difference is a box `(16, 560, 200, 588)`, the hover tint of the sidebar's *Workflow* item left by my own mouse click (crop read: same text, only the row's background). The terminal boxes were read one by one against `docs/design/live-chat/desktop-1280-whole-chat.png`: frame, field, round Send at the right, no model, mode, effort or Interrupt. App session box: not run in the real app (needs a real `claude`); `MessageBox` renders the same elements in the same order as on `main` (diff read) and the new CSS classes (`box-tool`, `box-line`, `composer-off`) are used only by terminal boxes. The guide's pictures `desktop-1280-working.png` and `phone-375-working.png` are not in `docs/design/live-chat/` (P3 2) |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass / ☐ fail / ☐ N/A | CSS diff is 8 lines: only `var(--space-*)`, `var(--font-sans)`, `var(--fs-label)`; no colour literal; `Send` is the `box-send` button of `BoxField` for all three boxes. Computed at 375 px: the line and the small buttons are `14px` (`--fs-label`, as the existing rule `.chat-panel .queue-box > .muted` already set for the queue hint), field `16px`; muted `rgb(140,149,144)` on `rgb(18,20,19)` |
+| **UI: Responsiveness at target viewports** | ☑ pass / ☐ fail / ☐ N/A | 375 x 667 and 375 x 812 with 3 lines typed and a permission card: Allow, Deny, *Answer in terminal* and Send each 44 px high and not covered after scrolling to them; textarea 92 px, inside the window; `sideways` `[0, 0]`. 375 px: Send 44 x 44, *Hand back*, *Reply from the app*, *Edit*, *Cancel queued text*, *Turn on in Settings* 44 px high. 1280 px: empty field 44 px, one line. No sideways scroll in any state at either width |
 
 ---
 
