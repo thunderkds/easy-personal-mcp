@@ -10,9 +10,9 @@
 
 ### Todo
 - [ ] **T162** — T157 follow-up — the flaky "waits" test of `TermBox.test.jsx`, and T157's four P3 findings | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T162.md` (2026-12-05); Depends on none; owner's answer Q27 2026-12-05; the flaky "waits" test of `web/src/TermBox.test.jsx` (about 1 run in 8, 1 of 2201; T157's verify and `main` after `72611e61`) and T157's four P3 findings of `tasks/TASK_REVIEW_T157.md`; added by the brain
-- [ ] **T158** — The verify recipe never reads the owner's real agent folders: a throwaway `HOME` and an empty `EASY_PERSONAL_AGENT_ROOT` for every start of the app | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T158.md` (2026-12-04); Depends on none; found in the verify runs of T150 and T156; owner's yes 2026-12-04; added by the brain
 
 ### In Progress
+- [ ] **T158** — The verify recipe never reads the owner's real agent folders: a throwaway `HOME` and an empty `EASY_PERSONAL_AGENT_ROOT` for every start of the app | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T158.md` (2026-12-04); Depends on none; found in the verify runs of T150 and T156; owner's yes 2026-12-04; added by the brain
 
 ### Ready for Review
 
