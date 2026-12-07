@@ -98,11 +98,11 @@ Facts by reading on 2026-12-05 (`main` at `ec53cf82`), not by a run:
 
 ## Edge Case Checklist
 
-- [ ] Fake timers and the 2 s transcript poll and `waitFor`: use `shouldAdvanceTime` or advance by hand, so no test hangs
-- [ ] The countdown line ticks each second: the text at a fixed clock is exact
-- [ ] 375 px with the waiting box *and* an error line
-- [ ] Dark and light theme of the bigger line
-- [ ] An app session's box (not a terminal) is unchanged at 1280 px
+- [x] Fake timers and the 2 s transcript poll and `waitFor`: use `shouldAdvanceTime` or advance by hand, so no test hangs
+- [x] The countdown line ticks each second: the text at a fixed clock is exact
+- [ ] 375 px with the waiting box *and* an error line (not checked: listed in `tasks/TASK_REVIEW_T162.md`)
+- [ ] Dark and light theme of the bigger line (dark checked; light not checked, listed in `tasks/TASK_REVIEW_T162.md`)
+- [x] An app session's box (not a terminal) is unchanged at 1280 px
 
 ## Files to Change (Predicted)
 
@@ -129,8 +129,8 @@ Tests first: Success Criteria 1 and 3 red on `main`. Then the test fixes, then t
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` run (Risk Low: no `security-review`); ux-evaluate
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T162.md` (Hard-Stop Gate 5)
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first
+- [x] `code-review` run (Risk Low: no `security-review`); ux-evaluate
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T162.md` (Hard-Stop Gate 5)
+- [x] Auto verify run passed
+- [x] New learnings flagged to the Supervisor
