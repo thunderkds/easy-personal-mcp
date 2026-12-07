@@ -97,11 +97,11 @@ Set the variables for the app only, for example with one wrapper per section tha
 
 ## Edge Case Checklist
 
-- [ ] The caller has `CLAUDE_CONFIG_DIR` set (a Claude Code session has)
-- [ ] The window step needs the display's own variables (`XAUTHORITY`, `XDG_RUNTIME_DIR`): with a new `HOME` it still opens
-- [ ] `serve` in the background: `$P` is still the PID of the app, so the stop by PID works
-- [ ] zsh and bash both run the blocks
-- [ ] Stale references: grep `rust/README.md` for a copy of the recipe
+- [x] The caller has `CLAUDE_CONFIG_DIR` set (a Claude Code session has)
+- [x] The window step needs the display's own variables (`XAUTHORITY`, `XDG_RUNTIME_DIR`): with a new `HOME` it still opens
+- [x] `serve` in the background: `$P` is still the PID of the app, so the stop by PID works
+- [x] zsh and bash both run the blocks
+- [x] Stale references: grep `rust/README.md` for a copy of the recipe
 
 ## Files to Change (Predicted)
 
@@ -126,8 +126,8 @@ The test first, red on today's recipe. Then the recipe. Then the real run of Suc
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` run (Risk Low: no `security-review`)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T158.md` (Hard-Stop Gate 5)
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first
+- [x] `code-review` run (Risk Low: no `security-review`)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T158.md` (Hard-Stop Gate 5)
+- [x] Auto verify run passed
+- [x] New learnings flagged to the Supervisor
