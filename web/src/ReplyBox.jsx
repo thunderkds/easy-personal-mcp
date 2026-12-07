@@ -162,8 +162,8 @@ export default function ReplyBox({ sessionId, reply, showLast = true, tools, tex
         sendOff={busy || tooLong}
         tools={
           <>
-            <button type="button" className="box-tool" disabled={busy || sent} onClick={() => run(() => releaseReply(reply.id), FAILED_RELEASE, () => {})}>
-              Hand back to terminal
+            <button type="button" className="box-tool" aria-label="Hand back to terminal" disabled={busy || sent} onClick={() => run(() => releaseReply(reply.id), FAILED_RELEASE, () => {})}>
+              Hand back<span className="box-more"> to terminal</span>
             </button>
             {tools}
           </>
