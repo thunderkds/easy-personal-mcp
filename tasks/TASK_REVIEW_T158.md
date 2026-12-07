@@ -76,7 +76,7 @@ active-task state file (`active_task.d/<session>`) for T158, refused by the auto
 | SC4 window step | pass | `DISPLAY=:0 WAYLAND_DISPLAY=wayland-0`; `timeout 60 ... app --self-test --static-dir crates/app/tests/fixtures/self-test` through `$R` as the made-up caller: `self-test: live snapshot ok`, `self-test: ok`, `exit=0` (3 stderr lines, graphics warnings; token line cut) |
 | Serve PID (edge case) | pass | `$!` printed `pid=1516578`; `/proc/1516578/comm` = `easy-personal-r`; after `kill` + `wait`: `stopped 1516578` (wrapper `exec`s) |
 | Real-folder safety of my run | pass | Real `HOME` untouched by the app: `<S>/T/agents` empty, `<S>/T/fake-home` held only `.cache` and `.local` (made by the window step). `<S>/caller` and `<S>/T` removed afterwards, and my captured output files |
-| verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
+| verify | ☑ pass | auto-run by hook, session 12a1c010-5e7b-42b4-b0de-28a9e4481db5, commit d84e51b5eb7ee6ba3b37a1fda83fccda35ac5fb0, log .claude/verify-runs/T158-d84e51b5eb7e.log — pass |
 
 ### Review method
 
