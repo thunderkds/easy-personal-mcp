@@ -11,6 +11,8 @@
 //! `GET /api/brain` (T143, FR-142, DDR-0012) reads four files of `~/.easy-brain/` and its `requests/` and `questions/` with the core's `brain.rs`, anew for each request; it opens no store and writes nothing. Its `chat` (T145, FR-145) is the id of the brain chat's session in the live list.
 //! `POST /api/brain/state` (T144, FR-144) runs the installed `easy-brain on` or `easy-brain off` on the owner's confirmed click, `POST /api/brain/request` (T148, FR-148) runs `easy-brain request add -` with the owner's text, and `POST /api/brain/answer` (T149, FR-149) runs `easy-brain answer` for one question. `POST /api/brain/chat` and `POST /api/brain/window` (T150, FR-150) start or stop the brain chat and one window; `chat_runs` of the read says whether a chat runs. All are in `brain_routes.rs`.
 //! `POST /api/note` (T164) runs the installed `easy-note add -- <text>` with the owner's text; it keeps no note (`note_routes.rs`).
+//! `GET`/`POST /api/repos/addons` (T175) read and turn on or off the easy-ui and easy-memory entries of one workspace repo's
+//! `.mcp.json`, through `claude mcp add-json|remove --scope project` only (`addon_routes.rs`).
 //! `GET /api/alerts` and `POST /api/alerts/pause` (T074) answer the alert engine's in-memory list and pause flag (`alerts.rs`); they read no store and write nothing to disk.
 //! `GET /api/live` (T056) is the one stream: Server-Sent Events from the live feed (`live_feed.rs`); it reads no store
 //! itself, and it is the one route whose token may come in the query (`server.rs`).
@@ -33,6 +35,7 @@
 //! through as a `serde_json::Value`; no body carries a path, SQL or row text (NFR-002): a store problem becomes one of
 //! a few fixed texts.
 
+use crate::addon_routes::{self, Addons};
 use crate::agent_routes::{self, Agent};
 use crate::alerts::Shared as Alerts;
 use crate::answer_bridge::{self, Bridge, SocketCell};
@@ -125,6 +128,8 @@ pub struct Api {
     pub(crate) brain: Arc<Brain>,
     /// Where easy-note is, for the Note button's route (T164, `note_routes.rs`).
     pub(crate) note: Arc<Note>,
+    /// Where `claude` and easy-memory are and where easy-ui answers, for the repo add-on routes (T175, `addon_routes.rs`).
+    pub(crate) addons: Arc<Addons>,
 }
 
 impl Api {
@@ -146,6 +151,7 @@ impl Api {
             socket: Arc::default(),
             brain: Arc::new(Brain::system()),
             note: Arc::new(Note::system()),
+            addons: Arc::new(Addons::system()),
         }
     }
 
@@ -153,6 +159,13 @@ impl Api {
     #[cfg(test)]
     pub(crate) fn with_brain(mut self, brain: Brain) -> Self {
         self.brain = Arc::new(brain);
+        self
+    }
+
+    /// Another home folder, program search and easy-ui address for the add-on routes (a test gives a fake `claude`).
+    #[cfg(test)]
+    pub(crate) fn with_addons(mut self, addons: Addons) -> Self {
+        self.addons = Arc::new(addons);
         self
     }
 
@@ -348,6 +361,10 @@ pub fn routes() -> Router<Api> {
         .route("/api/brain/chat", post(brain_routes::chat))
         .route("/api/brain/window", post(brain_routes::window))
         .route("/api/note", post(note_routes::add))
+        .route(
+            "/api/repos/addons",
+            get(addon_routes::get).post(addon_routes::post),
+        )
         .route("/api/limits/history", get(limits_history))
         .route("/api/machine", get(machine))
         .route("/api/alerts", get(alert_list))

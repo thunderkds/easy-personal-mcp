@@ -31,6 +31,8 @@ The owner, 2026-12-08, via the brain: "from the repos in the personall, allow us
 
 - **D1. Scope: project, per repo.** `claude mcp add-json <name> <json> --scope project` and `claude mcp remove <name> --scope project`, run with the repo as working folder: they write that repo's `.mcp.json` only. The UI says that Claude Code will ask the owner to approve the server once, by hand. **No user-scope or local-scope writes**; never `.claude/settings*.json` or `.claude/hooks/` (so never `enabledMcpjsonServers`).
 - **D2. Account: not needed** for project scope. State is read from the repo's `.mcp.json` (read-only, or `claude mcp get` with the repo as working folder if that reads the same file without touching config).
+- **D3. easy-ui (owner, 2026-12-08, this session): a fixed HTTP entry.** easy-ui is a Docker container, not a program. The entry is named `easy-ui` and is `{"type": "http", "url": "http://localhost:8765/mcp"}`, fixed in the app. "Not running" when nothing answers on `127.0.0.1:8765`, with the start step shown in words; On is still allowed.
+- **D4. easy-memory (owner, 2026-12-08, this session): an `easy-memory` program.** The app looks for an executable `easy-memory` on `PATH`, then `~/.cargo/bin`, then `~/.local/bin` (as T144 does) and writes `{"type": "stdio", "command": <that path>, "args": ["serve"]}`. With none it is "not installed", and the step says to link the plugin's `bin/easy-memory` into `~/.local/bin`. Its notes are saved by hooks the app never writes; the screen says project scope adds only its tools.
 
 ### Requirement Fidelity Gate
 - [x] Restated intent matches the owner's words

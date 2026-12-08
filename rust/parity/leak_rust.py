@@ -286,6 +286,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/brain/request": [""],  # T148: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/brain/state": [""],  # T144: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/note": [""],  # T164: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `note()`
+    "/api/repos/addons": ["", "?workspace=acme&repo_no=0", "?workspace=acme&repo_no=9", "?workspace=nope&repo_no=0", "?workspace=acme&repo_no=-1"],  # T175: read only (its `.mcp.json`); the POST is in WRITE_CALLS / GUARD_CALLS, refused only, so the fake `claude` never runs it
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
     "/api/live/sessions/{id}/transcript": ["", "?after=x", "?before=x", "?after=1&before=2", "?agent=x", "?agent=..%2Fx", "?agent="],  # T115, T124: asked literally (an id that is no id: the 404); the real ones are in `serve`
     "/api/live/sessions/{id}/agents": [""],  # T124 (FR-129): likewise; the real one is in `transcripts`
@@ -374,6 +375,9 @@ GUARD_CALLS = [
     ("note no token", "POST", "/api/note", {"x-dashboard-token": None}),  # T164
     ("note wrong host", "POST", "/api/note", {"Host": "localhost:1"}),
     ("note foreign origin", "POST", "/api/note", {"Origin": "http://evil.invalid"}),
+    ("addons no token", "POST", "/api/repos/addons", {"x-dashboard-token": None}),  # T175
+    ("addons wrong host", "POST", "/api/repos/addons", {"Host": "localhost:1"}),
+    ("addons foreign origin", "POST", "/api/repos/addons", {"Origin": "http://evil.invalid"}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
     ("transcript wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": "wrong"}),
     ("transcript wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"Host": "localhost:1"}),
@@ -524,6 +528,13 @@ WRITE_CALLS = [
     ("note key as field", "POST", "/api/note", '{"text":"x","confirmed":true,"{key}":1}'),
     ("note key not text", "POST", "/api/note", '{"text":["{key}"],"confirmed":true}'),
     ("note key not JSON", "POST", "/api/note", '{{key}'),
+    # T175: refused too (an unknown name, no confirm, a field that is no field, a repo that is not stored), so no `claude mcp` runs
+    ("addons key as name", "POST", "/api/repos/addons", '{"workspace":"acme","repo_no":0,"name":"{key}","on":true,"confirmed":true}'),
+    ("addons key as workspace", "POST", "/api/repos/addons", '{"workspace":"{key}","repo_no":0,"name":"easy-ui","on":true,"confirmed":true}'),
+    ("addons key unconfirmed", "POST", "/api/repos/addons", '{"workspace":"acme","repo_no":0,"name":"easy-ui","on":true,"confirmed":"{key}"}'),
+    ("addons key as field", "POST", "/api/repos/addons", '{"workspace":"acme","repo_no":0,"name":"easy-ui","on":true,"confirmed":true,"{key}":1}'),
+    ("addons key as repo", "POST", "/api/repos/addons", '{"workspace":"acme","repo_no":0,"name":"easy-ui","on":true,"confirmed":true,"repo":"{key}"}'),
+    ("addons key not JSON", "POST", "/api/repos/addons", '{{key}'),
     ("alert pause key as flag", "POST", "/api/alerts/pause", '{"paused":"{key}"}'),  # T074
     ("alert pause key as field", "POST", "/api/alerts/pause", '{"{key}":true}'),
     ("alert pause key not JSON", "POST", "/api/alerts/pause", '{{key}'),

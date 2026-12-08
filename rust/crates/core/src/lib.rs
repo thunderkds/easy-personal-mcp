@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod addons;
 pub mod board;
 pub mod brain;
 pub mod catalog;

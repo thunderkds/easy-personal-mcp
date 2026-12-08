@@ -96,6 +96,16 @@ describe('cards (AC1)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load workspaces')
   })
 
+  it('puts a closed Add-ons part on a card with repos only, and reads nothing for it until it is opened (T175)', async () => {
+    const fn = stub()
+    render(<WorkspacesView />)
+    const company = await card('company')
+    expect(within(company).getByText('Add-ons')).toBeInTheDocument()
+    expect(within(await card('side')).queryByText('Add-ons')).toBeNull()
+    expect(within(await card('orphan')).queryByText('Add-ons')).toBeNull()
+    expect(fn.mock.calls.filter(([url]) => String(url).startsWith('/api/repos/addons'))).toEqual([])
+  })
+
   it('replaces the Connectors tab with a Workspaces tab', async () => {
     stub()
     render(<App />)
