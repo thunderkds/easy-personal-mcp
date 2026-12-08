@@ -64,6 +64,7 @@ Mode: auto
 Checks: see "Supervisor's test-first steps"; reviews below
 Memory: pending (after the review and the auto verify run)
 Not done: the rig measurement after the fix (hook refusal, above); review; auto verify; merge; push (told not to)
+Paused: auto-mode check failed — Risk Medium: decision 5 (`FACT`) is a choice — its FACT has no Citation (`path:line "quoted text"`) — so it must be `DEBATED` with exactly 2 Advocates named [report 15e366f62f38]
 
 ## Cut list
 
@@ -75,3 +76,40 @@ Not done: the rig measurement after the fix (hook refusal, above); review; auto 
 ## easy-brain needs
 
 None.
+
+---
+
+## Evidence
+
+Reviewer (fresh context), 2026-12-08, worktree `T170`, code at `eac4da0a` (HEAD `522e052e` differs only by this file: `git diff --stat eac4da0a HEAD` = `tasks/TASK_REVIEW_T170.md` only).
+
+| Check | Command / method | Result |
+|---|---|---|
+| Scope | `git diff --stat main...eac4da0a` | `BrainView.jsx` +20/-7, `brain.css` +4/-1, `BrainView.test.jsx` +38/-0, `TASK_GUIDE_T170.md`, `PROJECT_KANBAN.md` (board row) |
+| lane_check | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T170.md main...eac4da0a` | `lane: C2, 4 files, 75 lines, FITS; unpredicted: tasks/TASK_GUIDE_T170.md, web/src/BrainView.test.jsx, web/src/brain.css` (warn-only; the test and CSS are in the guide's first Files-to-Change row, which names three files in one cell) |
+| Existing tests unchanged | `git diff main...eac4da0a -- web/src/BrainView.test.jsx \| grep '^-'` | only the `--- a/` header: no line removed or changed, 2 tests added |
+| Full web tests | `cd web && npm test` | `Test Files  59 passed (59)`, `Tests  2259 passed (2259)` |
+| Build | `cd web && npm run build` | `✓ built in 356ms` (chunk-size warning only, as on main) |
+| Mutation 1 (P1 fix reverted: line back as `<p role="alert">` above the page, nothing in the head) | scratch copy of `BrainView.jsx` swapped in, `npx vitest run src/BrainView.test.jsx`, original copied back (`cmp` equal, `git status` clean) | `Tests  1 failed \| 171 passed (172)`; the failed one is "a failed read adds nothing between the head and the page … (T170 P1)" |
+| Mutation 2 (P2 fix reverted: no 20 s timer) | same | `Tests  1 failed \| 171 passed (172)`; the failed one is "a read that does not answer in 20 s counts as failed … (T170 P2)" |
+| After restore | `npx vitest run src/BrainView.test.jsx` | `Tests  172 passed (172)` |
+| Rig: failed read, section tops | page rebuilt; `rig/serve.sh` (each server's `/proc/<pid>/environ`: `HOME=<rig>/fake-home`, `PATH=<rig>/fakebin:/usr/bin:/bin`, `EASY_PERSONAL_HOME=<rig>/home`, `EASY_PERSONAL_AGENT_ROOT=<rig>/agents`); a copy of `drive.mjs` (`jumpx`: tops of `main.brain > *`, head height, `scrollWidth`/`clientWidth`, the `.brain-when` spans); server killed at `down-ready`, then Refresh. At 375 the page is opened at 1280 and resized (the Brain tab is not reachable from the 375 px menu in the driver) | **1280**: tops `[84,152,347,521,…]` ok and failed, `same tops=true`, head 44 px both, `scrollWidth 1280 = clientWidth`. **375**: tops `[129,248,457,817,…]` ok and failed, `same tops=true`, head 95 px both, `scrollWidth 375 = clientWidth`; the failure line is cut (text 466 px in a 243 px box: "Could not load the brain: Failed to f…") |
+| Rig: background read keeps state | `keep` scenario, 35 s (one 30 s read), 375 and 1280, 1.5 s settle after the scroll | request text, caret 3, focus in the textarea, open *Show full text*, open "Other answer" with its text, scrollY (550 / 937) all unchanged; no alert; only time texts changed |
+| Screenshots | headless `google-chrome` | `rig/shots/review-ok-375.png`, `review-failed-375.png`, `review-ok-1280.png`, `review-failed-1280.png`: last page stays, red line under *Last read* in the head, no sideways scroll |
+| Servers | `kill $(cat <rig>/pid)` after each run | every server this review started was killed; the Supervisor's earlier rig server (pid 2249848, same safe environ) was left as found |
+| security-review | read of the whole `main...eac4da0a` code diff (the skill's own diff base pulled the whole branch history, 21 MB, so it was scoped by hand to the three code files) | no finding: the message is rendered as React text and a `title` attribute (escaped, no `dangerouslySetInnerHTML`); the `fetch` call, its token header and every action of DDR-0012 are unchanged; no new input, route or command |
+
+## Findings
+
+| # | Sev | File:line | Finding | Confidence | Action |
+|---|---|---|---|---|---|
+| F1 | P2 | `tasks/TASK_GUIDE_T170.md:57` | The P2 row's Fix column says "(the request is aborted)" and "a read dropped by an action is aborted too"; the code only drops the late answer (no `AbortController`), as this file's "Dropped, not aborted" says | 100 | Reword the guide row to "dropped (its late answer is ignored), not aborted" |
+| F2 | P3 | `web/src/BrainView.jsx:41-42` | Dropped-not-aborted cost: if only `/api/brain` hangs (server otherwise alive), each 30 s read leaves one HTTP/1.1 connection open; past the browser's per-origin limit (6 in Chrome) every other request of the dashboard would queue. Not reproduced (a frozen server stops everything anyway; GET opens files `O_NONBLOCK`). Choice is sound given AC 5 (the pinned `fetch` call) | 75 | Accept; keep "abort of a dropped read" on the cut list as a follow-up |
+| F3 | P3 | `web/src/brain.css:7` | At 375 px the failure line is cut to "Could not load the brain: Failed to f…"; the full text is only in `title` (no hover on touch) and for a screen reader | 100 | Optional: a shorter visible text at narrow width; wrapping would move the page, so not a must |
+| F4 | P3 | `web/src/BrainView.jsx:41,60` | The 20 s timer is not cleared on unmount; it fires once later and does nothing (`current` is false) | 100 | None needed |
+
+Checked and fine: late answer after the limit is dropped (`open !== mine`); the timer is cleared in `.finally` on every answer; a `reread` drop leaves the old timer harmless (its `end` is a no-op); Refresh during an open read sends nothing until the limit (as before), then the next one goes; the no-data error path keeps its old `<p role="alert">` and text; "Below is the last good answer." still true (the line is above the page); UX rows 1–3 of the guide pass on the rig at 375 and 1280.
+
+Counts: P0 0, P1 0, P2 1, P3 3.
+
+Reviewer: T170 PASS on eac4da0a
