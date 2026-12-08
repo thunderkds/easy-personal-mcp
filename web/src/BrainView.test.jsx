@@ -1169,6 +1169,7 @@ describe('the approval box (T149, FR-149)', () => {
     const me = () => screen.getByRole('region', { name: 'Needs me' })
     const items = () => within(me()).queryAllByRole('button').map((b) => b.textContent)
     const line = (text) => [...document.querySelectorAll('.brain-block li')].find((li) => li.textContent === text)
+    const MCP = 'easy-personal-mcp: waiting for the owner: a <b>key</b>; now &amp; here?' // the waiting line of the default REPORT, as text
     const scrolled = vi.fn()
     beforeEach(() => {
       scrolled.mockClear()
@@ -1183,8 +1184,9 @@ describe('the approval box (T149, FR-149)', () => {
       await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' }), item({ id: 'Q9', ticket: null }), hidden]) }))
       expect(document.querySelector('main.brain section')).toBe(me())
       expect(me().compareDocumentPosition(await region('Brain'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-      expect(items()).toEqual(['Q7 · kit · T1', 'Q9 · kit', 'Q4 · kit · hidden · question hidden'])
+      expect(items()).toEqual(['Q7 · kit · T1', 'Q9 · kit', 'Q4 · kit · hidden · question hidden', MCP])
       expect(me()).not.toHaveTextContent('Merge T1?')
+      expect(me().querySelector('b')).toBeNull()
     })
 
     it.each([
@@ -1226,9 +1228,10 @@ describe('the approval box (T149, FR-149)', () => {
 
     it('says when the target is gone at the click, and gives the focus to its heading', async () => {
       await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: [] }))
-      const found = vi.spyOn(document, 'getElementById')
-      found.mockImplementationOnce(() => null)
-      await act(async () => fireEvent.click(within(me()).getByRole('button', { name: 'Q1 · a · T5' })))
+      const real = document.getElementById.bind(document)
+      const go = within(me()).getByRole('button', { name: 'Q1 · a · T5' })
+      const found = vi.spyOn(document, 'getElementById').mockImplementation((id) => (id === 'brain-q-Q1' ? null : real(id))) // a read under the click took the card
+      await act(async () => fireEvent.click(go))
       found.mockRestore()
       expect(within(me()).getByRole('status')).toHaveTextContent('Q1 · a · T5 is gone from the page.')
       expect(screen.getByRole('heading', { name: /^Needs you/ })).toHaveFocus()
@@ -1258,7 +1261,7 @@ describe('the approval box (T149, FR-149)', () => {
       fireEvent.change(box, { target: { value: 'half' } })
       server.list = [...server.list, item({ id: 'Q11' })]
       await refresh()
-      expect(items()).toEqual(['Q7 · kit · T1', 'Q11 · kit · T1'])
+      expect(items()).toEqual(['Q7 · kit · T1', 'Q11 · kit · T1', MCP])
       expect(screen.getByRole('textbox', { name: 'Your answer to Q7' })).toBe(box)
       expect(box).toHaveFocus()
       expect(scrolled).not.toHaveBeenCalled()
