@@ -27,6 +27,7 @@ export default function NoteButton() {
 
   const close = () => {
     setOpen(false)
+    setError('')
     opener.current?.focus()
   }
 
@@ -41,7 +42,8 @@ export default function NoteButton() {
       setSaved('Saved')
       close()
     } catch (e) {
-      // no status: the app did not answer, so nobody knows whether easy-note ran
+      // no status: the app did not answer, so nobody knows whether easy-note ran. The box shows it, also when it was closed meanwhile
+      setOpen(true)
       setError(e.status ? e.message : 'It is not known whether the note was saved: the app did not answer. Look at your notes before you send it again.')
     }
     sending.current = false

@@ -1351,7 +1351,7 @@ The top bar's **Note** button opens a small box on every page. *Save* (or Enter;
 
 `POST /api/note` `{"text": "...", "confirmed": true}` (guard, token and JSON content type; any other field is a 400) runs `easy-note add -- <text>`.
 
-- **Text.** One argument after `--`, so a text that starts with `-e` or `--help` is a note and no flag. Never a shell; standard input is `/dev/null`. Empty or white space only, over 8,000 characters, or with a NUL: 400, and nothing runs.
+- **Text.** One argument after `--`, so a text that starts with `-e` or `--help` is a note and no flag. Never a shell; standard input is `/dev/null`. Empty or white space only, or over 8,000 characters: 400, and nothing runs. A text with a NUL cannot be an argument: it does not start (502, not saved).
 - **Program.** The first executable file `easy-note` on `PATH`, else in `~/.cargo/bin`, else in `~/.local/bin`, as for easy-brain. None found: 503, and the error names `easy-note` and those places.
 - **Run.** In your home folder (so a note does not take this app's folder as its repo), with this app's environment as it is: easy-note picks its own notes folder. A process group of its own, at most 10 s, then the whole group is killed. One run at a time (409). Its output goes to `/dev/null` and is never read.
 - **Answer.** `{"saved": true}` only on exit code 0 in time. Another exit code or a program that cannot start: 502, "The note was not saved". The time limit: 504, "It is not known whether the note was saved". The text is in no log, store or answer.

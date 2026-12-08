@@ -125,14 +125,12 @@ impl Note {
     }
 }
 
-/// Why a text is not sent, or None. A NUL cannot be in an argument.
+/// Why a text is not sent, or None. A text with a NUL cannot be an argument: its start fails, so it is not saved (502).
 fn bad_text(text: &str) -> Option<&'static str> {
     if text.trim().is_empty() {
         Some("text must not be empty")
     } else if text.chars().count() > MAX_REQUEST_CHARS {
         Some("text must be at most 8,000 characters")
-    } else if text.contains('\0') {
-        Some("text must not hold a NUL character")
     } else {
         None
     }
@@ -359,6 +357,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_text_with_a_nul_cannot_be_an_argument_and_is_not_saved() {
+        let home = Home::new("");
+        let body = json!({"text": "a\u{0}b", "confirmed": true}).to_string();
+        assert_eq!(
+            send(&home.app(), good("POST"), &body).await,
+            (502, json!({"error": NOT_RUN}))
+        );
+        assert!(!home.ran());
+    }
+
+    #[tokio::test]
     async fn a_program_that_cannot_start_is_not_saved() {
         let home = Home::bare();
         // executable, but no interpreter: the start fails
@@ -480,7 +489,6 @@ mod tests {
             r#"{"text":["hello"],"confirmed":true}"#,
             r#"{"text":"","confirmed":true}"#,
             r#"{"text":" \n\t ","confirmed":true}"#,
-            r#"{"text":"a\u0000b","confirmed":true}"#,
             r#"{"text":"hello","confirmed":true,"args":["ls"]}"#,
             r#"{"text":"hello","confirmed":true,"program":"/bin/sh"}"#,
             r#"["hello"]"#,

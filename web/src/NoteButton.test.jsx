@@ -23,12 +23,11 @@ const sent = () =>
     return body.text
   })
 
-/** The next call waits until the returned function is called; then it is answered 200. */
-function held() {
+/** The next call waits until the returned function is called; then it is answered with `then` (default 200). */
+function held(then = { status: 200, body: { saved: true } }) {
   let settle
   const gate = new Promise((resolve) => (settle = resolve))
-  const now = reply
-  reply = { wait: gate, then: now }
+  reply = { wait: gate, then }
   return () => act(async () => settle())
 }
 
@@ -41,7 +40,7 @@ beforeEach(() => {
     vi.fn(async (url, init) => {
       calls.push([url, init])
       if (reply?.wait) await reply.wait
-      const r = reply?.wait ? { status: 200, body: { saved: true } } : reply
+      const r = reply?.wait ? reply.then : reply
       if (r === null) throw new TypeError('Failed to fetch')
       return { ok: r.status < 300, status: r.status, json: async () => r.body }
     }),
@@ -156,6 +155,33 @@ describe('the Note button (T164)', () => {
     expect(sent()).toEqual(['once'])
     await done()
     expect(screen.getByRole('status')).toHaveTextContent('Saved')
+  })
+
+  it('a save that fails after the box was closed opens it again with the text and the error', async () => {
+    const done = held({ status: 502, body: { error: 'easy-note did not take it. The note was not saved' } })
+    render(<NoteButton />)
+    fireEvent.click(button())
+    type('closed too early')
+    enter()
+    fireEvent.keyDown(area(), { key: 'Escape' })
+    expect(box()).toBeNull()
+    await done()
+    expect(box()).not.toBeNull()
+    expect(area()).toHaveValue('closed too early')
+    expect(screen.getByRole('alert')).toHaveTextContent('The note was not saved')
+  })
+
+  it('closing the box clears an old error', async () => {
+    answer(502, { error: 'easy-note did not take it. The note was not saved' })
+    render(<NoteButton />)
+    fireEvent.click(button())
+    type('x')
+    await act(async () => enter())
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(button())
+    expect(area()).toHaveValue('x')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('an empty text or one over 8,000 characters is not sent', () => {
