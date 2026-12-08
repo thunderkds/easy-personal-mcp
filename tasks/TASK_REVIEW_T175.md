@@ -171,6 +171,6 @@ Verdict: PASS
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/src/addons.rs` (5 `addons::tests::*`), `rust/crates/app/src/addon_routes.rs` (11 `addon_routes::tests::*`), `web/src/RepoAddons.test.jsx` (8), `web/src/WorkspacesView.test.jsx` (Add-ons part, T175), `rust/parity/leak_rust.py` (19 add-on surfaces); the reviewer re-ran the unit and page tests on `dfe22b6a` |
 | Verification command run | ☑ pass (with one known unrelated failure) | Supervisor, on `dfe22b6a`: fmt 0, clippy 0, `cargo test --workspace --no-fail-fast` 1631 passed, 1 failed (`workspaces_parity::edge_store_python_values`, hidden-folder worktree; passes on main `7c757e60`), 30 ignored; `leak check: 0 hits over 42 canaries, 1588 surfaces, 3312465 bytes`; `Tests  2266 passed (2266)`; build exit 0 |
-| verify |  |  |
+| verify | ☑ pass | auto-run by hook, session 5ef09945-3cbc-4469-bcad-6a91ba9851f8, commit e7b459faf06cf50315825bd6054e5b229d6c8f09, log .claude/verify-runs/T175-e7b459faf06c.log — pass |
 | Real `claude` run on a throwaway repo and config (SC 5) | ☐ open | refused by the `pre_bash` hook in the Supervisor's session; the owner's script: `/tmp/claude-1000/s/441998103902/scratchpad/t175-real-claude.sh` |
 | **Companion score (easy-verifier)** | ☑ N/A | not run |
