@@ -32,6 +32,19 @@ The owner, 2026-12-08, via the brain: "currently, I dont know the way to setup t
 
 ---
 
+## UX scan findings (2026-12-08)
+
+From the UI/UX scan of the whole app (owner request (b), 2026-12-08), assigned to this ticket because it changes the same screen. Screenshots under `/tmp/claude-1000/s/633179455875/scratchpad/uxscan/shots` (scratch, may be gone: re-shoot before fixing). Each is fixed here or marked "not reproduced" in the review file.
+
+| ID | Screen | Width | What is wrong | Evidence (scratch) |
+|---|---|---|---|---|
+| UX-28 | Workflow editors (New, Edit, Copy) | 375 | Buttons say "Move left / Move right" but steps are a vertical list | `S3/workflow-new-375.png, S3/workflow-edit-375.png` |
+| UX-30 | Workflow editors | both | Every step always shows all 9 fields (5 Signals); a 3-step Edit is 3792px tall at 375, the easy-kit Copy about 4600px at 1280; the sticky Save/Cancel bar covers fields | `S3/workflow-edit-375.png, S3/workflow-copy-1280.png` |
+
+Acceptance: (UX-28) the move buttons are named for the list's direction ("Move up"/"Move down") or follow the layout at each width; (UX-30) Signals fold under a "Signals (optional)" disclosure that is open when a signal is set, and the save bar never covers a focused field (scroll padding).
+
+---
+
 ## Dependencies & Reachability
 
 **Depends on**: T166

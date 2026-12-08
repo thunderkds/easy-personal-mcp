@@ -32,6 +32,19 @@ The owner, 2026-12-08, via the brain: "the scheduled jobs in the personal, I don
 
 ---
 
+## UX scan findings (2026-12-08)
+
+From the UI/UX scan of the whole app (owner request (b), 2026-12-08), assigned to this ticket because it changes the same screen. Screenshots under `/tmp/claude-1000/s/633179455875/scratchpad/uxscan/shots` (scratch, may be gone: re-shoot before fixing). Each is fixed here or marked "not reproduced" in the review file.
+
+| ID | Screen | Width | What is wrong | Evidence (scratch) |
+|---|---|---|---|---|
+| UX-18 | Scheduled jobs table | 375 | A squeezed desktop table: "Next" cut, the cron schedule wraps (Brain turns its tables into label/value rows at 375) | `S2/scheduled-375.png` |
+| UX-07 (Scheduled part) | Scheduled, empty | both | "No agent jobs found." says what is missing, not what to do; no button | `E/scheduled-1280.png` |
+
+Acceptance: covered by this guide's rows-become-cards at 375 and its empty state with New job.
+
+---
+
 ## Dependencies & Reachability
 
 **Depends on**: T166, T172

@@ -32,6 +32,18 @@ The owner, 2026-12-08, via the brain: "when create or clone the workflow, should
 
 ---
 
+## UX scan findings (2026-12-08)
+
+From the UI/UX scan of the whole app (owner request (b), 2026-12-08), assigned to this ticket because it changes the same screen. Screenshots under `/tmp/claude-1000/s/633179455875/scratchpad/uxscan/shots` (scratch, may be gone: re-shoot before fixing). Each is fixed here or marked "not reproduced" in the review file.
+
+| ID | Screen | Width | What is wrong | Evidence (scratch) |
+|---|---|---|---|---|
+| UX-29 | Workflow editor, Copy | 1280 | Single-line inputs cut list values ("common-infrastructure, backend-devel…", "tdd, bugfix, diagnose, craft-spawn-pron…") | `S3/workflow-copy-1280.png` |
+
+Acceptance: with chips (criterion 4) every value is shown whole; a long value wraps inside its chip.
+
+---
+
 ## Dependencies & Reachability
 
 **Depends on**: None

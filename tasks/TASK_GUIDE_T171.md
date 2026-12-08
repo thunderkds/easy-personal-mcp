@@ -43,6 +43,22 @@ The guide is finished for the chosen option before Stage 3; the criteria below h
 
 ---
 
+## UX scan findings (2026-12-08)
+
+From the UI/UX scan of the whole app (owner request (b), 2026-12-08), assigned to this ticket because it changes the same screen. Screenshots under `/tmp/claude-1000/s/633179455875/scratchpad/uxscan/shots` (scratch, may be gone: re-shoot before fixing). Each is fixed here or marked "not reproduced" in the review file.
+
+| ID | Screen | Width | What is wrong | Evidence (scratch) |
+|---|---|---|---|---|
+| UX-21 | Brain | both | One list has two names ("Needs me" at the top, "Needs you" card); the state shows twice ("On" tile and "Brain: ON" row) | `S2/brain-1280-fold.png` |
+| UX-07 (Brain part) | Brain, empty | both | "easy-brain is not set up" with no install hint or link | `E/brain-375.png` |
+| UX-14 (Brain part) | Brain | 1280 | "Brain: ON / Pause" and "Chat: not running" rows sit outside cards | `S2/brain-1280-fold.png` |
+| UX-22 | Brain, Last 10 restarts | 1280 | The Window column breaks "demo-app/T002" over two lines while When has spare room | `S2/brain-1280-fold.png` |
+| UX-25 (Brain part) | Brain read time | 1280 | "Last read 12/8/2026, 6:26:50 PM" differs from Changes' "Read at …"; use the shared helper T177 adds | `S2/brain-1280-fold.png` |
+
+Acceptance: one name for the waiting list and one place for the on/off state in the new header; the not-set-up state names the install step; every part sits in the page's one framing; the restarts table (if kept) gives Window its room; one read-time format.
+
+---
+
 ## Dependencies & Reachability
 
 **Depends on**: T170
