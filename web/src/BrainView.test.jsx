@@ -1164,6 +1164,128 @@ describe('the approval box (T149, FR-149)', () => {
       expect(box).toHaveFocus()
     })
   })
+
+  describe('the Needs me list (T165)', () => {
+    const me = () => screen.getByRole('region', { name: 'Needs me' })
+    const items = () => within(me()).queryAllByRole('button').map((b) => b.textContent)
+    const line = (text) => [...document.querySelectorAll('.brain-block li')].find((li) => li.textContent === text)
+    const MCP = 'easy-personal-mcp: waiting for the owner: a <b>key</b>; now &amp; here?' // the waiting line of the default REPORT, as text
+    const scrolled = vi.fn()
+    beforeEach(() => {
+      scrolled.mockClear()
+      Element.prototype.scrollIntoView = scrolled // jsdom has none
+    })
+    afterEach(() => delete Element.prototype.scrollIntoView)
+    /** Questions `list` and a report of `lines` (or of `text` when `lines` is null) for repos a, b and c. */
+    const answer = (list, report) => ({ ...withReport({ lines: null, ...report }, { repos: ['a', 'b', 'c'] }), questions: listed(list) })
+
+    it('stands first, above the tiles, with one item per open or hidden question in the order of the cards', async () => {
+      const hidden = { id: 'Q4', repo: 'kit', ticket: { hidden: true }, since: minutesAgo(5), hidden: true }
+      await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' }), item({ id: 'Q9', ticket: null }), hidden]) }))
+      expect(document.querySelector('main.brain section')).toBe(me())
+      expect(me().compareDocumentPosition(await region('Brain'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(items()).toEqual(['Q7 · kit · T1', 'Q9 · kit', 'Q4 · kit · hidden · question hidden', MCP])
+      expect(me()).not.toHaveTextContent('Merge T1?')
+      expect(me().querySelector('b')).toBeNull()
+    })
+
+    it.each([
+      ['report_lines', { text: 'x', lines: ['a: T5 is waiting for the owner: merge?', 'c: waiting for the owner: key?', 'a: done T4', 'b: T6 waiting for the owner: go?', 'c: waiting for the owner: key?'] }],
+      ['free text', { text: String.raw`a: T5 is waiting for the owner: merge?\nc: waiting for the owner: key?\nb: T6 waiting for the owner: go?` }],
+    ])('lists each waiting line of the report (%s) that no open question names, each to its own line', async (_, report) => {
+      await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' }), item({ id: 'Q2', repo: 'b', ticket: null, state: 'answered' })], report))
+      const c = ['c: waiting for the owner: key?', ...(report.lines ? ['c: waiting for the owner: key?'] : [])]
+      expect(items()).toEqual(['Q1 · a · T5', ...c, 'b: T6 waiting for the owner: go?']) // the report's blocks: a, c, b
+    })
+
+    it('a question with no ticket covers every waiting line of its repo; one of another ticket does not', async () => {
+      await show(answer([item({ id: 'Q1', repo: 'b', ticket: null }), item({ id: 'Q2', repo: 'c', ticket: 'T9' })], { text: 'x', lines: ['b: T6 waiting for the owner: go?', 'c: T5 waiting for the owner: s'] }))
+      expect(items()).toEqual(['Q1 · b', 'Q2 · c · T9', 'c: T5 waiting for the owner: s'])
+    })
+
+    it('a ticket covers a line only as a whole name: T1 is not T10, T16 is not T165', async () => {
+      const lines = ['a: T10 waiting for the owner: go?', 'b: T165 waiting for the owner: s', 'a: T1 waiting for the owner: merge?', 'b: (T16) waiting for the owner: t']
+      await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T1' }), item({ id: 'Q2', repo: 'b', ticket: 'T16' })], { text: 'x', lines }))
+      expect(items()).toEqual(['Q1 · a · T1', 'Q2 · b · T16', 'a: T10 waiting for the owner: go?', 'b: T165 waiting for the owner: s'])
+    })
+
+    it('an answered question the loop still counts is no reason to say that not all are listed', async () => {
+      await show({ ...withReport({ text: 'a: x' }, { waiting: 1 }), questions: listed([item({ state: 'answered', answer: 'Wait' })]) })
+      expect(me()).not.toHaveTextContent('not all are listed')
+    })
+
+    it.each([
+      ['hidden', { text: null, hidden: true }],
+      ['of a shape that is not known', { text: 'free text, T5 waiting for the owner: s' }],
+    ])('a report that is %s gives one item that leads to the report', async (_, report) => {
+      await show(answer([], report))
+      expect(items()).toEqual(['The last report names something that waits for you'])
+      await act(async () => fireEvent.click(within(me()).getByRole('button')))
+      expect(document.getElementById('brain-report')).toHaveFocus()
+    })
+
+    it('a click or an Enter brings the card or the line into view and gives it the focus', async () => {
+      await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: ['c: waiting for the owner: key?'] }))
+      await act(async () => fireEvent.click(within(me()).getByRole('button', { name: 'Q1 · a · T5' })))
+      expect(card('Q1')).toHaveFocus()
+      expect(scrolled.mock.contexts.at(-1)).toBe(card('Q1'))
+      const go = within(me()).getByRole('button', { name: 'c: waiting for the owner: key?' })
+      go.focus()
+      await act(async () => fireEvent.keyDown(go, { key: 'Enter' }))
+      expect(line('waiting for the owner: key?')).toHaveFocus()
+      expect(scrolled.mock.contexts.at(-1)).toBe(line('waiting for the owner: key?'))
+      expect(scrolled).toHaveBeenCalledTimes(2)
+    })
+
+    it('says when the target is gone at the click, and gives the focus to its heading', async () => {
+      await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: [] }))
+      const real = document.getElementById.bind(document)
+      const go = within(me()).getByRole('button', { name: 'Q1 · a · T5' })
+      const found = vi.spyOn(document, 'getElementById').mockImplementation((id) => (id === 'brain-q-Q1' ? null : real(id))) // a read under the click took the card
+      await act(async () => fireEvent.click(go))
+      found.mockRestore()
+      expect(within(me()).getByRole('status')).toHaveTextContent('Q1 · a · T5 is gone from the page.')
+      expect(screen.getByRole('heading', { name: /^Needs you/ })).toHaveFocus()
+      await act(async () => stub(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: [] }))) // a new answer, as each real read gives
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+      expect(within(me()).queryByRole('status')).toBeNull() // the next read ends the note
+    })
+
+    it('says "Nothing waits for you." only when all can be read and nothing waits', async () => {
+      await show(answer([item({ state: 'answered' })], { text: 'a: x' }))
+      expect(me()).toHaveTextContent(/^Needs meNothing waits for you\.$/)
+      expect(items()).toEqual([])
+    })
+
+    const quiet = withReport({ text: 'a: x' }) // a report that names nothing that waits
+    it.each([
+      ['questions/', { ...quiet, questions: { status: 'missing' } }, 'No data: easy-brain has not written questions/ yet.'],
+      ['a question file', { ...quiet, questions: listed([], { unread: 1 }) }, '1 question file cannot be read.'],
+      ['the questions not listed', { ...quiet, questions: listed([], { open: 2 }) }, '2 more open questions are not listed here.'],
+      ['loop.json', { ...quiet, loop: { status: 'unreadable' } }, 'Cannot be read: loop.json is damaged'],
+      ['what the loop counted', withReport({ text: 'a: x' }, { waiting: 2 }), 'The last report counts 2 things that wait for you; not all are listed here: read the last report.'],
+      ['checkpoint.json', { checkpoint: { status: 'unreadable' } }, 'Cannot be read: checkpoint.json is damaged'],
+      ['the cut report', { checkpoint: { ...brain().checkpoint, report: { text: 'a: x', lines: null, cut: true, hidden: false } } }, 'Only the first 4,000 characters of the last report were read.'],
+    ])('says what is not known when %s cannot be read whole', async (_, over, said) => {
+      await show(brain(over))
+      expect(me()).toHaveTextContent(said)
+      expect(me()).not.toHaveTextContent('Nothing waits')
+    })
+
+    it('a refresh updates the list and keeps an open confirm step and the focus in its text box', async () => {
+      const server = await serve([item()])
+      await press('Other answer')
+      const box = screen.getByRole('textbox', { name: 'Your answer to Q7' })
+      box.focus()
+      fireEvent.change(box, { target: { value: 'half' } })
+      server.list = [...server.list, item({ id: 'Q11' })]
+      await refresh()
+      expect(items()).toEqual(['Q7 · kit · T1', 'Q11 · kit · T1', MCP])
+      expect(screen.getByRole('textbox', { name: 'Your answer to Q7' })).toBe(box)
+      expect(box).toHaveFocus()
+      expect(scrolled).not.toHaveBeenCalled()
+    })
+  })
 })
 
 describe('start and stop (T150, FR-150)', () => {

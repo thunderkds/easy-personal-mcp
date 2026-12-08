@@ -481,7 +481,9 @@ function Requests({ data, reread }) {
 function Card({ id, title, part, file, children }) {
   return (
     <section className="card" aria-labelledby={id}>
-      <h2 id={id}>{title}</h2>
+      <h2 id={id} tabIndex={-1}>
+        {title}
+      </h2>
       {part.status === 'ok' ? children : <p className="muted">{why(part.status)[1](file)}</p>}
     </section>
   )
@@ -538,6 +540,9 @@ const FullText = ({ text }) => (
   </div>
 )
 
+/** The target of a report line, for the Needs me list: its block and its place in it. */
+const lineId = (b, i) => `brain-line-${b}-${i}`
+
 /** The report is free text written by a model: drawn as text only, in blocks when its shape is known (FR-146), and whole on request. */
 function ReportText({ report, repos }) {
   const sentence = Object.hasOwn(WHOLE, report.text.trim()) ? WHOLE[report.text.trim()] : null
@@ -545,12 +550,14 @@ function ReportText({ report, repos }) {
   return (
     <>
       {sentence && <p>{sentence}</p>}
-      {blocks?.map(({ repo, lines }) => (
+      {blocks?.map(({ repo, lines }, b) => (
         <div key={repo ?? ''} className="brain-block">
           {repo !== null && <h3>{repo}</h3>}
           <ul>
             {lines.map((line, i) => (
-              <li key={i}>{line}</li>
+              <li key={i} id={lineId(b, i)} tabIndex={-1}>
+                {line}
+              </li>
             ))}
           </ul>
         </div>
@@ -711,6 +718,8 @@ function QuestionCard({ item, sent, reason, note, onCancel, children }) {
   const head = useId()
   return (
     <li
+      id={questionId(id)}
+      tabIndex={-1}
       className="brain-question"
       aria-labelledby={head}
       onKeyDown={(e) => {
@@ -770,6 +779,120 @@ function Unasked({ questions, loop, checkpoint }) {
 }
 
 const isOpen = (item) => !item.hidden && item.state === 'open'
+
+/** The target of a question card, for the Needs me list. */
+const questionId = (id) => `brain-q-${id}`
+/** Open, or hidden as a secret (its state is not shown; the tile counts it as open). */
+const waitsForMe = (q) => q.hidden || q.state === 'open'
+const short = (name) => (name?.hidden ? 'hidden' : name)
+
+// "Has no question" (T165, the Supervisor's rule: easy-brain gives no link between a report line and a question): a waiting line is left out
+// when an open question has the line's repo and, when the question has a ticket, that ticket stands in the line. A hidden ticket matches no line.
+const covered = (repo, line, open) =>
+  repo !== null && open.some((q) => q.repo === repo && ((q.ticket ?? null) === null || (typeof q.ticket === 'string' && names(line, q.ticket))))
+
+/** `ticket` stands in `line` as a whole name: no letter, digit, `_` or `-` right before or after it (T1 is not in "T10"). */
+function names(line, ticket) {
+  const part = /[\w-]/
+  for (let at = line.indexOf(ticket); at >= 0; at = line.indexOf(ticket, at + 1)) {
+    if (!part.test(line[at - 1] ?? '') && !part.test(line[at + ticket.length] ?? '')) return true
+  }
+  return false
+}
+
+/**
+ * What waits for the owner, from the data the page already has: [{key, text, target, home, line?}], `target` the id to go to, `home` the
+ * heading when it is gone. Report lines come from `toBlocks`, as *Last report* draws them, so both name the same lines.
+ */
+function waitingItems({ questions, checkpoint }, repos) {
+  const open = questions.status === 'ok' ? (questions.list ?? []).filter(waitsForMe) : []
+  const items = open.map((q) => ({
+    key: `q ${q.id}`,
+    text: [q.id, short(q.repo), ...((q.ticket ?? null) === null ? [] : [short(q.ticket)]), ...(q.hidden ? ['question hidden'] : [])].join(' · '),
+    target: questionId(q.id),
+    home: 'brain-needs',
+  }))
+  const report = checkpoint.status === 'ok' ? checkpoint.report : null
+  const text = report?.text ?? ''
+  const whole = { key: 'report', text: 'The last report names something that waits for you', target: 'brain-report', home: 'brain-report' }
+  if (report?.hidden) return [...items, whole]
+  if (!report || Object.hasOwn(WHOLE, text.trim()) || (text.trim() === '' && !report.lines?.length)) return items
+  const blocks = toBlocks(report, repos)
+  if (!blocks) return text.includes(WAITS) ? [...items, whole] : items
+  blocks.forEach(({ repo, lines }, b) =>
+    lines.forEach((line, i) => {
+      if (line.includes(WAITS) && !covered(repo, line, open)) {
+        items.push({ key: lineId(b, i), text: repo === null ? line : `${repo}: ${line}`, target: lineId(b, i), home: 'brain-report', line })
+      }
+    }),
+  )
+  return items
+}
+
+/**
+ * Needs me (T165): first on the page, one item for each open question and each line of the last report that waits for the owner with no
+ * question. A click or Enter brings its card or line into view and gives it the focus; answers stay in *Needs you*. It reads nothing itself.
+ */
+function NeedsMe({ data, repos }) {
+  const { questions, checkpoint, loop } = data
+  const [gone, setGone] = useState(null)
+  useEffect(() => setGone(null), [data]) // the next read ends the note
+  const items = waitingItems(data, repos)
+  const ok = questions.status === 'ok'
+  const more = ok ? questions.open - (questions.list ?? []).filter(waitsForMe).length : 0
+  const counted = loop.status === 'ok' ? loop.waiting ?? 0 : 0
+  const answered = ok ? (questions.list ?? []).filter((q) => q.state === 'answered').length : 0 // the loop can count these until easy-brain closes them, as in `Unasked`
+  // all that is not known, as in *Needs you*: "Nothing waits" only when none of it is said
+  const unknown = [
+    !ok && why(questions.status)[1]('questions/'),
+    ok && questions.unread > 0 && `${questions.unread} question ${questions.unread === 1 ? 'file' : 'files'} cannot be read.`,
+    more > 0 && `${more} more open ${more === 1 ? 'question is' : 'questions are'} not listed here.`,
+    loop.status !== 'ok' && why(loop.status)[1]('loop.json'),
+    counted > items.length + answered && `The last report counts ${counted} ${counted === 1 ? 'thing that waits' : 'things that wait'} for you; not all are listed here: read the last report.`,
+    checkpoint.status !== 'ok' && why(checkpoint.status)[1]('checkpoint.json'),
+    checkpoint.status === 'ok' && checkpoint.report?.cut && 'Only the first 4,000 characters of the last report were read.',
+  ].filter(Boolean)
+  const go = (item) => {
+    const found = document.getElementById(item.target)
+    const there = found && (item.line === undefined || found.textContent === item.line) ? found : null
+    setGone(there ? null : `${item.text} is gone from the page.`)
+    const to = there ?? document.getElementById(item.home)
+    to?.scrollIntoView({ block: 'start' }) // never smooth: nothing moves for a reader who asks for less motion
+    to?.focus({ preventScroll: true })
+  }
+  return (
+    <section className="card brain-me" aria-labelledby="brain-me">
+      <h2 id="brain-me">Needs me</h2>
+      {gone && <p role="status">{gone}</p>}
+      {unknown.map((line) => (
+        <p key={line} className="muted">
+          {line}
+        </p>
+      ))}
+      {items.length > 0 ? (
+        <ul>
+          {items.map((item) => (
+            <li key={item.key}>
+              <button
+                type="button"
+                onClick={() => go(item)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+                  e.preventDefault() // the focus moves now: no click after it
+                  go(item)
+                }}
+              >
+                {item.text}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        unknown.length === 0 && <p>Nothing waits for you.</p>
+      )}
+    </section>
+  )
+}
 
 // A Send takes no click so soon after its confirm step opened, or after another such click: the step moves the page, and the next
 // clicks of a double or triple click on an option can land on it.
@@ -854,7 +977,7 @@ function NeedsYou({ data, reread }) {
   )
   return (
     <section className="card brain-needs" aria-labelledby="brain-needs">
-      <h2 id="brain-needs">
+      <h2 id="brain-needs" tabIndex={-1}>
         Needs you{' '}
         {questions.status === 'ok' && <span className="chip">{questions.open}</span>}
       </h2>
@@ -1135,15 +1258,17 @@ function Page({ data, reread, onOpenSession }) {
     )
   }
   if (folder !== 'ok') return <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>
+  const repos = (config.repos ?? []).filter((name) => !name.hidden)
   return (
     <>
+      <NeedsMe data={data} repos={repos} />
       <Tiles config={config} loop={loop} questions={questions} />
       <Switch data={data} reread={reread} />
       <Chat data={data} reread={reread} onOpen={onOpenSession} />
       <Requests data={data} reread={reread} />
       <NeedsYou data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
-        <Report {...checkpoint} repos={(config.repos ?? []).filter((name) => !name.hidden)} />
+        <Report {...checkpoint} repos={repos} />
       </Card>
       <Windows data={data} reread={reread} />
       <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl">
@@ -1157,7 +1282,7 @@ function Page({ data, reread, onOpenSession }) {
 }
 
 /**
- * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, its on/off switch (T144, FR-144), the way to the brain
+ * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, the Needs me list at the top (T165), its on/off switch (T144, FR-144), the way to the brain
  * chat (T145, FR-145), the request box (T148, FR-148), the approval box (T149, FR-149), and a start and a stop of the chat and of one window (T150, FR-150). `onOpenSession(id)` opens Live on that session. It keeps nothing.
  */
 export default function BrainView({ onOpenSession }) {
