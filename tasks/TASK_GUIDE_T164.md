@@ -161,9 +161,9 @@ Route and page tests first, red before the code, with a fake `easy-note` in a te
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` and `security-review` run (Medium risk)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T164.md`
-- [ ] The UI Evidence rows are filled
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first (tests red before the code in the session; code `7b4174c0`, review fixes `df0d876a`)
+- [x] `code-review` and `security-review` run (Medium risk): fresh review PASS on `7b4174c0` (`74641a92`) and on `df0d876a` (`467cdc30`); security-review no findings
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T164.md` (one known hidden-folder worktree failure, `edge_store_python_values`)
+- [x] The UI Evidence rows are filled
+- [x] Auto verify run passed (`2f035fa3`, row `7ef5c241`)
+- [x] New learnings flagged to the Supervisor (`memory/learnings.md`, `31ab634b`)
