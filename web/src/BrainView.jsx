@@ -5,6 +5,7 @@ import Loading from './Loading.jsx'
 import './brain.css'
 
 const REFRESH_MS = 30_000
+const READ_LIMIT_MS = 20_000 // a read with no answer by then has failed, and the next one can go (T170 P2)
 const AHEAD_MS = 60_000 // as in the core: a time further ahead than this is a wrong clock, never "just now"
 
 // Why a file gives no data: [short, for a tile; sentence, for a card].
@@ -18,6 +19,7 @@ const why = (status) => NO_DATA[status] ?? NO_DATA.unreadable
 /**
  * `GET /api/brain` now and every 30 s, only while the view is open and visible (a page that shows again reads at once).
  * `refresh()` reads now. A failed read keeps the last good `data` and its time: {status: 'loading'|'ready'|'error', data, readAt, message}.
+ * A read with no answer in 20 s has failed; its late answer is dropped.
  * `reread(change)` is for after an action: an open read is too old and is dropped, what `change(data)` gives (when known) shows at once, and a new read starts.
  */
 function useBrain() {
@@ -35,10 +37,14 @@ function useBrain() {
         open = null
         if (current) setState(next)
       }
-      getJson('/api/brain').then(
-        (data) => end({ status: 'ready', data, readAt: Date.now() }),
-        (error) => end((s) => ({ ...s, status: 'error', message: error.message })),
-      )
+      const failed = (message) => end((s) => ({ ...s, status: 'error', message }))
+      const limit = setTimeout(() => failed(`no answer in ${READ_LIMIT_MS / 1000} s`), READ_LIMIT_MS)
+      getJson('/api/brain')
+        .then(
+          (data) => end({ status: 'ready', data, readAt: Date.now() }),
+          (error) => failed(error.message),
+        )
+        .finally(() => clearTimeout(limit))
     }
     start.current = (drop = false) => {
       if (drop) open = null
@@ -1292,16 +1298,23 @@ export default function BrainView({ onOpenSession }) {
       <div className="brain-head">
         <h1>Brain</h1>
         <div className="brain-read">
-          {readAt && <span className="muted">Last read {localTime(readAt)}</span>}
+          <div className="brain-when">
+            {readAt && <span className="muted">Last read {localTime(readAt)}</span>}
+            {/* in the head, under the time: a failed read never moves the page (T170 P1) */}
+            {status === 'error' && data && (
+              <span role="alert" className="field-error" title={`Could not load the brain: ${message}`}>
+                {`Could not load the brain: ${message}. Below is the last good answer.`}
+              </span>
+            )}
+          </div>
           <button type="button" onClick={refresh}>
             Refresh
           </button>
         </div>
       </div>
-      {status === 'error' && (
+      {status === 'error' && !data && (
         <p role="alert" className="error">
           Could not load the brain: {message}
-          {data && '. Below is the last good answer.'}
         </p>
       )}
       {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} reread={reread} onOpenSession={onOpenSession} />}

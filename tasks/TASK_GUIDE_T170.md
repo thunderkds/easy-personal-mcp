@@ -53,7 +53,10 @@ Stage 3 step 1 fills this table **before any fix**: one row per problem, with it
 
 | # | Problem | Reproduction (steps, data) | Failing test | Fix | Status |
 |---|---|---|---|---|---|
-| P1 | (filled at Stage 3) | | | | |
+| P1 | A failed read inserts the line "Could not load the brain: … Below is the last good answer." **above** the page: every card moves down about 44 px, and back up when a read works again (a jump each time reads fail and recover) | rig 2026-12-08 (temp `HOME`, fake `easy-brain`, `PATH=<fake>:/usr/bin:/bin`): page open at 1280, server killed, Refresh: the *Needs me* card moved from y=152 to y=196 (screenshot `down-down-1280.png`); DOM: one node added under `main.brain` | `BrainView.test.jsx` "a failed read adds nothing between the head and the page …" | the line stands in the head, under *Last read*, in a slot that does not change the page's height | fixed |
+| P2 | A read that does not answer blocks every later read, with no sign: Refresh and the 30 s read send nothing while it is open, and *Last read* stays old with no error; a read that never answers stops the page for good (`getJson` has no time limit) | rig 2026-12-08: server frozen with `SIGSTOP` after the first read; Refresh at 2 s sent one GET, a second Refresh at 5 s and the 30 s read sent none; for 36 s no line said anything; after `SIGCONT` the hung read answered at 38.7 s | `BrainView.test.jsx` "a read that does not answer in 20 s counts as failed …" | the read has a 20 s limit, then it is a failed read (P1's line) and the next read can go; the late answer is dropped, the request is not aborted (an abort would change the `fetch` call that an existing test pins, AC 5) | fixed |
+
+Checked on the rig and **not** reproduced (no row, cut): typed request text, caret, focus, an open "Other answer" confirm with its text, an open *Show full text* and the scroll position over a 35 s wait with one automatic read (only 6 time texts changed); a 9 s Pause with four Refresh clicks during it (the switch never flipped back, OFF after); a request sent with a 3 s fake program and a second text typed meanwhile (one request, the new text stays).
 
 Problems that need an easy-brain change go to the review file under "easy-brain needs", with the exact command/format change; this ticket does not change easy-brain.
 
@@ -139,10 +142,10 @@ Reproduce on a server started with a temp `HOME`, a fake `easy-brain` in it, `PA
 
 ## Completion Checklist
 
-- [ ] Problems table filled before any fix
-- [ ] Implementation done, test first
-- [ ] `code-review` and `security-review` run (Medium)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T170.md`
-- [ ] Auto verify run passed
-- [ ] easy-brain needs (if any) written in the review file and reported
-- [ ] New learnings flagged to the Supervisor
+- [x] Problems table filled before any fix
+- [x] Implementation done, test first
+- [x] `code-review` and `security-review` run (Medium)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T170.md`
+- [x] Auto verify run passed
+- [x] easy-brain needs (if any) written in the review file and reported
+- [x] New learnings flagged to the Supervisor

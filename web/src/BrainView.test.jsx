@@ -367,6 +367,44 @@ describe('reads', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the brain: /api/brain failed with status 500. Below is the last good answer.')
     expect(await region('Brain')).toHaveTextContent('On')
   })
+
+  it('a failed read adds nothing between the head and the page: its line stands in the head, and goes with the next good read (T170 P1)', async () => {
+    const f = stub()
+    render(<BrainView />)
+    await region('Brain')
+    const main = document.querySelector('main.brain')
+    const before = [...main.children]
+    f.mockResolvedValue({ ok: false, status: 500 })
+    await tick(30_000)
+    const line = screen.getByRole('alert')
+    expect(line).toHaveTextContent('Could not load the brain: /api/brain failed with status 500. Below is the last good answer.')
+    expect(document.querySelector('.brain-head')).toContainElement(line)
+    expect([...main.children]).toEqual(before)
+    f.mockResolvedValue(reply(brain()))
+    await tick(30_000)
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect([...main.children]).toEqual(before)
+  })
+
+  it('a read that does not answer in 20 s counts as failed, and the next read goes (T170 P2)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    const f = stub()
+    render(<BrainView />)
+    await act(async () => {})
+    expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('On')
+    f.mockImplementation(() => new Promise(() => {})) // the server takes the request and never answers
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    expect(f).toHaveBeenCalledTimes(2)
+    await tick(19_000)
+    expect(screen.queryByRole('alert')).toBeNull()
+    await tick(1_000)
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the brain: no answer in 20 s. Below is the last good answer.')
+    f.mockResolvedValue(reply(brain({ config: { status: 'ok', state: 'off', repos: [], repos_total: 0 } })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    expect(f).toHaveBeenCalledTimes(3)
+    expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('Off')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('the brain chat (T145, FR-145)', () => {
