@@ -8,7 +8,7 @@
 
 > Track: extended — Risk High (writes MCP config for other repos). Tag: `[ticket]`.
 > **Hard limit: the app never writes any repo's `.claude/settings*.json` or `.claude/hooks/`.**
-> **Open decisions D1–D2 below must be answered by the owner before Stage 3.**
+> Decisions D1–D2 answered by the owner via the brain, 2026-12-08 (see below).
 
 ---
 
@@ -27,14 +27,14 @@ The owner, 2026-12-08, via the brain: "from the repos in the personall, allow us
 
 **Out of scope**: installing easy-ui or easy-memory (the screen links to their install steps when missing); other servers; any settings or hooks file.
 
-### Open decisions (owner)
+### Decisions (owner, via the brain, 2026-12-08)
 
-- **D1. Scope.** (A, recommended) `--scope local`: `claude mcp add-json <name> <json> --scope local` run with the repo as working folder; it writes only the owner's own Claude config for that project path, nothing in the repo, and needs no approval step. (B) `--scope project`: writes the repo's `.mcp.json` (shared through git); Claude Code then asks each user to approve project servers, which the owner does by hand (the screen shows the step; the app never writes `enabledMcpjsonServers`).
-- **D2. Which Claude account.** The app knows several accounts (`CLAUDE_CONFIG_DIR`). (A, recommended) a picker of the accounts the app knows, default the repo's workspace account; (B) all accounts at once.
+- **D1. Scope: project, per repo.** `claude mcp add-json <name> <json> --scope project` and `claude mcp remove <name> --scope project`, run with the repo as working folder: they write that repo's `.mcp.json` only. The UI says that Claude Code will ask the owner to approve the server once, by hand. **No user-scope or local-scope writes**; never `.claude/settings*.json` or `.claude/hooks/` (so never `enabledMcpjsonServers`).
+- **D2. Account: not needed** for project scope. State is read from the repo's `.mcp.json` (read-only, or `claude mcp get` with the repo as working folder if that reads the same file without touching config).
 
 ### Requirement Fidelity Gate
 - [x] Restated intent matches the owner's words
-- [ ] D1, D2 answered
+- [x] D1, D2 answered
 
 ---
 
@@ -51,18 +51,18 @@ The owner, 2026-12-08, via the brain: "from the repos in the personall, allow us
 | # | Criterion (testable) | Traces to |
 |---|---|---|
 | 1 | Only two fixed add-ons, `easy-ui` and `easy-memory`; their server JSON is built by the app from the installed program path (found as T144 finds programs), never from the page | safety |
-| 2 | State per repo from `claude mcp get <name>` with the repo as working folder and the account's `CLAUDE_CONFIG_DIR` (argument list, time limit); "not installed" when the program is missing | owner: current state |
-| 3 | On/Off runs exactly `claude mcp add-json <name> <json> --scope <D1>` or `claude mcp remove <name> --scope <D1>`, no shell, after the page's confirm that shows the command in words | owner: confirm |
+| 2 | State per repo from that repo's `.mcp.json` (read-only; a missing or unreadable file is "off" or "cannot be read"); "not installed" when the program is missing; "on, waiting for your approval in Claude Code" is said as a note, since the approval lives in settings the app never reads or writes | owner: current state |
+| 3 | On/Off runs exactly `claude mcp add-json <name> <json> --scope project` or `claude mcp remove <name> --scope project` with the repo as working folder, no shell, after the page's confirm that shows the command in words and says Claude Code will ask once for approval | owner: confirm, D1 |
 | 4 | The server refuses any repo that is not a registered workspace repo, and any add-on name not in the two | safety |
-| 5 | **No write of `.claude/settings*.json` or `.claude/hooks/` anywhere**: a test runs On/Off against a temp repo and checks those paths are unchanged (and absent if absent); with D1-B, `.mcp.json` is the only repo file that changes | owner: hard limit |
-| 6 | When an add-on needs a step the app may not do (D1-B approval, a missing program), the screen shows the exact step in words and as a copyable command | owner |
+| 5 | **No write of `.claude/settings*.json` or `.claude/hooks/` anywhere, and no user/local-scope write**: a test runs On/Off against a temp repo and a temp `HOME`/`CLAUDE_CONFIG_DIR` and checks that `.mcp.json` is the only file that changed | owner: hard limit, D1 |
+| 6 | When an add-on needs a step the app may not do (the one-time approval in Claude Code, a missing program), the screen shows the exact step in words | owner |
 | 7 | Guard and body rules on the write route; `leak_rust.py` knows it | safety |
 
 ## Evaluation & Acceptance
 
 ### Success Criteria
 
-> Completed after D1/D2. At least: fake `claude` on `PATH` recording argument lists, working folder and `CLAUDE_CONFIG_DIR`; refused repo and name tests; the hard-limit test of criterion 5; a page test of confirm and state; a real run on a throwaway repo and a throwaway `CLAUDE_CONFIG_DIR` — never the owner's accounts or repos.
+> At least: fake `claude` on `PATH` recording argument lists, working folder and `CLAUDE_CONFIG_DIR`; refused repo and name tests; the hard-limit test of criterion 5; a page test of confirm and state; a real run on a throwaway repo and a throwaway `CLAUDE_CONFIG_DIR` — never the owner's accounts or repos.
 
 ### Verification Command
 
@@ -128,7 +128,7 @@ Tests first, red, with a fake `claude`. Real run on a throwaway repo and `CLAUDE
 
 ## Completion Checklist
 
-- [ ] D1, D2 answered
+- [x] D1, D2 answered
 - [ ] Implementation done, test first
 - [ ] `code-review` and `security-review` run (High)
 - [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T175.md`
