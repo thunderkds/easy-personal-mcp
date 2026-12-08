@@ -39,7 +39,9 @@ The owner, 2026-12-08: "from the personal, let add the way to add the note throu
 
 ## Dependencies & Reachability
 
-**Depends on**: None (reuses the program search and the group kill of T144)
+**Depends on**: None
+
+**Notes**: reuses the program search and the group kill of T144 (merged), not a dependency
 
 **Entry point**: a "Note" button in the top bar of `web/src/App.jsx` (every page) → `POST /api/note`
 
