@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
@@ -258,6 +260,53 @@ it('has a menu button that toggles aria-expanded and closes after choosing a vie
   expect(menu).toHaveAttribute('aria-expanded', 'true')
   fireEvent.click(within(nav()).getByRole('button', { name: 'Agents' }))
   expect(menu).toHaveAttribute('aria-expanded', 'false')
+})
+
+describe('the phone menu over the page (T176 UX-34)', () => {
+  const scrim = () => document.querySelector('.menu-scrim')
+  const sidebar = () => document.getElementById('sidebar')
+
+  it('dims the page only while the menu is open; a tap on the dim area closes it and gives focus back to the menu button', () => {
+    render(<App />)
+    const menu = screen.getByRole('button', { name: 'Menu' })
+    expect(scrim()).toBeNull()
+    fireEvent.click(menu)
+    expect(scrim()).not.toBeNull()
+    expect(scrim()).toHaveAttribute('aria-hidden', 'true')
+    fireEvent.click(scrim())
+    expect(menu).toHaveAttribute('aria-expanded', 'false')
+    expect(scrim()).toBeNull()
+    expect(menu).toHaveFocus()
+  })
+
+  it('moves focus into the menu when it opens and keeps it there with Tab and Shift+Tab', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    const items = [...sidebar().querySelectorAll('a[href], button, select')]
+    expect(items[0]).toHaveFocus()
+    fireEvent.keyDown(items[0], { key: 'Tab', shiftKey: true })
+    expect(items.at(-1)).toHaveFocus()
+    fireEvent.keyDown(items.at(-1), { key: 'Tab' })
+    expect(items[0]).toHaveFocus()
+  })
+
+  it('Escape closes the menu and gives focus back to the menu button', () => {
+    render(<App />)
+    const menu = screen.getByRole('button', { name: 'Menu' })
+    fireEvent.click(menu)
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' })
+    expect(menu).toHaveAttribute('aria-expanded', 'false')
+    expect(menu).toHaveFocus()
+  })
+
+  it('CSS: the dim area shows only below the desktop width, under the menu, and the menu sits above it', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
+    expect(css).toMatch(/\n\.menu-scrim \{ display: none; \}/)
+    const narrow = css.match(/@media \(max-width: 63\.999rem\) \{([\s\S]*?)\n\}/)[1]
+    const dim = narrow.match(/\.menu-scrim \{([^}]*)\}/)[1]
+    for (const part of ['display: block;', 'position: fixed;', 'inset: 0;', 'z-index: 3;']) expect(dim).toContain(part)
+    expect(narrow).toMatch(/\.sidebar \{[^}]*z-index: 4;/)
+  })
 })
 
 describe('global scope selector (HUN-118)', () => {

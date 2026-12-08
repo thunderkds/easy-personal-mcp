@@ -234,6 +234,11 @@ describe('effectiveness table (AC1)', () => {
     expect(r.map((row) => row.cells[0].textContent)).toEqual(['T075', 'HUN-245', 'T9', 'Unattributed'])
   })
 
+  it('marks the cost cell of every row, so it can wrap (T176 UX-17)', async () => {
+    const r = await rows()
+    expect(r.map((row) => row.cells[2].classList.contains('cost-cell'))).toEqual([true, true, true, true])
+  })
+
   it('shows the figures of a done task', async () => {
     const [row] = await rows()
     expect([...row.cells].map((c) => c.textContent)).toEqual(['T075', '1.2 M', '$4.10', '6', '4', '300 K', '2026-11-14', '1.2 M'])
