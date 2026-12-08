@@ -100,6 +100,7 @@ Reviewer (fresh context), 2026-12-08, worktree `T170`, code at `eac4da0a` (HEAD 
 | Screenshots | headless `google-chrome` | `rig/shots/review-ok-375.png`, `review-failed-375.png`, `review-ok-1280.png`, `review-failed-1280.png`: last page stays, red line under *Last read* in the head, no sideways scroll |
 | Servers | `kill $(cat <rig>/pid)` after each run | every server this review started was killed; the Supervisor's earlier rig server (pid 2249848, same safe environ) was left as found |
 | security-review | read of the whole `main...eac4da0a` code diff (the skill's own diff base pulled the whole branch history, 21 MB, so it was scoped by hand to the three code files) | no finding: the message is rendered as React text and a `title` attribute (escaped, no `dangerouslySetInnerHTML`); the `fetch` call, its token header and every action of DDR-0012 are unchanged; no new input, route or command |
+| verify | ☐ | auto verify run: not started yet (Stage 5, started by the Supervisor with `--start T170` from the main checkout) |
 
 ## Findings
 
