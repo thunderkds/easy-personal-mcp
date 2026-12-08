@@ -180,3 +180,22 @@ At 375 the status chips next to the button are cut at the right edge as they wer
 - `edge_store_python_values` was not run on `main`.
 
 **Verdict: PASS** (no P0 or P1; one P2 to settle at merge: name the new write path in `PROJECT_SPEC.md`; two P3 optional).
+
+---
+
+## Auto decisions
+
+Mode: auto
+1. A new `note_routes.rs` with its own lock, reusing `which`, `is_executable` and `kill_group`; `brain_routes.rs` untouched — RULE: `tasks/TASK_GUIDE_T164.md:112` (Approach, option A picked)
+2. easy-note runs with the working folder set to `HOME` and the app's environment as it is — RULE: `tasks/TASK_GUIDE_T164.md:123` (Approach, "Run it with the working folder set to `HOME`")
+3. A text with a NUL is not refused up front: its start fails and the answer is the 502 "could not be started. The note was not saved" (the up-front 400 of `7b4174c0` removed) — DEBATED: B (Advocate 1: A, keep the 400, criterion 4's "the program never ran"; Advocate 2: B, drop it, criterion 3 already covers a start failure and `AGENTS.md:97` "Reject any feature or abstraction not explicitly requested") — settled by `AGENTS.md:97` and `tasks/TASK_GUIDE_T164.md:56` ⚠ decided for you — please review
+4. The page tests stub `fetch` (the real `addNote` runs) instead of a mocked `api.js` as Success row 6 words it — DEBATED: A (Advocate 1: A, it checks path, token and body too; Advocate 2: A, the repo convention, no test mocks `api.js`) ⚠ decided for you — please review
+5. Every run of the app and of `leak_rust.py` has a fake `easy-note` first on `PATH`; no note was ever added with `/usr/bin/easy-note` — RULE: `tasks/TASK_GUIDE_T164.md:160` (Test Plan: "put the fake first on `PATH`"; "Never add a note to the owner's real notes dir")
+6. `leak_rust.py` run with `CLAUDE_CONFIG_DIR` unset for that command — FACT: rust/parity/leak_rust.py:18 "Refuses to run when an env var or the temp folder points at the owner's real home"
+7. The 375 px box overflow and the 32 px Save/Cancel of the first screenshot run fixed before the code commit (box hangs under the top bar's right edge; Note stays on the first row at phone width) — RULE: `skills/ux-evaluate/SKILL.md:99` ("fix every baseline `fail`")
+8. A save that fails after the box was closed opens it again with the text and the error; closing clears an old error (code-review P2, reviewer P3) — RULE: `tasks/TASK_GUIDE_T164.md:58` (criterion 5: "on error the typed text stays and the error shows")
+9. A Critical Constraints line for the note route in `PROJECT_SPEC.md` (reviewer's P2) — RULE: `tasks/TASK_REVIEW_T164.md:89` (the reviewer's P2 finding)
+10. No index line added to `memory/MEMORY.md`: it is at 55,594 characters, over its cap — RULE: `docs/claude-md/memory-write-protocol.md:6` ("≤50,000 characters")
+Memory: memory/learnings.md — "2026-12-08 — a test fake that writes to `$HOME`; the leak check's planted `bin`; vitest 5 and a rejecting module mock (T164)"; memory/MEMORY.md — no index line (over its 50,000-character cap: /compact-memory, yours)
+Checks: tests on the tree of `df0d876a`: `cargo fmt --check` 0, `cargo clippy --workspace --all-targets -- -D warnings` 0, `cargo test --workspace --no-fail-fast` 1614 passed, 2 failed (`edge_store_python_values`, the known hidden-folder failure; `ten_streams_get_the_events_while_one_client_never_reads`, a load flake: passes alone), 30 ignored; `leak_rust.py` "leak check: 0 hits over 42 canaries, 1569 surfaces, 3304066 bytes", four T164 checks ok; `npm test` 2238 passed; `npm run build` 0. Reviews: code-review (Supervisor) no P0/P1, one P2, two P3 (`reports/code-review_T164_20261208T155128.html`); security-review no findings (`reports/security-review_T164_20261208T155504.html`); independent reviewer on `7b4174c0` PASS; a new reviewer runs on `df0d876a`. Real run: the branch's app with a fake `easy-note` first on `PATH`, Chrome at 375 and 1280 — "Saved", the kept text with "The note was not saved", the not-found error, one call for Enter twice (auto-checked, not /verify)
+Not done: merge (admin: after the auto verify pass); auto verify: not started yet (after the second review); the real `/usr/bin/easy-note` check against a temp notes folder (`--` not saved, what a line break keeps): the `pre_bash` hook refused that command (yours); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); `memory/MEMORY.md` over its cap (yours)
