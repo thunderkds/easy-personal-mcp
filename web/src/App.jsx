@@ -10,6 +10,7 @@ import KitView from './KitView.jsx'
 import LiveView, { LiveContext, LiveProvider } from './LiveView.jsx'
 import Loading from './Loading.jsx'
 import MemoryView from './MemoryView.jsx'
+import NoteButton from './NoteButton.jsx'
 import Rail from './Rail.jsx'
 import { NO_SCOPE, ScopeSelects, scopeNames } from './Scope.jsx'
 import SettingsView, { FirstOpenPrompt } from './SettingsView.jsx'
@@ -340,6 +341,7 @@ function Shell() {
               {scopeText}
             </p>
           )}
+          <NoteButton />
           <StatusChips steps={firstRun} health={health} accounts={options === undefined ? undefined : options?.accounts ?? null} onOpenLive={() => setActive('live')} />
         </header>
         <div className="body">

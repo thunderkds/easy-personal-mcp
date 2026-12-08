@@ -116,6 +116,39 @@ code, pre, kbd, samp { font-family: var(--font-mono); } /* the browser default w
 @media (max-width: 39.999rem) {
   .topbar-scope { flex-basis: 100%; margin-left: 0; text-align: left; }
 }
+/* T164: the Note button and its small box; the box hangs under the top bar at its right edge, inside the screen at 375px */
+.note-control { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.topbar-scope + .note-control, .note-control + .status-chips { margin-left: 0; }
+.note-button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-secondary);
+  font-size: var(--fs-cell);
+  cursor: pointer;
+}
+.note-button:hover, .note-button[aria-expanded='true'] { background: var(--color-raised); color: var(--color-text); }
+.note-box {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  right: var(--space-4);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-4);
+  border: 1px solid var(--color-control);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+.topbar .note-box button { min-height: 44px; }
+@media (max-width: 39.999rem) {
+  .topbar-scope, .topbar .status-chips { order: 1; } /* the Note button stays on the first row, at the right */
+}
+.note-box .field-error, .note-control [role='status'] { overflow-wrap: anywhere; }
 
 /* Body: main column, and the right rail from 80rem (below it the same data stays on the views) */
 .body { display: grid; grid-template-columns: minmax(0, 1fr); }
@@ -185,7 +218,7 @@ main section.notice { flex-direction: row; flex-wrap: wrap; align-items: center;
 .field textarea { height: auto; padding: var(--space-2) 10px; }
 .scope select { width: 100%; }
 .repo-row input { flex: 1; min-width: 0; }
-main button, .agent-dialog button {
+main button, .agent-dialog button, .note-box button {
   min-height: 32px;
   padding: 0 14px;
   border: 1px solid var(--color-control);
@@ -195,8 +228,8 @@ main button, .agent-dialog button {
   font-size: var(--fs-cell);
   cursor: pointer;
 }
-main button:hover, .agent-dialog button:hover { background: var(--color-raised); }
-main button:disabled, .agent-dialog button:disabled { color: var(--color-faint); cursor: not-allowed; background: none; }
+main button:hover, .agent-dialog button:hover, .note-box button:hover { background: var(--color-raised); }
+main button:disabled, .agent-dialog button:disabled, .note-box button:disabled { color: var(--color-faint); cursor: not-allowed; background: none; }
 .periods { display: inline-flex; flex-wrap: wrap; align-self: flex-start; gap: 2px; padding: 3px; border: 1px solid var(--color-control); border-radius: var(--radius); }
 .periods button { min-height: 32px; padding: 0 14px; border: 0; background: none; color: var(--color-secondary); font-weight: 400; }
 .periods button[aria-pressed='true'] { background: var(--color-accent-soft); color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent-line); font-weight: 500; }
@@ -804,9 +837,9 @@ main button.live-row:focus-visible { outline: none; }
 main .folder-list button { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); width: 100%; border: 0; border-radius: 0; text-align: left; font-family: var(--font-mono); }
 .folder-name { min-width: 0; overflow-wrap: anywhere; }
 .folder-picker-actions { justify-content: flex-end; }
-main button.primary, .agent-dialog button.primary { border-color: var(--color-accent-line); background: var(--color-accent-soft); color: var(--color-accent); font-weight: 500; }
-main button.primary:hover, .agent-dialog button.primary:hover { background: var(--color-accent-bar); }
-main button.primary:disabled, .agent-dialog button.primary:disabled { border-color: var(--color-control); background: none; color: var(--color-faint); }
+main button.primary, .agent-dialog button.primary, .note-box button.primary { border-color: var(--color-accent-line); background: var(--color-accent-soft); color: var(--color-accent); font-weight: 500; }
+main button.primary:hover, .agent-dialog button.primary:hover, .note-box button.primary:hover { background: var(--color-accent-bar); }
+main button.primary:disabled, .agent-dialog button.primary:disabled, .note-box button.primary:disabled { border-color: var(--color-control); background: none; color: var(--color-faint); }
 
 /* Scratch group in By project + repos not in a workspace (HUN-207, FR-069, FR-070) */
 main button.bar-row-toggle { display: flex; flex-direction: column; gap: 6px; width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; text-align: left; color: inherit; font-size: inherit; cursor: pointer; }

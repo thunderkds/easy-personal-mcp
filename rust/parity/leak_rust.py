@@ -122,6 +122,10 @@ BRAIN_PATTERNS = {
     "brain_reply": "LEAKCANARY brain reply {t}",  # what `brain()` sends as the answer; its fake `easy-brain` writes it to `questions/`
     "brain_stdout": "LEAKCANARY-brain-stdout-{t}",  # T144: what the fake `easy-brain` prints
     "brain_stderr": "LEAKCANARY-brain-stderr-{t}",
+    "note_text": "LEAKCANARY note text {t}",  # T164: what `note()` sends; only the fake `easy-note` may see it, no surface
+    "note_secret": "sk-NCANARYnote{t}",
+    "note_stdout": "LEAKCANARY-note-stdout-{t}",  # what the fake `easy-note` prints
+    "note_stderr": "LEAKCANARY-note-stderr-{t}",
 }
 BRAIN_QUESTION = {"brain_question", "brain_option", "brain_command", "brain_own_words"}
 BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo", "brain_request", "brain_answer"} | BRAIN_QUESTION
@@ -281,6 +285,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/brain/window": [""],  # T150: likewise
     "/api/brain/request": [""],  # T148: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/brain/state": [""],  # T144: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
+    "/api/note": [""],  # T164: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `note()`
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
     "/api/live/sessions/{id}/transcript": ["", "?after=x", "?before=x", "?after=1&before=2", "?agent=x", "?agent=..%2Fx", "?agent="],  # T115, T124: asked literally (an id that is no id: the 404); the real ones are in `serve`
     "/api/live/sessions/{id}/agents": [""],  # T124 (FR-129): likewise; the real one is in `transcripts`
@@ -366,6 +371,9 @@ GUARD_CALLS = [
     ("brain chat foreign origin", "POST", "/api/brain/chat", {"Origin": "http://evil.invalid"}),
     ("brain window no token", "POST", "/api/brain/window", {"x-dashboard-token": None}),
     ("brain window foreign origin", "POST", "/api/brain/window", {"Origin": "http://evil.invalid"}),
+    ("note no token", "POST", "/api/note", {"x-dashboard-token": None}),  # T164
+    ("note wrong host", "POST", "/api/note", {"Host": "localhost:1"}),
+    ("note foreign origin", "POST", "/api/note", {"Origin": "http://evil.invalid"}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
     ("transcript wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": "wrong"}),
     ("transcript wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"Host": "localhost:1"}),
@@ -510,6 +518,12 @@ WRITE_CALLS = [
     ("brain window key as started", "POST", "/api/brain/window", '{"window":"x","started":"{key}","run":false,"confirmed":true}'),
     ("brain window key as field", "POST", "/api/brain/window", '{"window":"x","started":1,"run":false,"confirmed":true,"{key}":1}'),
     ("brain window key not JSON", "POST", "/api/brain/window", '{{key}'),
+    # T164: refused too, so the fake `easy-note` never runs here; the text of an accepted one is in `note()`
+    ("note key unconfirmed", "POST", "/api/note", '{"text":"{key}"}'),
+    ("note key as confirmed", "POST", "/api/note", '{"text":"x","confirmed":"{key}"}'),
+    ("note key as field", "POST", "/api/note", '{"text":"x","confirmed":true,"{key}":1}'),
+    ("note key not text", "POST", "/api/note", '{"text":["{key}"],"confirmed":true}'),
+    ("note key not JSON", "POST", "/api/note", '{{key}'),
     ("alert pause key as flag", "POST", "/api/alerts/pause", '{"paused":"{key}"}'),  # T074
     ("alert pause key as field", "POST", "/api/alerts/pause", '{"{key}":true}'),
     ("alert pause key not JSON", "POST", "/api/alerts/pause", '{{key}'),
@@ -1289,6 +1303,13 @@ def plant(canaries: Canaries, root: Path, q: Canaries, t: Canaries) -> dict[str,
         f"#!{sys.executable}\nimport sys\nsys.exit(0 if sys.argv[1:] == ['mcp', 'get', 'slack'] else 1)\n"
     )
     (fake_bin / "claude").chmod(0o755)
+    # T164: first on the children's `PATH`, ahead of `/usr/bin`, so the installed easy-note is never run. `note()` sets what it
+    # prints and its exit code in the run's `HOME`; it keeps its arguments there, split by NUL
+    (fake_bin / "easy-note").write_text(
+        '#!/bin/sh\ncat "$HOME/note-out"\ncat "$HOME/note-err" >&2\nprintf \'%s\\0\' "$@" > "$HOME/note-argv"\n'
+        'exit "$(cat "$HOME/note-exit" 2>/dev/null || echo 1)"\n'
+    )
+    (fake_bin / "easy-note").chmod(0o755)
     key = canaries.values["api_key"]
     jobs_fakes.install(
         fake_bin,
@@ -1579,6 +1600,7 @@ def serve(run: Run, checks: list[str], key: str) -> None:
             checks.append(f"check api live sends a snapshot ({label})  {'ok' if ok else 'FAILED'}")
         transcripts(run, checks, port, token)  # T115
         brain(run, checks, port, base)  # T143
+        note(run, checks, port, base)  # T164
         for label, method, path, change in GUARD_CALLS:
             headers = {k: v for k, v in {**base, **change}.items() if v is not None}
             status, blob = request(port, method, path, headers)
@@ -1860,6 +1882,34 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
     for state in ("stopped", "running"):
         (run.nowhere / f"brain-{state}.json").unlink()
     fake.unlink()
+
+
+def note(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> None:
+    """T164: `POST /api/note` runs `easy-note add -- <text>`; the text and the program's output reach no answer or log.
+
+    The planted fake `easy-note` is first on the children's `PATH`, so the installed one is never run.
+    """
+    v = run.b143.values
+    kept = run.nowhere / "note-argv"
+    (run.nowhere / "note-out").write_text(v["note_stdout"] + "\n")
+    (run.nowhere / "note-err").write_text(v["note_stderr"] + "\n")
+    text = f"{v['note_text']} {v['note_secret']}"
+    body = json.dumps({"text": text, "confirmed": True}).encode()
+    for label, code, want in (("note not saved", "1", 502), ("note that works", "0", 200)):
+        (run.nowhere / "note-exit").write_text(code)
+        status, blob = request(port, "POST", "/api/note", base, body)
+        run.add(f"api {label} -> {status}", blob)
+        checks.append(f"check T164 {label}  {'ok' if status == want else 'FAILED'} (status {status})")
+    good = kept.exists() and kept.read_bytes() == b"add\0--\0" + text.encode() + b"\0"
+    checks.append(f"check T164 the fake easy-note got add -- and the text as one argument  {'ok' if good else 'FAILED'}")
+    for used in (kept, run.nowhere / "note-exit"):
+        used.unlink()  # the refused calls below must leave no `note-argv`
+
+
+def note_ran(run: "Run") -> list[str]:
+    """T164: after every refused note call, the fake never ran."""
+    ran = (run.nowhere / "note-argv").exists()
+    return [f"check T164 a refused note call runs nothing  {'FAILED' if ran else 'ok'}"]
 
 
 def brain_scan(run: "Run") -> tuple[list[str], list[str]]:
@@ -3110,6 +3160,7 @@ def main() -> int:
     checks.extend(s_checks)
     brain_hits, brain_checks = brain_scan(run)  # T143
     checks.extend(brain_checks)
+    checks.extend(note_ran(run))  # T164
     term_hits, term_checks = term_scan(run)  # T133
     checks.extend(term_checks)
     b_hits, b_checks = bridge_scan(run) if run.bridge else ([], ["check T106 bridge ran  FAILED"])

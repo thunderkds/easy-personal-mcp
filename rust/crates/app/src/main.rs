@@ -27,6 +27,7 @@ mod legacy;
 mod live_feed;
 mod mcp;
 mod mcp_http;
+mod note_routes;
 mod permission_suggestions;
 mod sampler;
 mod schedule_cmd;
@@ -82,7 +83,7 @@ enum Command {
         #[command(subcommand)]
         action: schedule_cmd::Action,
     },
-    /// Serve the dashboard API on 127.0.0.1 (a free port, a per-run token) until Ctrl-C; `dashboard` is Python's name for it. Not read-only for two features, both off until you choose an agent run account: the agent run routes (`/api/agent-run`) can start your own `claude` for the fixed `investigate` job, and the app session routes (`/api/app-sessions`) can start it as a session you talk to; Ctrl-C ends a run and the sessions that are going. The Brain page's switch (`/api/brain/state`) runs your own `easy-brain on` or `easy-brain off` on your confirmed click
+    /// Serve the dashboard API on 127.0.0.1 (a free port, a per-run token) until Ctrl-C; `dashboard` is Python's name for it. Not read-only for two features, both off until you choose an agent run account: the agent run routes (`/api/agent-run`) can start your own `claude` for the fixed `investigate` job, and the app session routes (`/api/app-sessions`) can start it as a session you talk to; Ctrl-C ends a run and the sessions that are going. The Brain page's switch (`/api/brain/state`) runs your own `easy-brain on` or `easy-brain off` on your confirmed click, and the top bar's Note button (`/api/note`) runs your own `easy-note add` with the text you save
     #[command(alias = "dashboard")]
     Serve {
         /// Also serve the built dashboard's files from this folder, from the same origin (no token for the page)

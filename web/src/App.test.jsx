@@ -900,3 +900,13 @@ describe('Settings and the first-open prompt (T092)', () => {
     expect(await screen.findByRole('heading', { name: 'Agent run account' })).toBeInTheDocument()
   })
 })
+
+it('the top bar holds the Note button on every view (T164)', async () => {
+  render(<App />)
+  expect(await screen.findByRole('heading', { name: 'Totals' })).toBeInTheDocument()
+  const bar = () => document.querySelector('header.topbar')
+  expect(within(bar()).getByRole('button', { name: 'Note' })).toBeInTheDocument()
+  fireEvent.click(within(nav()).getByRole('button', { name: 'Kit' }))
+  expect(await screen.findByRole('heading', { name: /^Kit by project/ })).toBeInTheDocument()
+  expect(within(bar()).getByRole('button', { name: 'Note' })).toBeInTheDocument()
+})
