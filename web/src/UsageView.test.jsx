@@ -557,6 +557,13 @@ describe('one-line figures, cost note, model names (HUN-188 AC1-AC3)', () => {
     expect(kpi('API-equivalent cost').querySelector('.kpi-note')).toBeNull()
   })
 
+  it('By tool marks its cost cells, so they can wrap (T176 UX-16)', async () => {
+    await renderView()
+    const rows = within(screen.getByRole('region', { name: 'By tool' })).getAllByRole('row').slice(1)
+    expect(rows.length).toBeGreaterThan(0)
+    for (const row of rows) expect(row.cells[row.cells.length - 1]).toHaveClass('cost-cell')
+  })
+
   it('By model rows for two opus ids show different text and carry the full id as title', async () => {
     const mk = (key) => ({ ...breakdowns.model.groups[0], key })
     await renderView({ breakdowns: { ...breakdowns, model: { ...breakdowns.model, groups: [mk('claude-opus-4-1-20250805'), mk('claude-opus-5')] } } })
@@ -566,10 +573,10 @@ describe('one-line figures, cost note, model names (HUN-188 AC1-AC3)', () => {
     expect(heads.map((h) => h.getAttribute('title'))).toEqual(['claude-opus-4-1-20250805', 'claude-opus-5'])
   })
 
-  it('CSS: the model column wraps instead of clipping, figures never wrap, colours stay tokens', () => {
+  it('CSS: the model column shows the whole id on one line instead of clipping, figures never wrap, colours stay tokens', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
     const block = css.slice(css.indexOf('/* Usage, Memory, Kit UX */'))
-    expect(block).toMatch(/\.model-table th:first-child \{[^}]*overflow-wrap: anywhere/)
+    expect(block).toMatch(/\.model-table th:first-child \{[^}]*white-space: nowrap/) // T176 UX-16: was overflow-wrap: anywhere
     expect(block).not.toMatch(/\.model-table th:first-child \{[^}]*text-overflow: ellipsis/)
     expect(block).toMatch(/\.kpi-value \{[^}]*white-space: nowrap/)
     expect(block).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(/)

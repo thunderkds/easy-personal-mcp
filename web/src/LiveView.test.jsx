@@ -888,7 +888,7 @@ describe('attention (FR-050)', () => {
     expect(pills('cccccccc')).toEqual([])
   })
 
-  it('a long tool name is cut by CSS but the whole text is in the title', () => {
+  it('a long tool name: the pill wraps its whole text (T176 UX-19) and the title holds it too', () => {
     const tool = 'mcp__claude_ai_Linear__save_issue'
     render(<LiveView />)
     stream().emit('snapshot', snapshot([session('aaaaaaaa-1', { attention: [{ ...stuck, tool }] })]))
