@@ -172,3 +172,96 @@ read: `Tests  5 failed | 163 passed (168)` before the change, `168 passed` after
 | P3 Enter `onKeyDown` repeats the button | kept: it lets the guide's SC 3 (Enter, page test) be checked in jsdom; `preventDefault` stops the second activation in a browser |
 | P3 the "gone" note stays after a read | fixed: the next read ends it |
 | P3 `:focus`, not `:focus-visible` | kept: the guide's UI row asks for a visible ring on the target after a click |
+
+---
+
+## Second review (on 2930fdf8)
+
+Reviewer: fresh context, on `2930fdf8`, branch `T165`, worktree `.../worktrees/easy-personal-mcp/T165`; the whole diff `main...2930fdf8`
+(6 files, 417 insertions, 11 deletions: `web/src/BrainView.jsx`, `brain.css`, `BrainView.test.jsx`, `README.md`, `PRD.md`, the review file), not only the fixes.
+`code-review` was followed by hand from `.claude/skills/code-review/SKILL.md` (no Skill tool in this context). `ux-evaluate`: see the UX
+section; my real run was **refused by a hook** (text below), so the pictures of the first review still stand for the layout.
+
+> Hook refusal, exact text, on my command that ran `node shoot.mjs "$U" ... $w` under `timeout` (the run of the built page at 375 and 1280):
+> `PreToolUse:Bash hook error: [hook:pre_bash] Auto-mode gate — cannot push/merge:` / `• cannot tell: the command may run git push, merge or pull in a hidden form (a `$`, brace, glob, quote, backslash, redirect or backtick between or in the git word and its verb, or before it in a wrapper chain such as `env` or `timeout`; a dashed `git-push`; `${IFS}`, `$(…)`, `eval`; an alias set in the environment; or a verb that publishes such as `send-pack`)`
+> I did not run it again in any form. My own server (PID 1798092, temp `HOME`, fake `easy-brain` never called, empty agent root, `PATH=/usr/bin:/bin`) was stopped (PID checked); no Chrome of mine had started. Nothing was clicked.
+
+### Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | pass | `web/src/BrainView.test.jsx` `describe('the Needs me list (T165)')`, now 17 tests (`Tests  168` in the file): AC 1 (stands first), AC 2 (order, hidden), AC 3 (both shapes, hidden/unknown report, ticket rule), AC 4 (click, Enter, gone, note ends at the next read), AC 5 (7 cases: `questions/`, unread file, questions not listed, `loop.json`, loop count, `checkpoint.json`, cut report), AC 6 (refresh keeps the confirm step and the focus). AC 7 (text only, no request): `b` tag shown as text in the first test; no new request is in the diff. Gap: F8, F9 below |
+| Verification command run | pass (1 unrelated flake) | `(cd web && npm test && npm run build)` on `2930fdf8`: runs 2 to 4 `Test Files  58 passed (58)` / `Tests  2242 passed (2242)`, `build_exit=0`, `✓ built in 299ms`, `git status --short` empty after. Run 1 gave `Test Files  1 failed \| 57 passed (58)`, `Tests  1 failed \| 2241 passed (2242)`, and in a later loop (load average 50) run 3 failed: `FAIL  src/FlowEditor.test.jsx > Edit, Delete and Copy to my flows (AC 6) > asks once before it deletes` (`expect(element).toHaveFocus()`). `FlowEditor` is not in the diff; `npx vitest run src/FlowEditor.test.jsx` alone: `Tests  17 passed (17)`. A focus timing flake under machine load, not T165 (the first, lost failure was not captured: not shown to be the same test) |
+| Negative cases hold | pass | 9 red checks below, every one caught by a test; the P1 of the first review is fixed and each of its four conditions has a red check |
+| verify | N/A | Not run by the reviewer (owner rule: no `/verify`) |
+| Review scope bounded to the change's blast radius | pass | callers of the changed code: `Page` only; `NeedsMe`, `waitingItems`, `Card`, `ReportText`, `QuestionCard` are file-local. `Card` now gives every card heading `tabIndex={-1}` (restarts, windows, requests...): checked by the 2242-test run. No `rust/`, `src/`, `api.js` change |
+| Full smoke suite still green (no regression) | pass | see the verification row |
+| **Companion score (easy-verifier)** | N/A | not run |
+| **UI: Visual regression (diff or verdict pasted)** | not rechecked | the hook refused my new run (above). The changes since the first review add only `p.muted` lines in the same card (`unknown`), styled by the existing `.brain-me p` rule; the first review's pictures of `3704e3fe` stand for the layout. The damaged-file state was seen in text then ("1 question file cannot be read"), not in a picture of this commit |
+| **UI: Design-system compliance** | pass | `brain.css` diff: only `var(--space-*)`, `var(--color-accent)`, `var(--header-height)`; no new colour |
+| **UI: Responsiveness at target viewports** | not rechecked | as above; the CSS did not change since the first review (`git diff --stat 3704e3fe 2930fdf8` lists `PRD.md`, the review file, `BrainView.jsx`, `BrainView.test.jsx` only: no `brain.css`) |
+
+### Red checks (each reverted with `git checkout -- web/src/BrainView.jsx`; `git status --short` empty after every one and at the end)
+
+`npx vitest run src/BrainView.test.jsx` (168 tests) after each temporary change in `web/src/BrainView.jsx`:
+
+| # | Temporary change | Result |
+|---|---|---|
+| A | drop `!covered(repo, line, open)` (AC 3 rule) | `Tests  3 failed \| 165 passed (168)`: both "lists each waiting line" cases and "a question with no ticket covers ..." |
+| B | `<NeedsMe>` after `<Tiles>` (AC 1) | `Tests  1 failed \| 167 passed (168)`: "stands first, above the tiles ..." |
+| C | no `to?.focus(...)` (AC 4) | `Tests  4 failed \| 164 passed (168)`: hidden and unknown report items, "a click or an Enter ...", "says when the target is gone ..." |
+| D | "Nothing waits" always drawn (AC 5) | `Tests  7 failed \| 161 passed (168)`: all 7 "says what is not known" cases (the first review's gap in the `questions/` case is closed) |
+| G | no `unread` line | `Tests  1 failed \| 167 passed (168)`: "a question file" |
+| H | no loop-count line | `Tests  1 failed \| 167 passed (168)`: "what the loop counted" |
+| I | no `useEffect(() => setGone(null), [data])` | `Tests  1 failed \| 167 passed (168)`: "says when the target is gone ..." (the note ends with the next read) |
+| J | no `loop.json` line | `Tests  1 failed \| 167 passed (168)`: "loop.json" |
+| K | no "more open questions" line | `Tests  1 failed \| 167 passed (168)`: "the questions not listed" |
+
+My own probes (appended to the test file, run with `-t PROBE`, then `git checkout -- web/src/BrainView.test.jsx`):
+- PROBE 1, one answered question, `loop.waiting: 1`, report `a: x`: `Needs me` = "The last report counts 1 thing that waits for you; not all are listed here: read the last report." while *Needs you* shows the card "Sent, the brain acts on it." and no such line (F9).
+- PROBE 2, open question `a`/`T1`, report line `a: T10 waiting for the owner: go?`: items = `["Q1 · a · T1"]`; the T10 line is not listed (F8).
+
+### Demonstration
+
+| | |
+|---|---|
+| BEFORE | The Brain page starts with the tiles; what waits is spread over *Needs you* and the *Last report* lines. |
+| AFTER | A "Needs me" card stands first: one button per open question and per unasked waiting line; a click or Enter scrolls to it and focuses it; it says what it cannot read and shows "Nothing waits for you." only when all can be read. |
+| DELTA | One card, ids and `tabIndex={-1}` on cards, lines and headings; one sentence each in README and FR-143; no route, no request, no server change. |
+| WITNESS | The test runs and red checks above, on `2930fdf8`. My real run of the built page of this commit was refused by the hook (text at the top), so the browser WITNESS of the first review (`3704e3fe`, 375 and 1280, focus on the targets, no sideways scroll) is the latest real one. The fix is text in the same card, and the damaged-file contradiction of that run is now closed by tests (red checks D, G, H, J, K). |
+
+### Findings
+
+Confidence anchors in brackets. Phase 0.5: the entry point `BrainView` / `Page` is in the diff. Stale-reference sweep: README and PRD FR-143 name Needs me (the first review's F3 is fixed); the module comment of `BrainView.jsx` and the CSS header name T165. Startup-reads check: not applicable (the Supervisor wrote the code).
+
+First review, each answer checked: P1 (Nothing waits while not read) fixed and proved by the red checks D, G, H, J, K; P2 PRD fixed; P3 `questions/` case fixed (red check D); P3 gone-note fixed (red check I); P3 Enter handler and `:focus` kept with a stated reason, accepted.
+
+#### P0 - Must fix
+None.
+
+#### P1 - Should fix
+None.
+
+#### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|------|------|---------|-----------|--------|
+| `web/src/BrainView.jsx` | 791 | F8: `covered` matches a question's ticket with `line.includes(q.ticket)`, so an open question `a`/`T1` hides the waiting line `a: T10 waiting for the owner: go?` (and `T16` hides `T165`; tickets here reach T165). The line is the one thing that waits and is not listed; only the loop's count line can rescue it, when the loop counted it (PROBE 2: items `["Q1 · a · T1"]`). The guide's rule says "that ticket appears in the line" and the test fixtures use T5/T6/T9, so nothing pins the boundary | 100 | Match the ticket as a whole word (a non-alphanumeric or the line's end on both sides), and add a test with `T1` against `T10` |
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|------|------|---------|-----------|--------|
+| `web/src/BrainView.jsx` | 834, 841 | F9: `NeedsMe` compares `loop.waiting` with its own items (open questions and unasked lines); `Unasked` compares it with open plus answered questions. So a question just answered while the loop still counts it gives "The last report counts 1 thing ...; not all are listed here" in *Needs me* and nothing in *Needs you* (PROBE 1). It errs on the safe side (never "Nothing waits"), but it is a note about something that is already answered | 75 | Count answered questions as `Unasked` does, or accept and say so in a comment |
+| `web/src/BrainView.jsx` | 859-865, `web/src/brain.css` 20 | F5/F7 of the first review, kept on purpose by the Supervisor (Enter handler lets jsdom prove SC 3; `:focus` draws the ring after a mouse click as the guide's UI row asks). Accepted, no action | 75 | none |
+
+Not a finding of this diff: `src/FlowEditor.test.jsx` "asks once before it deletes" failed once under machine load (load average 50) and passes alone; it deserves its own ticket if it recurs.
+
+#### Needs validation
+None.
+
+### UX (`ux-evaluate`)
+
+By the guide's UI rows and the first review's own run (375 and 1280, pictures read), all rows pass for `3704e3fe`: first section, one item per question and unasked line, targets 44/98/58 px, 16px text, ring on the target, no sideways scroll, long names wrap inside the card. On `2930fdf8` I could not repeat the run (hook refusal above), so these rows are **not rechecked on this commit**; the CSS is unchanged by the fixes and only `p.muted` lines were added to the card. Code-level checks hold: every item is a `<button type="button">` reached by Tab; Enter and click go to the same `go`; the card is a named region; the "gone" note is `role="status"`.
+
+Counts: P0 0, P1 0, P2 1, P3 2 (one of them accepted, no action).
+
+Reviewer: T165 PASS on 2930fdf8
