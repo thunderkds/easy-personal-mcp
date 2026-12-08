@@ -80,18 +80,36 @@ ux-evaluate: 13 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass
 
 ## Evidence
 
+Reviewer: fresh context, on `3704e3fe`, branch `T165`, worktree `.../worktrees/easy-personal-mcp/T165`. `code-review` was followed by hand
+from `.claude/skills/code-review/SKILL.md` (no Skill tool in this context); `ux-evaluate` by the guide's UI rows plus a run of my own.
+Lane check: `lane: C2, 4 files, 235 lines, FITS`.
+
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☐ pass / ☐ fail | |
-| Verification command run | ☐ pass / ☐ fail | |
-| Negative cases hold | ☐ pass / ☐ fail | |
-| verify | ☐ pass / ☐ fail | |
-| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☐ pass / ☐ fail | |
-| Full smoke suite still green (no regression) | ☐ pass / ☐ fail | |
-| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☐ N/A | |
-| **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☐ N/A | |
-| **UI: Design-system compliance (tokens/colors/typography verified)** | ☐ pass / ☐ fail / ☐ N/A | |
-| **UI: Responsiveness at target viewports** | ☐ pass / ☐ fail / ☐ N/A | |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | pass with a gap | `web/src/BrainView.test.jsx` `describe('the Needs me list (T165)')`, 13 tests: AC 1, 2, 3, 4 and 6 covered; AC 5 covered for `questions.status`, `checkpoint.status` and a cut report only. The `questions/` case never proves the negative (its fixture still has a waiting report line, so the list is not empty); see F4. Not covered, and broken: unread question files, `questions.open` above the listed count, `loop.waiting` above the items, an unreadable loop (F1) |
+| Verification command run | pass | `(cd web && npm test && npm run build)`: `Test Files  58 passed (58)`, `Tests  2238 passed (2238)`, `Duration  24.85s`; build `✓ built in 422ms`, `build_exit=0`; `git status --short` empty after |
+| Negative cases hold | **fail** | Red checks below hold for 5 of 6 mutations. Probe of AC 5 fails: with `questions.unread: 2`, `questions.open: 3` with `list: []`, an unreadable `loop`, or `loop.waiting: 3` and a report of `a: x`, the block says "Nothing waits for you." (4 probe tests, 4 failed; same in the built app, see WITNESS) |
+| verify | N/A | Not run by the reviewer (owner rule: no `/verify`) |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | pass | `BrainView.jsx`, `brain.css`, `BrainView.test.jsx`, `README.md`; callers: `Page` only (`NeedsMe`, `Card`, `ReportText`, `QuestionCard` are file-local). No `rust/`, `src/`, `api.js` change (`git diff --stat main...3704e3fe`: 5 files, 334 insertions, 10 deletions) |
+| Full smoke suite still green (no regression) | pass | `npm test`: 58 files, 2238 tests, all passed (see the verification row) |
+| **Companion score (easy-verifier)** | N/A | not run |
+| **UI: Visual regression (diff or verdict pasted)** | pass | `top-375.png`, `click1-1280.png` read: card first under the title, accent ring on the target, nothing clipped |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | pass | `brain.css` adds only `var(--space-*)`, `var(--color-accent)`, `var(--header-height)`; no new colour |
+| **UI: Responsiveness at target viewports** | pass | my run: 375: `scrollW 375 = clientW 375`, item heights 44 / 98 / 58, right edges 211 / 338 / 338; 1280: `1265 = 1265`, heights 44 / 58 / 44 |
+
+### Red checks (each change was reverted with `git checkout -- <file>`; `git status --short` empty after each and at the end)
+
+| # | Temporary change in `web/src/BrainView.jsx` | `npx vitest run src/BrainView.test.jsx` |
+|---|---|---|
+| A | drop `!covered(repo, line, open)` (AC 3 rule) | `Tests  3 failed \| 161 passed (164)`: "lists each waiting line ... (report_lines)", "(free text)", "a question with no ticket covers every waiting line of its repo" |
+| B | `<NeedsMe>` moved after `<Tiles>` (AC 1) | `Tests  1 failed \| 163 passed (164)`: "stands first, above the tiles ..." |
+| C | no `to?.focus(...)` (AC 4) | `Tests  4 failed \| 160 passed (164)`: both report-item tests, "a click or an Enter ...", "says when the target is gone ..." |
+| D | always draw "Nothing waits for you." (AC 5) | `Tests  2 failed \| 162 passed (164)`: checkpoint.json and cut-report cases only; the `questions/` case still passes (F4) |
+| E | `waitsForMe` without hidden questions (AC 2) | `Tests  1 failed \| 163 passed (164)`: "stands first ... one item per open or hidden question" |
+| F | no `e.preventDefault()` in the Enter handler | `Tests  164 passed (164)`: not caught (F5) |
+
+My own probe (appended to the test file, then `git checkout -- web/src/BrainView.test.jsx`): `Tests  4 failed | 164 skipped (168)`; each printed
+`Needs me` = "Nothing waits for you." while *Needs you* said "The last report names 4 things that wait for you ...", "No open question." or "3 more open questions are not shown."
 
 ## Demonstration
 
@@ -100,10 +118,40 @@ ux-evaluate: 13 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass
 | BEFORE | The Brain page starts with the tiles; what waits is spread over *Needs you* and the *Last report* lines. |
 | AFTER | A "Needs me" card stands first: one button per open question and per unasked waiting line; a click or Enter scrolls to it and focuses it. |
 | DELTA | One card, ids and `tabIndex={-1}` on cards, lines and headings; no route, no request, no server change. |
-| WITNESS | (reviewer) |
+| WITNESS | My own run of the built page of `3704e3fe` (Rust `serve` of the worktree's debug binary; `env -i`, temp `HOME` with a fake `~/.easy-brain` and a fake `easy-brain` that was never called, temp `EASY_PERSONAL_HOME` with a copy of `rust/parity/store-v11.sqlite`, empty `EASY_PERSONAL_AGENT_ROOT`, `PATH=/usr/bin:/bin`; headless Chrome with focus emulation; nothing clicked but the Needs me items; server stopped, PID checked, no Chrome left). Seed: 2 open questions, 4 report lines. 375: first section `brain-me`, 3 items, click 1/2/3 focus `brain-q-Q1`, `brain-q-Q2`, `brain-line-2-0` with `outline solid 2px`, Enter on item 1 focus `brain-q-Q1`, no sideways scroll. 1280: same ids, no sideways scroll. Then the same server with the questions removed, one damaged `questions/Q9.json` and a report of `notes: no change`: the page says `"Needs me\n\nNothing waits for you. // Needs you\n0\n\n1 question file cannot be read: damaged, too big, a link, not your file, or in a newer format."` (the contradiction of F1). Pictures: `/tmp/claude-1000/s/650064951294/scratchpad/qa.RA3s/shots/`. |
 
 ## Findings
 
-(reviewer)
+Confidence anchors in brackets. Phase 0.5: entry point `BrainView` / `Page` found in the diff, no finding. Stale-reference sweep: see F3.
+Startup-reads check: not applicable (the Supervisor wrote the code, no implementer report).
 
-Reviewer: (fresh reviewer's ID, on the exact commit)
+### P0 - Must fix
+None.
+
+### P1 - Should fix
+| File | Line | Finding | Confidence | Action |
+|------|------|---------|-----------|--------|
+| `web/src/BrainView.jsx` | 831-835, 872 | AC 5 broken: `unknown` covers only `questions.status`, `checkpoint.status` and a cut report, so the block says "Nothing waits for you." when `questions.unread > 0`, when `questions.open` is above the listed cards ("N more open questions are not shown"), when `loop.waiting` is above what the page lists (`Unasked`: "The last report names N things that wait for you"), and when `loop.status` is not `ok` (`Unasked`: "No open question."). In each case *Needs you*, lower on the same page, says the opposite. Seen in the built app (damaged `Q9.json`: "Nothing waits for you." beside "1 question file cannot be read") and in 4 probe tests. `Unasked` (lines 765-779) already holds the full rule | 100 | Fold the same conditions into `unknown` (a line for `unread`, for `open > listed`, for `waiting > items` and for a loop that is not `ok`), or show "Nothing waits" only when `Unasked` would; add a test for each |
+
+### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|------|------|---------|-----------|--------|
+| `PRD.md` | 245 | F3: FR-143 lists the parts of the Brain page ("on or off; the last loop turn ...; the registered repos") and does not name the Needs me block; the `README.md` sentence was updated, the requirement was not (T165 has no FR of its own) | 75 | Add a Needs me sentence to FR-143 or a new FR row, as T146-T150 did; or have the Supervisor waive it |
+
+### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|------|------|---------|-----------|--------|
+| `web/src/BrainView.test.jsx` | 1248-1252 | F4: the `questions/` case of "says what is not known" cannot fail on a "Nothing waits" regression: its fixture keeps the default report line, so the list is not empty and the line is never drawn (red check D: only 2 of the 3 cases fail) | 100 | Give that case a report with no waiting line |
+| `web/src/BrainView.jsx` | 859-865 | F5: the `onKeyDown` Enter handler (and its `preventDefault`) repeats what a `<button>` does with Enter by itself (a click); no test can tell it from a plain button (red check F passes: `fireEvent.keyDown` does not make a click). Over-engineering by a small margin; harmless | 75 | Drop the handler and test Enter with `userEvent.keyboard` / the click, or keep it and say why |
+| `web/src/BrainView.jsx` | 829, 839 | F6: `gone` is state set at a click and cleared only by the next click; after the 30 s refresh puts the card back, "Q1 ... is gone from the page." stays on screen | 75 | Clear it when `items` changes, or keep it as a note that ends with the next read |
+| `web/src/brain.css` | 20 | F7: `:focus` (not `:focus-visible`) on `.brain-question`, `.brain-block li` and every `.brain h2[tabindex]` also draws the ring when the owner clicks plain text in a card, a report line or a heading with the mouse. Chosen on purpose ("also after a mouse click"), so only a note | 75 | Accept, or use a class set by `go` for the ring |
+
+### Needs validation
+None.
+
+### UX (`ux-evaluate`, own run at 375 and 1280, pictures read)
+The Supervisor's 13 rows hold on my run (first section, one item per question and unasked line, targets 44/98/58 px, 16px text, ring on the target, no sideways scroll, long names wrap inside the card). One row I do not accept as pass: B-f "named states" says the not-readable lines are "covered by page tests only"; the `unread` / `open` count / loop states are not covered at all and are wrong (F1). Rating of that row: fail (P1, merged into F1). Other rows: pass.
+
+Counts: P0 0, P1 1, P2 1, P3 4.
+
+Reviewer: T165 FAIL on 3704e3fe
