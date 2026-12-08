@@ -119,7 +119,7 @@ Reviewer: fresh context, 2026-12-08, commit `a8af5a55` (code `13f8de56`), `code-
 | 7 | Top bar at 1280 | Note button x = 549..581 by tab (varies with the 15 px scrollbar and `ingest just now` / `1m ago`), always right before the chips |
 | 8 | Menu at 375 in Chrome (state read one step after each action) | open: `expanded=true focus=SELECT scrim=true sidebar-display=flex` (scrim `block z3 op0.8 375x812`, sidebar z4, top bar z2); scrim click: `expanded=false focus=Menu scrim=false`; Escape: `expanded=false focus=Menu scrim=false`; Tab on the last control: focus on the first (n=25 controls); Tab at 1280 (scrim hidden): not held |
 | 9 | UX-19 real run (made-up open `mcp__claude_ai_Linear__save_issue` call, 14 min) | pill text complete, h56 at 375 (`right=346`, `scrollWidth == clientWidth` 315), h38 at 1280 |
-| verify | ☐ | auto verify run (`stop_auto_verify.py --start T176`), filled by the hook |
+| verify | ☑ pass | auto-run by hook, session 67994361-8e69-47cb-9779-c2482b354cab, commit ef24734900fddafc77931feb81410804d4e670d6, log .claude/verify-runs/T176-ef24734900fd.log — pass |
 
 ### Red checks (one change reverted at a time in this worktree, tests run, restored with `git checkout -- <file>`)
 
