@@ -265,3 +265,18 @@ By the guide's UI rows and the first review's own run (375 and 1280, pictures re
 Counts: P0 0, P1 0, P2 1, P3 2 (one of them accepted, no action).
 
 Reviewer: T165 PASS on 2930fdf8
+
+---
+
+## Supervisor's fixes after the second review (PASS on `2930fdf8`, 1 P2)
+
+Code changed after that PASS, so a new review is needed. Test first: 2 new tests (`a ticket covers a line only as a whole name`,
+`an answered question the loop still counts ...`): `Tests  2 failed | 168 passed (170)` before, `170 passed` after. Full `npm test`:
+`Tests  2244 passed (2244)`; build exit 0.
+
+| Finding | Answer |
+|---|---|
+| P2 `covered` matched a ticket as a substring (T1 hid the T10 line) | fixed: `names(line, ticket)`, a whole name: no letter, digit, `_` or `-` right before or after it |
+| P3 loop count compared with the items only | fixed: answered questions count as shown too, as in `Unasked` |
+| P3 Enter handler and `:focus` ring | kept, as answered after the first review |
+| Note: the reviewer's real run was refused by the push/merge gate (false positive on `timeout node shoot.mjs ...`) | the Supervisor's run on `3704e3fe` stands for the layout; `brain.css` is unchanged since |

@@ -1203,6 +1203,17 @@ describe('the approval box (T149, FR-149)', () => {
       expect(items()).toEqual(['Q1 · b', 'Q2 · c · T9', 'c: T5 waiting for the owner: s'])
     })
 
+    it('a ticket covers a line only as a whole name: T1 is not T10, T16 is not T165', async () => {
+      const lines = ['a: T10 waiting for the owner: go?', 'b: T165 waiting for the owner: s', 'a: T1 waiting for the owner: merge?', 'b: (T16) waiting for the owner: t']
+      await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T1' }), item({ id: 'Q2', repo: 'b', ticket: 'T16' })], { text: 'x', lines }))
+      expect(items()).toEqual(['Q1 · a · T1', 'Q2 · b · T16', 'a: T10 waiting for the owner: go?', 'b: T165 waiting for the owner: s'])
+    })
+
+    it('an answered question the loop still counts is no reason to say that not all are listed', async () => {
+      await show({ ...withReport({ text: 'a: x' }, { waiting: 1 }), questions: listed([item({ state: 'answered', answer: 'Wait' })]) })
+      expect(me()).not.toHaveTextContent('not all are listed')
+    })
+
     it.each([
       ['hidden', { text: null, hidden: true }],
       ['of a shape that is not known', { text: 'free text, T5 waiting for the owner: s' }],

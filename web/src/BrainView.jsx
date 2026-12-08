@@ -789,7 +789,16 @@ const short = (name) => (name?.hidden ? 'hidden' : name)
 // "Has no question" (T165, the Supervisor's rule: easy-brain gives no link between a report line and a question): a waiting line is left out
 // when an open question has the line's repo and, when the question has a ticket, that ticket stands in the line. A hidden ticket matches no line.
 const covered = (repo, line, open) =>
-  repo !== null && open.some((q) => q.repo === repo && ((q.ticket ?? null) === null || (typeof q.ticket === 'string' && line.includes(q.ticket))))
+  repo !== null && open.some((q) => q.repo === repo && ((q.ticket ?? null) === null || (typeof q.ticket === 'string' && names(line, q.ticket))))
+
+/** `ticket` stands in `line` as a whole name: no letter, digit, `_` or `-` right before or after it (T1 is not in "T10"). */
+function names(line, ticket) {
+  const part = /[\w-]/
+  for (let at = line.indexOf(ticket); at >= 0; at = line.indexOf(ticket, at + 1)) {
+    if (!part.test(line[at - 1] ?? '') && !part.test(line[at + ticket.length] ?? '')) return true
+  }
+  return false
+}
 
 /**
  * What waits for the owner, from the data the page already has: [{key, text, target, home, line?}], `target` the id to go to, `home` the
@@ -832,13 +841,14 @@ function NeedsMe({ data, repos }) {
   const ok = questions.status === 'ok'
   const more = ok ? questions.open - (questions.list ?? []).filter(waitsForMe).length : 0
   const counted = loop.status === 'ok' ? loop.waiting ?? 0 : 0
+  const answered = ok ? (questions.list ?? []).filter((q) => q.state === 'answered').length : 0 // the loop can count these until easy-brain closes them, as in `Unasked`
   // all that is not known, as in *Needs you*: "Nothing waits" only when none of it is said
   const unknown = [
     !ok && why(questions.status)[1]('questions/'),
     ok && questions.unread > 0 && `${questions.unread} question ${questions.unread === 1 ? 'file' : 'files'} cannot be read.`,
     more > 0 && `${more} more open ${more === 1 ? 'question is' : 'questions are'} not listed here.`,
     loop.status !== 'ok' && why(loop.status)[1]('loop.json'),
-    counted > items.length && `The last report counts ${counted} ${counted === 1 ? 'thing that waits' : 'things that wait'} for you; not all are listed here: read the last report.`,
+    counted > items.length + answered && `The last report counts ${counted} ${counted === 1 ? 'thing that waits' : 'things that wait'} for you; not all are listed here: read the last report.`,
     checkpoint.status !== 'ok' && why(checkpoint.status)[1]('checkpoint.json'),
     checkpoint.status === 'ok' && checkpoint.report?.cut && 'Only the first 4,000 characters of the last report were read.',
   ].filter(Boolean)
