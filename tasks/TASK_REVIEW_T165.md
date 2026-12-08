@@ -280,3 +280,88 @@ Code changed after that PASS, so a new review is needed. Test first: 2 new tests
 | P3 loop count compared with the items only | fixed: answered questions count as shown too, as in `Unasked` |
 | P3 Enter handler and `:focus` ring | kept, as answered after the first review |
 | Note: the reviewer's real run was refused by the push/merge gate (false positive on `timeout node shoot.mjs ...`) | the Supervisor's run on `3704e3fe` stands for the layout; `brain.css` is unchanged since |
+
+---
+
+## Third review (on b3a54f9a)
+
+Reviewer: fresh context, on `b3a54f9a`, branch `T165`, worktree `.../worktrees/easy-personal-mcp/T165`; the whole diff `main...b3a54f9a`
+(6 files, 546 insertions, 11 deletions: `web/src/BrainView.jsx`, `brain.css`, `BrainView.test.jsx`, `README.md`, `PRD.md`, the review file),
+with the fixes of the second review (`git diff 2930fdf8 b3a54f9a`: `names()`, `answered`, 2 tests) read line by line. `code-review` was followed by hand
+from `.claude/skills/code-review/SKILL.md` (no Skill tool in this context). Lane check: `lane: C2, 5 files, 275 lines, FITS; unpredicted: PRD.md`
+(the FR-143 sentence, accepted since the first review). No real run of the app: `git diff --stat 3704e3fe b3a54f9a -- web/src/brain.css` is empty, so the
+layout pictures of `3704e3fe` stand; since then only `p.muted` lines (existing `.brain-me p` rule) and the `names()` logic changed.
+
+### Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | pass | `web/src/BrainView.test.jsx` `describe('the Needs me list (T165)')`, 19 tests (`Tests  170` in the file): AC 1 stands first; AC 2 order and hidden; AC 3 both shapes, hidden/unknown report, ticket rule, whole-name ticket; AC 4 click, Enter, gone, note ends with the next read; AC 5 seven "says what is not known" cases and the answered-question case; AC 6 refresh keeps the confirm step and focus; AC 7 text only (`b` tag as text), no new request in the diff. Gap: F10 (before-side of `names`) |
+| Verification command run | pass | `(cd web && npm test && npm run build)`: `Test Files  58 passed (58)`, `Tests  2244 passed (2244)`, `Duration  30.44s`; build `✓ built in 302ms`, second run for the exit code: `build_exit=0`; `git status --short` empty after |
+| Negative cases hold | pass | red checks R1 to R4 below each caught by a test; R5 not caught (F10). Probe of `names('abc', '')` in node: loops forever (F11), unreachable because the server rejects an empty ticket |
+| verify | N/A | Not run by the reviewer (owner rule: no `/verify`) |
+| Review scope bounded to the change's blast radius | pass | callers of the changed code: `Page` only; `NeedsMe`, `waitingItems`, `covered`, `names`, `Card`, `ReportText`, `QuestionCard` are file-local. `Card` gives every card heading `tabIndex={-1}`: covered by the 2244-test run. No `rust/`, `src/`, `api.js` change (`git diff --stat main...b3a54f9a` lists 6 files, none of them) |
+| Full smoke suite still green (no regression) | pass | see the verification row; `Not implemented: Window's focus() method` lines are jsdom noise, as before |
+| **Companion score (easy-verifier)** | N/A | not run |
+| **UI: Visual regression** | not rechecked on this commit | `brain.css` unchanged since `3704e3fe` (empty diff above); the pictures of that commit (Supervisor's and first reviewer's, 375 and 1280) stand; the later `p.muted` lines use the existing `.brain-me p` rule |
+| **UI: Design-system compliance** | pass | `brain.css` diff: only `var(--space-*)`, `var(--color-accent)`, `var(--header-height)`; no new colour |
+| **UI: Responsiveness at target viewports** | pass on `3704e3fe`, CSS unchanged | first review's run: 375 `scrollW 375 = clientW 375`, item heights 44 / 98 / 58; 1280 `1265 = 1265` |
+
+### Red checks (each reverted with `git checkout -- web/src/BrainView.jsx`; `git status --short` empty after each and at the end)
+
+`npx vitest run src/BrainView.test.jsx` (170 tests) after each temporary change:
+
+| # | Temporary change | Result |
+|---|---|---|
+| R1 | `names(line, q.ticket)` back to `line.includes(q.ticket)` | `Tests  1 failed \| 169 passed (170)`: "a ticket covers a line only as a whole name: T1 is not T10, T16 is not T165" |
+| R2 | `counted > items.length + answered` back to `counted > items.length` | `Tests  1 failed \| 169 passed (170)`: "an answered question the loop still counts is no reason to say that not all are listed" |
+| R3 | no `tabIndex={-1}` on the question card (AC 4) | `Tests  1 failed \| 169 passed (170)`: "a click or an Enter brings the card or the line into view and gives it the focus" |
+| R4 | `names` without the check after the ticket | `Tests  1 failed \| 169 passed (170)`: "a ticket covers a line only as a whole name ..." |
+| R5 | `names` without the check before the ticket | `Tests  170 passed (170)`: not caught (F10) |
+
+(The earlier red checks A to K of the second review were not repeated: that code did not change; the 17 tests that caught them still pass.)
+
+### Demonstration
+
+| | |
+|---|---|
+| BEFORE | The Brain page starts with the tiles; what waits is spread over *Needs you* and the *Last report* lines. |
+| AFTER | A "Needs me" card stands first: one button per open question and per unasked waiting line (a ticket covers a line only as a whole name); a click or Enter brings it into view and focuses it; it says what it cannot read and shows "Nothing waits for you." only when all can be read. |
+| DELTA | One card, ids and `tabIndex={-1}` on cards, lines and headings; one sentence each in README and FR-143; no route, no request, no server change. |
+| WITNESS | The test runs and red checks above, on `b3a54f9a`: 2244 tests pass, build exit 0, R1 to R4 each fail exactly the test written for it. The browser WITNESS (375 and 1280, focus on targets, no sideways scroll, long names inside the card) is the one of `3704e3fe`, valid because `brain.css` is byte-identical since. |
+
+### Findings
+
+Confidence anchors in brackets. Phase 0.5: entry point `BrainView` / `Page` is in the diff. Stale-reference sweep: README and PRD FR-143 name Needs me;
+the module comment of `BrainView.jsx` and the CSS header name T165; no other file lists the Brain page's parts (`grep` of `docs/`). Startup-reads check: not
+applicable (the Supervisor wrote the code). Second review, each answer checked: P2 `covered` substring match fixed and proved by R1 and R4; P3 answered
+questions fixed and proved by R2; Enter handler and `:focus` kept with a stated reason, accepted.
+
+#### P0 - Must fix
+None.
+
+#### P1 - Should fix
+None.
+
+#### P2 - Recommended
+None.
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|------|------|---------|-----------|--------|
+| `web/src/BrainView.test.jsx` | 1206-1210 | F10: the new whole-name test pins only the after-side (T10, T165); a line with a name part before the ticket (`a: XT1 waiting ...`) is not tested, and R5 (drop the before-side check) passes all 170 tests | 100 | Add one line such as `a: ZT1 waiting for the owner: x` to the expected items |
+| `web/src/BrainView.jsx` | 795-801 | F11: `names()` never ends for an empty ticket on a line with no two non-name characters side by side (`indexOf('', n)` clamps to the length; node probe `names('abc', '')` looped past 50 turns). The old `includes('')` did not loop. Not reachable today: `rust/crates/core/src/brain.rs:566` rejects `ticket: ""` (`filled(v)`; test at line 1786) | 75 | Optional guard: `if (!ticket) return false`, or stop the loop when `at >= line.length` |
+
+#### Needs validation
+None.
+
+### UX (`ux-evaluate`)
+
+Rows of the guide's UI table by code and by the earlier real runs (CSS unchanged): first block under the title; every item a `<button type="button">` of at least 44px,
+reached by Tab; click and Enter go through the same `go`; focus ring on the target (`:focus`, kept on purpose); long names wrap (`overflow-wrap: anywhere`);
+empty state one line; "gone" note is `role="status"`; no motion set (`scrollIntoView({ block: 'start' })` without `behavior`). All pass; nothing is newly `not checked`
+except the fresh picture of this commit, which the CSS identity makes unnecessary.
+
+Counts: P0 0, P1 0, P2 0, P3 2.
+
+Reviewer: T165 PASS on b3a54f9a
