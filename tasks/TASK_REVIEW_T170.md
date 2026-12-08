@@ -61,9 +61,11 @@ Mode: auto
 3. The failure line keeps its words and moves into the head — RULE: `tasks/TASK_GUIDE_T170.md § Acceptance Criteria` (4, 5)
 4. `api.js` and `useLoad.js` are not touched (shared by 15+ views) — RULE: `tasks/TASK_GUIDE_T170.md § Files to Change` ("only if the fix belongs there")
 5. No server change: no server-side problem was reproduced (files are opened `O_NOFOLLOW | O_NONBLOCK`, `GET` takes no run lock) — FACT: `rust/crates/core/src/report_files.rs:117`
-Checks: see "Supervisor's test-first steps"; reviews below
-Memory: pending (after the review and the auto verify run)
-Not done: the rig measurement after the fix (hook refusal, above); review; auto verify; merge; push (told not to)
+6. Review F1 (P2, guide wording "aborted") is fixed in the guide only; no code or test changed after `eac4da0a`, so the review stands — RULE: `.claude/skills/code-review/SKILL.md § Severity Scale` (P2: recommended)
+7. Review F2–F4 (P3) are left open: F2 is the accepted cost of decision 2, F3 (line cut at 375 px) would need a wrap that moves the page, F4 does nothing — RULE: `.claude/skills/code-review/SKILL.md § Severity Scale` (P3: optional)
+Checks: tests `npm test` in `web` on `eac4da0a` — 2259 passed, 59 files; `npm run build` — built; red run of the 2 new tests on `3dd4623f` — 2 failed; Rust `cargo test --workspace --no-fail-fast` — 1615 passed, 1 failed (`edge_store_python_values`, known in hidden-folder worktrees), fmt and clippy clean, `leak_rust.py` 0 hits; review — fresh-context `Reviewer: T170` PASS on `eac4da0a` (0 P0, 0 P1, 1 P2, 3 P3), both mutations red, rig at 375 and 1280: section tops unchanged after a failed read, no sideways scroll, state kept over a 35 s read; the Supervisor loaded `code-review` (handed to the fresh reviewer; lane `C2, 4 files, 75 lines, FITS`) and `security-review` (the 3 code files: no finding)
+Memory: pending (after the auto verify run)
+Not done: auto verify; merge (this request carries no `[admin]`: the owner's); push (told not to); P3 findings F2–F4 (decision 7) — yours to confirm
 Paused: auto-mode check failed — Risk Medium: decision 5 (`FACT`) is a choice — its FACT has no Citation (`path:line "quoted text"`) — so it must be `DEBATED` with exactly 2 Advocates named [report 15e366f62f38]
 
 ## Cut list
@@ -113,3 +115,24 @@ Checked and fine: late answer after the limit is dropped (`open !== mine`); the 
 Counts: P0 0, P1 0, P2 1, P3 3.
 
 Reviewer: T170 PASS on eac4da0a
+
+## Supervisor's fixes after the review (PASS on `eac4da0a`)
+
+- F1 (P2): `tasks/TASK_GUIDE_T170.md` P2 row reworded to "the late answer is dropped, the request is not aborted". Docs only.
+- security-review by the Supervisor on the three code files of `main...eac4da0a`: no finding (the line's text is React text and a
+  `title` attribute; `fetch`, its token header and every DDR-0012 action unchanged; `rust/` unchanged).
+- The Supervisor's rig server (pid 2249848) stopped after the review.
+
+## Demonstration
+
+- **BEFORE** (`main` `b9c54268`, rig, 1280 px): server killed, Refresh: the line "Could not load the brain: Failed to fetch. Below is the
+  last good answer." is inserted above the page and *Needs me* moves from y=152 to y=196. Server frozen with `SIGSTOP`: a second Refresh
+  and the 30 s read send nothing and nothing is said for 36 s.
+- **AFTER** (`eac4da0a`, rig, reviewer's run): the line stands in the head under *Last read*; the section tops of `main.brain` are the same
+  before and after a failed read at 1280 (`[84,152,347,521,…]`) and 375 (`[129,248,457,817,…]`). A read with no answer in 20 s is a
+  failed read with the line "Could not load the brain: no answer in 20 s. …", and the next Refresh reads (test "a read that does not
+  answer in 20 s …").
+- **DELTA**: 0 px page movement on a failed read (was 44 px); a hung read blocks reads for at most 20 s (was: until it answers, for ever
+  if never).
+- **WITNESS**: `web/src/BrainView.test.jsx` "(T170 P1)" and "(T170 P2)", red on `3dd4623f`, green on `eac4da0a`, each red again when its
+  fix is reverted (reviewer's mutations); screenshots `review-ok-*.png` / `review-failed-*.png` in the session scratchpad (not in the repo).
