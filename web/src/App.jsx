@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { getJson } from './api.js'
 import AgentsView from './AgentsView.jsx'
 import BoardView from './BoardView.jsx'
@@ -83,6 +83,7 @@ const FAMILY = [
 const STORAGE_KEY = 'easy-personal-scope'
 const WANT_MS = 10_000 // a session asked for by the address is looked for this long after the first snapshot
 const SESSION_ID = /^[0-9a-f-]{1,64}$/i
+const FOCUSABLE = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])'
 
 /**
  * The page's start address: undefined without a `live` parameter, null with one that names no usable session, else the session id.
@@ -152,6 +153,9 @@ function Shell() {
   const [active, setActive] = useState(start === undefined ? 'usage' : 'live')
   const [wantedId, setWantedId] = useState(start ?? null) // the session to select; given up WANT_MS after the first snapshot, once selected, when the owner opens a row, or when Live is left
   const [menuOpen, setMenuOpen] = useState(false)
+  const sidebarRef = useRef(null)
+  const menuButtonRef = useRef(null)
+  const scrimRef = useRef(null)
   const [appTarget, setAppTarget] = useState(null) // what the New session sheet in Live opens on: {newFor: workspace name}, {resume} or {continueIn} (T104, T128)
   const [wantedApp, setWantedApp] = useState(null) // an app session just started: Live opens its panel (T118, FR-128)
   const [changesTarget, setChangesTarget] = useState(null) // the session whose folder Changes opens on, asked from a Live panel (T137)
@@ -225,6 +229,33 @@ function Shell() {
     loadOptions().then(setOptions, () => {})
   }, [])
 
+  // T176 UX-34: the phone menu is a drawer over the dimmed page. Focus moves into it and stays there until it closes;
+  // Escape or a tap on the dim area closes it and gives focus back to the menu button. A desktop hides the dim area, and then nothing is held.
+  const drawer = () => scrimRef.current !== null && window.getComputedStyle(scrimRef.current).display !== 'none'
+  useEffect(() => {
+    if (menuOpen && drawer()) sidebarRef.current?.querySelector(FOCUSABLE)?.focus()
+  }, [menuOpen])
+  const closeMenu = () => {
+    setMenuOpen(false)
+    menuButtonRef.current?.focus()
+  }
+  const holdFocus = (e) => {
+    if (!menuOpen || !drawer()) return
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      closeMenu()
+      return
+    }
+    if (e.key !== 'Tab') return
+    const items = [...sidebarRef.current.querySelectorAll(FOCUSABLE)]
+    if (items.length === 0) return
+    const edge = e.shiftKey ? items[0] : items.at(-1)
+    if (document.activeElement === edge || !sidebarRef.current.contains(document.activeElement)) {
+      e.preventDefault()
+      ;(e.shiftKey ? items.at(-1) : items[0]).focus()
+    }
+  }
+
   const wantedUsed = useCallback(() => setWantedId(null), [])
   const openSession = useCallback((id) => {
     setWantedId(id)
@@ -269,7 +300,8 @@ function Shell() {
   const scopeText = scoped && options ? `scope: ${scopeNames(scope, options).join(' · ')}` : null
   return (
     <div className="shell">
-      <aside id="sidebar" className="sidebar" data-open={menuOpen}>
+      {menuOpen && <div ref={scrimRef} className="menu-scrim" aria-hidden="true" onClick={closeMenu} />}
+      <aside id="sidebar" ref={sidebarRef} className="sidebar" data-open={menuOpen} onKeyDown={holdFocus}>
         <div className="brand">
           <svg width="24" height="24" viewBox="0 0 26 26" fill="none" aria-hidden="true" focusable="false">
             <rect x="1.5" y="1.5" width="23" height="23" rx="5" stroke="currentColor" strokeWidth="1.5" />
@@ -330,7 +362,7 @@ function Shell() {
       </aside>
       <div className="content">
         <header className="topbar">
-          <button type="button" className="menu-button" aria-label="Menu" aria-controls="sidebar" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
+          <button type="button" ref={menuButtonRef} className="menu-button" aria-label="Menu" aria-controls="sidebar" aria-expanded={menuOpen} onClick={() => setMenuOpen((o) => !o)}>
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">
               <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>

@@ -216,7 +216,7 @@ function Row({ task, line }) {
         {task ? task.task_id : 'Unattributed'}
       </th>
       <td>{compact(line.tokens)}</td>
-      <td>{cost(line.api_equivalent_cost)}</td>
+      <td className="cost-cell">{cost(line.api_equivalent_cost)}</td>
       <td>{line.sessions}</td>
       <td>{line.good_results}</td>
       <td>{orNoData(line.tokens_per_good_result)}</td>

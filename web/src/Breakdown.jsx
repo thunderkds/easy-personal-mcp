@@ -162,7 +162,7 @@ function FullTable({ by, groups }) {
                 <td>{fmt(g.cache_creation_input_tokens)}</td>
                 <td>{fmt(g.cache_read_input_tokens)}</td>
                 <td>{fmt(g.messages)}</td>
-                <td><Cost cost={g.api_equivalent_cost} /></td>
+                <td className="cost-cell"><Cost cost={g.api_equivalent_cost} /></td>
               </tr>
             ))}
           </tbody>
