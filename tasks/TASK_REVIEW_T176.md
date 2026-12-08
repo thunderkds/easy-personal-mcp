@@ -105,8 +105,111 @@ and `after`; `after2`/`after3` click "Not now" first.
 
 ## Evidence
 
-> Filled by the reviewer.
+Reviewer: fresh context, 2026-12-08, commit `a8af5a55` (code `13f8de56`), `code-review` followed by hand (Risk Low, no security-review),
+`ux-evaluate` run from my own context. Scratch (not in the repo): `/tmp/claude-1000/s/189826984432/scratchpad/rv176/`.
+
+| # | Command / check | Real result |
+|---|---|---|
+| 1 | `(cd web && npm test)` | `Test Files  60 passed (60)` / `Tests  2271 passed (2271)` / `Duration  17.02s` (jsdom prints `Not implemented: Window's focus() method` three times, from `LiveView.jsx:693` `window.focus()`, not from this diff) |
+| 2 | `(cd web && npm run build)` | exit 0 (`vite build` then `check_static.py --write-stamp`; last lines `index-DwTuJwjX.js 548.93 kB`, `✓ built in 255ms`, the usual chunk-size warning); `git status --short` empty after it |
+| 3 | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T176.md main...a8af5a55` | `lane: C2, 10 files, 211 lines, FITS` |
+| 4 | Start safety | Rust `serve` through `env -i` wrapper, temp `HOME`, temp `EASY_PERSONAL_HOME`, `EASY_PERSONAL_AGENT_ROOT` = made-up transcripts, `PATH=<fake bin>:/usr/bin:/bin`; `/proc/1823061/environ` read before the first call: only `HOME`, `EASY_PERSONAL_HOME`, `EASY_PERSONAL_AGENT_ROOT`, `PATH`, `LANG`, `TMUX_TMPDIR`, `GIT_CONFIG_NOSYSTEM`, all under my scratch folder. The installed `easy-brain` was never run. Both servers stopped by PID (1823061, 1959234). |
+| 5 | Every tab at 375 (after, 15 tabs) | `scrollWidth` 375 on all; no element past the right edge outside a scroll frame (the tables of Watch, Scheduled, Usage, Brain are inside `.table-wrap`) |
+| 6 | Top bar at 375 (`getBoundingClientRect`) | Note button `285..351` on all 15 tabs (with and without a scope line); chips `16..336`, none past 375; chip rows: two (button chips h44, text chips h28). Before: chips `385..599` (4 past the edge), Note `165..232` on Changes and `143..209` on Usage |
+| 7 | Top bar at 1280 | Note button x = 549..581 by tab (varies with the 15 px scrollbar and `ingest just now` / `1m ago`), always right before the chips |
+| 8 | Menu at 375 in Chrome (state read one step after each action) | open: `expanded=true focus=SELECT scrim=true sidebar-display=flex` (scrim `block z3 op0.8 375x812`, sidebar z4, top bar z2); scrim click: `expanded=false focus=Menu scrim=false`; Escape: `expanded=false focus=Menu scrim=false`; Tab on the last control: focus on the first (n=25 controls); Tab at 1280 (scrim hidden): not held |
+| 9 | UX-19 real run (made-up open `mcp__claude_ai_Linear__save_issue` call, 14 min) | pill text complete, h56 at 375 (`right=346`, `scrollWidth == clientWidth` 315), h38 at 1280 |
+
+### Red checks (one change reverted at a time in this worktree, tests run, restored with `git checkout -- <file>`)
+
+| Change reverted | Result |
+|---|---|
+| `App.jsx` scrim element removed | `Tests  3 failed \| 78 passed (81)` (dim area, focus hold, Escape) |
+| `App.jsx` focus move on open removed | `2 failed \| 79 passed` |
+| `app.css` `.sidebar` z-index 4 to 3 | `1 failed \| 80 passed` (CSS pin) |
+| `app.css` UX-01 rule `.topbar-scope + .note-control` put back | `1 failed \| 7 passed` (`layout.test.jsx`) |
+| `app.css` UX-03 chip wrap removed | `1 failed \| 7 passed` |
+| `app.css` UX-15 four-tile rule removed | `1 failed \| 7 passed` |
+| `app.css` UX-16 model id `nowrap` back to `anywhere` | `2 failed \| 86 passed` (`layout`, `UsageView`) |
+| `Breakdown.jsx` `cost-cell` class removed | `1 failed \| 79 passed` |
+| `watch.css` min-width 36rem to 44rem | `1 failed \| 7 passed` |
+| `WatchView.jsx` `cost-cell` class removed | `1 failed \| 34 passed` |
+| `app.css` UX-19 pill back to ellipsis | `1 failed \| 7 passed` |
+
+`git status --short` empty after the last restore. Note: the `layout.test.jsx` checks pin CSS source text (jsdom applies no CSS), so they prove a rule exists, not that
+it renders: the real run above is what proves the rendering.
+
+## Demonstration
+
+| | before (`main`, `b9c54268` build) | after (`13f8de56`) | delta | witness |
+|---|---|---|---|---|
+| UX-01 Note at 375, Changes | x 165..232, next to the title | x 285..351, same as Live | fixed place | `shots-before/changes-375-fold.png` vs `shots-after/changes-375-fold.png` |
+| UX-03 chips at 375 | right edges 379, 403, 487, 599; row scrolls | all `<= 336`, two rows | none cut | same pair; metrics `over` 4 vs 0 |
+| UX-15 Usage KPI at 1280 | 3 + a lone "Cache hit ratio" | 2 x 2 (content 688 px < 760 px) | no empty cells | `shots-before/usage-1280-fold.png` vs `shots-after/usage-1280-fold.png` |
+| UX-16 By model / By tool / timeline | `claude-` `sonnet-4-` `5`; cost cut at "Cos" | `claude-sonnet-4-5` on one line; By tool whole, cost wraps; By model scrolls in its half-width card with an edge cue; timeline `claude-sonnet-4-5 · 6 messages` | no word broken | `shots-after/usage-1280.png`, `usage-375.png` |
+| UX-17 Watch table at 1280 | scan: last header cut at "Do..." | 8 columns, all in the card | fits | `shots-after/watch-1280.png` |
+| UX-19 badge at 375 | scan: "...hung or wa..." | whole text on 2 to 3 lines | none cut | `shots-stuck/stuck-375.png` |
+| UX-34 menu at 375 | no dim, focus stays on body | page dimmed, focus in the sidebar, scrim tap and Escape close it, focus back on Menu | as AC 6 | `shots-after/menu-375-fold.png`, row 8 above |
+
+### UX verdict (`ux-evaluate`, every image opened with Read; Chrome headless, 375x812 and 1280x900, made-up data)
+
+| # | Finding / check | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|
+| UX-01 | Note place | 375 / 1280 | pass | `shots-after/changes-375-fold.png`, `usage-1280-fold.png` | 375: fixed at 285..351 on all tabs. 1280: right before the chips (x moves 549..581 by scrollbar and chip text, unchanged from before) |
+| UX-03 | chips | 375 | pass | `shots-after/changes-375-fold.png`, `live-375-fold.png` | two rows, nothing cut. Top bar is taller (see P3-3) |
+| UX-15 | KPI strip | 1280 / 375 | pass | `usage-1280-fold.png`, `usage-375.png` | 2 x 2 and 1 column, no lone tile |
+| UX-16 | tables, timeline | 375 / 1280 | pass | `usage-1280.png`, `usage-375.png` | ids whole; By model and By tool scroll in their frame at 375 with a cue (allowed by AC 4); By model also scrolls at 1280 in its half card (the Supervisor's cut list) |
+| UX-17 | Watch table | 1280 | pass | `watch-1280.png` | all columns visible; headers wrap, names do not |
+| UX-19 | attention badge | 375 / 1280 | pass | `stuck-375.png` | complete text wrapped |
+| UX-34 | drawer | 375 | pass | `menu-375-fold.png` | dim visible, drawer above it; at 1280 no dim |
+| B-a | primary action in view | both | pass | `live-375-fold.png` | "New session" in view |
+| B-b | hierarchy | both | pass | `usage-1280.png` | title, content, secondary |
+| B-c | spacing / alignment | both | pass | `changes-375-fold.png` | consistent top bar; scope line still cut at 1280, see P3-4 (`fail (older)`) |
+| B-d | 44 px targets at 375 | 375 | pass | `shots-after/metrics.json` | only text rows or inputs under 44 px on Live row, Memory, Agents, Settings, Usage project row; same kind before; text chips are not buttons |
+| B-e | readable text | both | pass | all | no new colour, tokens only |
+| B-f | states | both | not checked | n/a | no state is changed by this task |
+| B-g | feedback | both | not checked | n/a | no action added |
+| B-h | 375 designed for the phone | 375 | pass | all 15 tabs, `scrollWidth` 375 | nothing cut outside scroll frames |
+| B-i | one visual language | both | pass | all | no new colour |
+
+ux-evaluate: 14 pass, 0 fail, 2 not checked (B-f, B-g, not in scope of a layout task), 0 not checkable. Overall: pass.
 
 ## Findings
 
-> Filled by the reviewer.
+Acceptance Criteria: 1 pass (P3-5 note), 2 pass, 3 pass, 4 pass, 5 pass, 6 pass. Findings UX-01, 03, 15, 16, 17, 19, 34 all reproduced on `main` and fixed; none "not reproduced". Success rows 1 to 4 met (row 4: `scrollWidth` 375 on every tab; the 44 px rule holds for buttons). Files outside the guide's predicted list (`Breakdown.jsx`, `watch.css`) are not on the must-not-touch list; `lane_check` says FITS.
+
+### P0
+None.
+
+### P1
+None.
+
+### P2
+None.
+
+### P3
+
+| ID | File:line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| P3-1 | `web/src/App.jsx:336-339` | Choosing a view in the open drawer closes it but leaves focus on the now hidden button: real run `focus=BODY` after choosing Usage (`shots-menu3/log.txt`). Scrim tap and Escape return focus to Menu; this path does not | 100 | Optional: give focus to the Menu button here too |
+| P3-2 | `web/src/App.jsx:242-256` | The key handler is on the `<aside>`, so it only fires with focus inside the sidebar. After a tap on a non-focusable part of the drawer, Tab and Escape do nothing, and the `!contains(activeElement)` branch cannot run (event comes from inside). Not exercised by any test | 75 | Optional: listen on `document` while the drawer is open, or drop the dead condition |
+| P3-3 | `web/src/app.css` (chip media query) | The sticky top bar at 375 grows from 113 to 145 px (no scope line) and from 139 to 171 px (scope line): 18 to 21 % of an 812 px phone. AC 2 allows it ("wrap or fold"); the Supervisor's cut list already notes `brain.css` `scroll-margin-top: 8.5rem` | 100 | Accept, or fold the chips into one row later (owner choice) |
+| P3-4 | `web/src/app.css` `.topbar-scope` (older, not caused by the diff) | `fail (older)`: on scoped tabs at 1280 the scope line is cut with an ellipsis ("scope: All workspaces · A..."), identical before and after | 100 | New finding for a later UX ticket, not for T176 |
+| P3-5 | `web/src/app.css:123` | AC 1 says "one fixed place ... at both widths": at 375 it is fixed (285..351); at 1280 it stays glued to the chips and moves 549..581 with the scrollbar and the `ingest just now` / `1m ago` text. Judged a pass (same as the owner's tabs without a scope line before) | 100 | Note only |
+| P3-6 | `web/src/app.css:321`, `web/src/layout.test.jsx` | The UX-15 rule is global and keyed on tile count only (Usage 4 tiles; Kit UI strip has 5 and Brain 3, so neither is hit today), with a `* 999` clamp trick. The new tests pin CSS source text by regex, so they break on a reformat and cannot prove rendering | 75 | Accept: jsdom has no CSS; the real run covers it |
+
+### Needs validation
+
+| File | Line | Lead | Missing fact | Safe check |
+|---|---|---|---|---|
+| `web/src/app.css` | 321 | `:has()` and `clamp()` with `%` inside `grid-template-columns` render the 2 x 2 / 4 x 1 strip | Only Chrome was run | Open Usage at 375, 700 and 1280 in Firefox and Safari |
+
+### Cut list check
+
+The Supervisor's four cut-list items (timeline start time wrap, Brain three-tile strip, `scroll-margin-top`, By model scrolling in a half card) touch no Acceptance Criterion: AC 3 is about the Usage strip, AC 4 allows a scroll frame with a cue. Not a hole.
+
+### Process notes
+
+An old headless Chrome (PID 3460887 and its renderers, profile `.../scratchpad/ux/prof-uHVBZ1`, port 9740, running 1 h 31 min) from the Supervisor's earlier run is still alive; I did not start it and did not stop it. Mine are all gone (profile folders under `rv176/ux` removed by the driver).
+
+**Verdict: PASS** (P0 0, P1 0, P2 0, P3 6, Needs validation 1)
