@@ -142,10 +142,10 @@ Reproduce on a server started with a temp `HOME`, a fake `easy-brain` in it, `PA
 
 ## Completion Checklist
 
-- [ ] Problems table filled before any fix
-- [ ] Implementation done, test first
-- [ ] `code-review` and `security-review` run (Medium)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T170.md`
-- [ ] Auto verify run passed
-- [ ] easy-brain needs (if any) written in the review file and reported
-- [ ] New learnings flagged to the Supervisor
+- [x] Problems table filled before any fix
+- [x] Implementation done, test first
+- [x] `code-review` and `security-review` run (Medium)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T170.md`
+- [x] Auto verify run passed
+- [x] easy-brain needs (if any) written in the review file and reported
+- [x] New learnings flagged to the Supervisor
