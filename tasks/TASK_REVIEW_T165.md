@@ -155,3 +155,20 @@ The Supervisor's 13 rows hold on my run (first section, one item per question an
 Counts: P0 0, P1 1, P2 1, P3 4.
 
 Reviewer: T165 FAIL on 3704e3fe
+
+---
+
+## Supervisor's fixes after the first review (FAIL on `3704e3fe`)
+
+Test first: 4 new cases in "says what is not known" (a question file that cannot be read, open questions not listed, `loop.json`
+not readable, the loop's count above the items), the `questions/` case now on a report that names nothing, and the "gone" test ends with a
+read: `Tests  5 failed | 163 passed (168)` before the change, `168 passed` after. Full `npm test`: `Tests  2242 passed (2242)`; build exit 0.
+
+| Finding | Answer |
+|---|---|
+| P1 `NeedsMe` says "Nothing waits" while *Needs you* does not | fixed: `unknown` now also says unread question files, open questions not listed, a `loop.json` that cannot be read, and the loop's count when it is above the items |
+| P2 `PRD.md` FR-143 does not name Needs me | fixed: one sentence in FR-143 |
+| P3 the `questions/` case could not fail | fixed: its fixture is a report that names nothing |
+| P3 Enter `onKeyDown` repeats the button | kept: it lets the guide's SC 3 (Enter, page test) be checked in jsdom; `preventDefault` stops the second activation in a browser |
+| P3 the "gone" note stays after a read | fixed: the next read ends it |
+| P3 `:focus`, not `:focus-visible` | kept: the guide's UI row asks for a visible ring on the target after a click |

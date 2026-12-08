@@ -1235,6 +1235,9 @@ describe('the approval box (T149, FR-149)', () => {
       found.mockRestore()
       expect(within(me()).getByRole('status')).toHaveTextContent('Q1 · a · T5 is gone from the page.')
       expect(screen.getByRole('heading', { name: /^Needs you/ })).toHaveFocus()
+      await act(async () => stub(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: [] }))) // a new answer, as each real read gives
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+      expect(within(me()).queryByRole('status')).toBeNull() // the next read ends the note
     })
 
     it('says "Nothing waits for you." only when all can be read and nothing waits', async () => {
@@ -1243,8 +1246,13 @@ describe('the approval box (T149, FR-149)', () => {
       expect(items()).toEqual([])
     })
 
+    const quiet = withReport({ text: 'a: x' }) // a report that names nothing that waits
     it.each([
-      ['questions/', { questions: { status: 'missing' } }, 'No data: easy-brain has not written questions/ yet.'],
+      ['questions/', { ...quiet, questions: { status: 'missing' } }, 'No data: easy-brain has not written questions/ yet.'],
+      ['a question file', { ...quiet, questions: listed([], { unread: 1 }) }, '1 question file cannot be read.'],
+      ['the questions not listed', { ...quiet, questions: listed([], { open: 2 }) }, '2 more open questions are not listed here.'],
+      ['loop.json', { ...quiet, loop: { status: 'unreadable' } }, 'Cannot be read: loop.json is damaged'],
+      ['what the loop counted', withReport({ text: 'a: x' }, { waiting: 2 }), 'The last report counts 2 things that wait for you; not all are listed here: read the last report.'],
       ['checkpoint.json', { checkpoint: { status: 'unreadable' } }, 'Cannot be read: checkpoint.json is damaged'],
       ['the cut report', { checkpoint: { ...brain().checkpoint, report: { text: 'a: x', lines: null, cut: true, hidden: false } } }, 'Only the first 4,000 characters of the last report were read.'],
     ])('says what is not known when %s cannot be read whole', async (_, over, said) => {

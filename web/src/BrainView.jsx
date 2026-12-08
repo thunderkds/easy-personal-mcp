@@ -825,11 +825,20 @@ function waitingItems({ questions, checkpoint }, repos) {
  * question. A click or Enter brings its card or line into view and gives it the focus; answers stay in *Needs you*. It reads nothing itself.
  */
 function NeedsMe({ data, repos }) {
-  const { questions, checkpoint } = data
+  const { questions, checkpoint, loop } = data
   const [gone, setGone] = useState(null)
+  useEffect(() => setGone(null), [data]) // the next read ends the note
   const items = waitingItems(data, repos)
+  const ok = questions.status === 'ok'
+  const more = ok ? questions.open - (questions.list ?? []).filter(waitsForMe).length : 0
+  const counted = loop.status === 'ok' ? loop.waiting ?? 0 : 0
+  // all that is not known, as in *Needs you*: "Nothing waits" only when none of it is said
   const unknown = [
-    questions.status !== 'ok' && why(questions.status)[1]('questions/'),
+    !ok && why(questions.status)[1]('questions/'),
+    ok && questions.unread > 0 && `${questions.unread} question ${questions.unread === 1 ? 'file' : 'files'} cannot be read.`,
+    more > 0 && `${more} more open ${more === 1 ? 'question is' : 'questions are'} not listed here.`,
+    loop.status !== 'ok' && why(loop.status)[1]('loop.json'),
+    counted > items.length && `The last report counts ${counted} ${counted === 1 ? 'thing that waits' : 'things that wait'} for you; not all are listed here: read the last report.`,
     checkpoint.status !== 'ok' && why(checkpoint.status)[1]('checkpoint.json'),
     checkpoint.status === 'ok' && checkpoint.report?.cut && 'Only the first 4,000 characters of the last report were read.',
   ].filter(Boolean)
