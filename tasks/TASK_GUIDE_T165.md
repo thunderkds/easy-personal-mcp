@@ -149,9 +149,9 @@ Page tests first, red before the code, with mocked `GET /api/brain` data. Then t
 
 ## Completion Checklist
 
-- [ ] Implementation done, test first
-- [ ] `code-review` run (Risk Low: no `security-review`)
-- [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T165.md`
-- [ ] The UI Evidence rows are filled
-- [ ] Auto verify run passed
-- [ ] New learnings flagged to the Supervisor
+- [x] Implementation done, test first (red `d54fbb30`, code `d020caaa`, fixes `2930fdf8`, `b3a54f9a`)
+- [x] `code-review` run (Risk Low: no `security-review`): third fresh review PASS on `b3a54f9a` (`5435e523`)
+- [x] Verification Command passes, output in `tasks/TASK_REVIEW_T165.md`
+- [x] The UI Evidence rows are filled
+- [x] Auto verify run passed (`5435e523`, row `21cb2117`)
+- [x] New learnings flagged to the Supervisor (`memory/learnings.md`, `aa2baa5a`)
