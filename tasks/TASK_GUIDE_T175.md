@@ -82,6 +82,9 @@ The owner, 2026-12-08, via the brain: "from the repos in the personall, allow us
 
 > See `tasks/TASK_REVIEW_T175.md`.
 
+- **BEFORE** (from the base commit `b9c54268`, not captured live before the change — the Supervisor missed that step): the Workspaces cards have no Add-ons part, and `/api/repos/addons` is no route (the server's 404 fallback); adding easy-ui or easy-memory to a repo meant typing `claude mcp add` in that repo by hand.
+- **AFTER**: see the Supervisor's real run in `tasks/TASK_REVIEW_T175.md`.
+
 ---
 
 ## UI / Design Acceptance Criteria
