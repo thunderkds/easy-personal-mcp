@@ -9,11 +9,11 @@
 ## Board
 
 ### Todo
-- [ ] **T165** — Brain page: a "Needs me" list at the top, each item a link to its card or report line | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T165.md` (2026-12-08); Depends on none; owner's words 2026-12-08 via the brain: "let adding the block in the top that list out every Need me"; page only, no new route or data; added by the Supervisor; the brain starts it in its own window
 - [ ] **T164** — Add a note button: the page adds a note through the owner's own easy-note | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T164.md` (2026-12-08); Depends on none; owner's words 2026-12-08: "just a button, cause I am running the easy note already"; runs `easy-note add -- <text>`, no note store; added by the Supervisor
 - [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | no guide yet; Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
+- [ ] **T165** — Brain page: a "Needs me" list at the top, each item a link to its card or report line | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T165.md` (2026-12-08); Depends on none; owner's words 2026-12-08 via the brain: "let adding the block in the top that list out every Need me"; page only, no new route or data; added by the Supervisor; the brain starts it in its own window | started 2026-12-08 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T165`, branch `T165` from `main` (`42c015f2`)
 
 ### Ready for Review
 
