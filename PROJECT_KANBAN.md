@@ -12,9 +12,9 @@
 - [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | no guide yet; Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
-- [ ] **T164** — Add a note button: the page adds a note through the owner's own easy-note | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T164.md` (2026-12-08); Depends on none; owner's words 2026-12-08: "just a button, cause I am running the easy note already"; runs `easy-note add -- <text>`, no note store; added by the Supervisor
 
 ### Ready for Review
+- [ ] **T164** — Add a note button: the page adds a note through the owner's own easy-note | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T164.md` (2026-12-08); Depends on none; owner's words 2026-12-08: "just a button, cause I am running the easy note already"; runs `easy-note add -- <text>`, no note store; added by the Supervisor; review PASS on df0d876a by a fresh reviewer (round 2, 467cdc30)
 
 ### Done
 - [x] **T158** — The verify recipe never reads the owner's real agent folders: a throwaway `HOME` and an empty `EASY_PERSONAL_AGENT_ROOT` for every start of the app | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T158.md` (2026-12-04); Depends on none; found in the verify runs of T150 and T156; owner's yes 2026-12-04; added by the brain; merged `994f3583` by the brain (the [admin] merge gate refused this worktree session); review PASS on `68df2b20` (`9875df49`), auto verify pass on `d84e51b5` (`432d2adc`). Not pushed
