@@ -10,13 +10,14 @@
 
 ### Todo
 - [ ] **T179** — UX fixes 4 — one look for actions, sections and filters | Supervisor | C2 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T179.md` (2026-12-08); Depends on T178; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-13, 14 (part), 23, 24, 32; added by the Supervisor
-- [ ] **T178** — UX fixes 3 — empty states that say what to do next, with a link or button | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T178.md` (2026-12-08); Depends on T177; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-07 (part), 08, 09, 11, 12, 31; added by the Supervisor
 - [ ] **T174** — Board tab — move a task to another column by drag or "Move to…", only where the kit flow allows | Supervisor | C3 | Risk: High | P2 | guide `tasks/TASK_GUIDE_T174.md` (2026-12-08); Depends on none; owner request 2026-12-08 via the brain, (f) board moves; amends PRD FR-037; waits for owner decisions D1-D2; tag [ticket]; added by the Supervisor
 - [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | no guide yet; Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
 
 ### Ready for Review
+
+- [ ] **T178** — UX fixes 3 — empty states that say what to do next, with a link or button | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T178.md` (2026-12-08); Depends on T177; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-07 (part), 08, 09, 11, 12, 31; added by the Supervisor
 
 ### Done
 - [x] **T167** — Workflow 2 — the names the app already knows as options in the flow editor | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T167.md` (2026-12-08); Depends on T166; owner request 2026-12-08 via the brain, (a) workflow: seen names from the store; added by the Supervisor | started 2026-12-09 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T167`, branch `T167` from `main` (`1228927e`) | Ready for Review 2026-12-09: second review PASS on `3467e3cb` by a fresh reviewer (0 P0, 0 P1; P2 FR-120 text left for the owner, P2 live-buffer-only skills/agents accepted), first review PASS on `21051c6b` (its P2 `sub-agent` placeholder fixed); Supervisor code-review and security-review no open finding; owner widened DDR-0004 (2026-12-09); `tasks/TASK_REVIEW_T167.md`; rust 1664 passed (1 known worktree-only), web 2349 of 2349, leak 0 hits | auto verify pass on `0ad7e3ea` (hook row committed `0eabb332`); merged into `main` as `0bd5d3a5` by the brain (owner allowed) after two merges of main into the branch (`8ad962d0`: third review PASS, verify pass on `95de9537`; `5aff679e`: fourth review PASS `2710b9cd`, verify pass on `3a66eb12` `142da83c`) | Done 2026-12-09. Not pushed
