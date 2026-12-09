@@ -291,3 +291,37 @@ No security finding and no `needs_validation` lead.
 | 5 | `leak_rust.py` knows the route | pass | `API_CALLS` and two `GUARD_CALLS`; 0 hits |
 
 Verdict: PASS (no P0 or P1. The first review's `sub-agent` P2 is fixed and tested. The amendment text in DDR-0004, PROJECT_SPEC, FR-081 and `decisions.md:57` matches what the code sends. One new P2 for the Supervisor: FR-120's text does not mention the route that three documents cite it for; a one-clause edit)
+
+---
+
+## Supervisor on the second review
+
+- P2 FR-120 text does not describe `GET /api/kit/flow-names`: accepted for this merge; one clause for FR-120 ("the fields also
+  offer the names of `GET /api/kit/flow-names`: the kit's, the live tail's labels, the store's tool names and Bash first words")
+  is left for whoever next edits FR-120, because any PRD change now would need a third review. ⚠ for the owner.
+- P2 live-buffer-only skills/agents: accepted (owner decision, DDR-0004 amendment).
+- P3 no planted live-label canary in `leak_rust.py`: accepted, optional follow-up (`/api/live` was in the same position).
+- The stray `easy-personal-rs serve` (pid 743995) was the Supervisor's cut-short debug rig run; stopped.
+
+## Demonstration
+
+- BEFORE (`main` `1228927e`, T166): the editor's list fields offer only the values the flows hold; the form asks the server
+  for `/api/workspaces` only (T166 test `offers the values every flow holds … no new request` on `main`). No skill used in a
+  session but in no flow can be picked; it must be typed. No screenshot was taken before the change.
+- AFTER (`731286a2`, rig `t167rig/run.sh`): `GET /api/kit/flow-names` gives `skills` 20 (19 kit + `t167-live-skill` from a live
+  call), `agents` 7 (+ `t167-live-agent`), `tools` 14 (+ `Agent`, `Skill` from the stored line); the New flow > Skills list
+  shows 20 sorted options (`skills-1280.png`).
+- DELTA: one more option source; nothing stored; the form makes one more GET.
+- WITNESS: page tests `adds the seen names …`, `keeps the flows' values …`; route tests `flow_names_*`; core tests `flow_names::*`.
+
+## Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/src/flow_names.rs` (6 tests), `rust/crates/app/src/api_tests.rs` `flow_names_*` (3), `web/src/FlowEditor.test.jsx` T167 tests (3) and the changed T166 options test |
+| tests | ☑ pass | on `3467e3cb` (second reviewer): `cargo fmt --check` ok; clippy clean; `cargo test --workspace --no-fail-fast` 1664 passed, 1 failed (`edge_store_python_values`, worktree-only; `ok` on the main checkout's manifest); leak check `0 hits over 42 canaries, 1623 surfaces`; `npm test` `Test Files 63 passed (63)`, `Tests 2349 passed (2349)`; `npm run build` ok |
+| verify | ☐ | |
+| UI: Visual regression | ☑ pass | the editor layout is T166's `PickList`; only the option count changes (`skills-1280.png`, `agents-375.png` read) |
+| UI: Design-system compliance | ☑ N/A | no CSS or markup change in this task |
+| UI: Responsiveness | ☑ pass | `scrollWidth 375` at 375 and `1265` at 1280 in the rig |
+| **Companion score (easy-verifier)** | ☑ N/A | not run (C2; the score skill is optional) |
