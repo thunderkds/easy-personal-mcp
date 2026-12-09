@@ -111,3 +111,21 @@ the wider rule changes none of them. Stale-reference sweep: no doc names the old
 | 3 | P3 | `web/src/ChangesView.jsx` | the `Project` picker lists repos; the page's own notes still say "repository" | 75 | left: cut list |
 
 No HTML report rendered (as T178: no recent task keeps one in `reports/`). 0 P0, 0 P1, 0 P2, 3 P3 (left).
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | Make `.solid` a page-wide rule (`main button.solid:not(:disabled)`) and put it on the four named main actions only | RULE | the guide's AC1 names `.solid` and the four actions; other `.primary` buttons are not a screen's main action |
+| 2 | Board shows the Closed column as `Closed, will not do`; the kit status name stays | RULE | the guide's AC3 ("column names without double brackets"); FR-037 parsing unchanged; FR-038 note left to the owner (P3) |
+| 3 | One project open: the Run reason is one page line; All projects: per card | SIMPLER OPTION | with one project every card has the same reason; in All projects the reasons differ |
+| 4 | Workspaces card: New session is the main button (`.primary`), Open when there is no New session; `.solid` stays for + Add workspace | SIMPLER OPTION | one filled button per screen (guide UI table), one marked button per card (AC5) |
+| 5 | Changes' picker label `Repository` → `Project` | RULE | the guide's AC4 ("one word, Project") |
+| 6 | No HTML report kept in `reports/` | FACT | as T178 and recent tasks; findings are in this file |
+| 7 | Real run on a copy of the parity store with made-up data, T167's server build | SIMPLER OPTION | the scan's seed scripts were gone; no server change in T179 |
+
+Memory: `memory/learnings.md` — 2026-12-09 T179 entry (filled real-run rig from the parity store, `## Board` heading; a reason every card shares is said once)
