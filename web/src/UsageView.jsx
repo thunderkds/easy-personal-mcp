@@ -19,7 +19,7 @@ const MINUTE_MS = 60000
 
 /**
  * `since` for a window of `days` ending now, rounded down to the whole minute (ISO, UTC), so every request of
- * one Usage load and the side rail's Cache reuse card ask the same question with the same URL (NFR-013).
+ * one Usage load and the side rail's Cache hit ratio card ask the same question with the same URL (NFR-013).
  */
 export function sinceOf(days, now = Date.now()) {
   return new Date(Math.floor((now - days * DAY_MS) / MINUTE_MS) * MINUTE_MS).toISOString()
@@ -150,7 +150,7 @@ function Widgets({ summary, day, previousRead, period }) {
           previous={usdOf(previous?.api_equivalent_cost)}
           waiting={waiting}
           spark={usd}
-          sparkLabel={`${perDay('API-equivalent cost', usd, (n) => `$${n.toFixed(2)}`)}${abstained.length ? `, abstained: ${abstained.join(', ')}` : ''}`}
+          sparkLabel={`${perDay('API-equivalent cost', usd, (n) => `$${n.toFixed(2)}`)}${abstained.length ? `, price not known for ${abstained.join(', ')}` : ''}`}
         />
         <section className="kpi kpi-cache" aria-labelledby="h-cache-ratio">
           <h2 id="h-cache-ratio" className="kpi-name">Cache hit ratio</h2>

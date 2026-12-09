@@ -433,7 +433,7 @@ function WorkspaceForm({ workspace, data, act, onBack }) {
                 id="ws-color"
                 ref={refs.color}
                 value={color}
-                placeholder="#0b5fd6"
+                placeholder="#rrggbb"
                 aria-invalid={errors.color ? 'true' : undefined}
                 aria-describedby={described('ws-color', 'Optional. Format #rrggbb, or pick one.', errors.color)}
                 autoComplete="off"

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getDiff, getJson } from './api.js'
-import { fmt } from './format.js'
+import { fmt, readAtText } from './format.js'
 import Loading from './Loading.jsx'
 import { NO_SCOPE } from './Scope.jsx'
 import { folderName } from './SessionPanel.jsx'
@@ -250,7 +250,7 @@ function Repo({ source, round }) {
   const readAt = Math.min(...answers.map((a) => a.at ?? Infinity))
   const read = (
     <p role="status" className="muted">
-      {answers.some((a) => a.busy) ? 'Reading again…' : `Read at ${new Date(readAt).toLocaleTimeString()}`}
+      {answers.some((a) => a.busy) ? 'Reading again…' : readAtText(readAt)}
     </p>
   )
   if (repo.status === 'error') {

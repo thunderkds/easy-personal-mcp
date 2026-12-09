@@ -228,6 +228,15 @@ describe('empty states (AC7)', () => {
     expect(within(c).getByRole('heading', { name: 'Repos not in a workspace (0)' })).toBeInTheDocument()
   })
 
+  it('T177 UX-10: no repo in any workspace and none outside one: "No repos with usage yet."', async () => {
+    const bare = { workspaces: workspacesFull.workspaces.map((w) => ({ ...w, repos: [] })) }
+    stub({ unassigned: { repos: [] }, workspaces: bare })
+    render(<WorkspacesView />)
+    const c = await card()
+    expect(await within(c).findByText('No repos with usage yet.')).toBeInTheDocument()
+    expect(within(c).queryByText('Every repo with usage is in a workspace.')).toBeNull()
+  })
+
   it('the last row leaving shows the empty text', async () => {
     stub({ unassigned: { repos: [repo('idea-ladder')] } })
     render(<WorkspacesView />)

@@ -208,7 +208,7 @@ describe('plan limits (AC1)', () => {
   it('says so when there is no Claude account', async () => {
     stub({ '/api/limits/history': { interval_s: 60, accounts: [] } })
     render(<WatchView />)
-    expect(await screen.findByText('No Claude account yet.')).toBeInTheDocument()
+    expect(await screen.findByText('No plan limits yet.')).toBeInTheDocument() // T177 UX-05: the rail's words for the same state
   })
 })
 

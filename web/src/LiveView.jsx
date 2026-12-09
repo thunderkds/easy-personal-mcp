@@ -227,7 +227,7 @@ function group(entries, held = null) {
 
 function Totals({ total }) {
   // Cost is shown like the Usage view: an unknown price is named, never added in as $0.
-  const cost = { usd: total.unpriced && total.cost === 0 ? null : total.cost, abstained_models: total.unpriced ? ['unknown price'] : [] }
+  const cost = { usd: total.unpriced && total.cost === 0 ? null : total.cost, abstained_models: total.unpriced ? ['some sessions'] : [] }
   return (
     <dl className="live-totals">
       <div>

@@ -88,5 +88,5 @@ it('marks the active nav item and the active period button at the default load',
   expect(within(period).getByRole('button', { name: 'Last 7 days' })).toHaveAttribute('aria-pressed', 'true')
   expect(within(period).getByRole('button', { name: 'Last 30 days' })).toHaveAttribute('aria-pressed', 'false')
   // The cache hit ratio KPI has its own class to hook the accent value and the glow bar.
-  expect(screen.getByRole('region', { name: 'Cache hit ratio' })).toHaveClass('kpi-cache')
+  expect(within(screen.getByRole('main')).getByRole('region', { name: 'Cache hit ratio' })).toHaveClass('kpi-cache') // the rail card has the same name (T177 UX-04)
 })
