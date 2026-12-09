@@ -165,6 +165,20 @@ Verify row (Stage 5): left for `/verify`, not ticked here.
 
 Verdict: PASS
 
+## Auto decisions
+
+Mode: auto
+1. easy-ui is the fixed HTTP entry `{"type": "http", "url": "http://localhost:8765/mcp"}`, "not running" by a connect to `127.0.0.1:8765`, On still allowed — RULE: tasks/TASK_GUIDE_T175.md § Decisions (D3, the owner's answer in this session, 2026-12-08)
+2. easy-memory is the first executable `easy-memory` on `PATH`, `~/.cargo/bin`, `~/.local/bin`, run with `serve`; none = "not installed" — RULE: tasks/TASK_GUIDE_T175.md § Decisions (D4, the owner's answer in this session, 2026-12-08)
+3. `claude` keeps this app's environment as it is (`CLAUDE_CONFIG_DIR` not removed), so the reviewed code stays unchanged — DEBATED: (a) keep the environment, by resolve-question Decide rule 2 (both options undoable and keep all data; (a) is the smaller change and matches D2 "Account: not needed"); no opened Citation shows (b) is necessary: `claude_cli.rs:119` removes the variable because that path picks an account (Advocate 1: (b) remove `CLAUDE_CONFIG_DIR`, the default account, deterministic across tray and terminal starts; Advocate 2: (b) remove it, the one route that breaks the app's "default = removed" rule, and it seals the test; Advocate 3: (a) keep it, no change, a removal is a hidden account choice and could create `~/.claude.json` for an owner who only uses config folders) ⚠ decided for you — please review
+4. The Demonstration BEFORE is written from the base commit `b9c54268`, not captured live before the change (missed) — RULE: tasks/TASK_GUIDE_T175.md § Demonstration (the BEFORE must describe the state before the change)
+5. FR-159 renumbered to FR-160 (`693342fb`) — FACT: PRD.md:261 on main "| FR-159 | (Scheduled jobs, T172, DDR-0013" (T172 merged first; branch T174 adds no FR)
+6. `companion-setup` asked nothing and installed nothing — RULE: `docs/claude-md/tracks.md` `### Every user stop and its auto rule` row 5
+7. The reviewer's P3 findings (repo by index, command rebuilt at POST, test stand-in config files) are left as suggestions — RULE: .claude/skills/code-review/SKILL.md "Present P2/P3 fixes as suggestions only."
+Checks: tests `cd rust && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace --no-fail-fast` — fmt 0, clippy 0, 1631 passed, 1 failed (`edge_store_python_values`, the known hidden-folder worktree failure, passes on main `7c757e60`); leak `parity/leak_rust.py` — 0 hits over 42 canaries, 1588 surfaces; web `npm test && npm run build` — 2266 passed, build 0; reviews code-review — 0 P0/P1, 2 P2 (open checks, not code), 3 P3; security-review — no finding at confidence 8 or above; Reviewer: T175 — PASS on `dfe22b6a` (`f343a58d`); real run of the built app with a fake `claude`, temp `HOME`/store, throwaway repo — printed GET 200 with both add-ons, On/Off 200, refusals 400/404/403, only `.mcp.json` written (auto-checked, not /verify)
+Memory: memory/learnings.md — "2026-12-09 — repo add-ons: project-scope `claude mcp`, a real-`claude` check the gate refused, and two tickets on one FR number (T175)"; auto memory pre-bash-gate-false-match.md — the T175 refusals added
+Not done: merge (yours; `PRD.md` and the board will conflict with T172's FR-159 row at the same place, keep both rows); auto verify: ☑ pass (session 5ef09945-3cbc-4469-bcad-6a91ba9851f8, commit e7b459faf06c, log .claude/verify-runs/T175-e7b459faf06c.log); the real `claude` run on throwaway folders (SC 5, the review's P2; the `pre_bash` hook refused it in this session) — yours: `sh /tmp/claude-1000/s/441998103902/scratchpad/t175-real-claude.sh`; ux-evaluate screenshots at 375px and 1280px (review P2); companion-setup: nothing installed, offer not asked — yours to choose (/companion-setup)
+
 ## Evidence
 
 | Check | Result | Notes / output snippet |
