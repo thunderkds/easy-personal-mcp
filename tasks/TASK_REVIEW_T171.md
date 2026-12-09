@@ -149,6 +149,34 @@ Real run, built page of this commit, one open question (`/tmp/claude-1000/s/4682
 Sideways 0 everywhere; no control under 44 px at 375. Still seen: at 375x667 the cards area (114 px) shows *Questions 1* and its note;
 the question and its options are one scroll inside the cards. At 1280x720 the first option is also one scroll inside the cards.
 
+## Supervisor's fix round after the third review of `3f346ef0` (FAIL, two P1)
+
+Test first: 3 new tests red (`Tests  3 failed | 22 passed (25)`), the scroll-margin test red on its own (`1 failed`), then green.
+- P1-1 (the jump): a Needs me target inside the chat's cards area scrolls that area to the card (`area.scrollTop`), then brings the area
+  in (`block: 'nearest'`); the area has the same `scroll-margin-top` as the other jump targets, so it stops under the top bar. One old
+  T165 test changed for this place: the last two `scrollIntoView` calls are the card, then its area (3 calls in all, not 2); the focus
+  assertions are unchanged.
+- P1-2 (log 18 px): "cards first" now hangs on `brain-asks`, set only while a question waits (`waitsForMe`), never on `:not(:empty)`
+  (NeedsYou always draws its card). With a question on a laptop the cards have an 8rem floor and the log 4rem; on a phone the log gives way
+  and the cards have no floor (the room is theirs already).
+- P2 (not known): the phone links row is `nowrap` and a long count wraps inside its button. P3: the dead confirm rule and its test are gone.
+- `npm test` `Test Files 61 passed (61)`, `Tests 2299 passed (2299)`; build ok. No Rust change.
+
+Real run, built page of this commit; rig `t1` (one open question) and `t2` (the same with `Q1.json` moved aside: no question, loop counts
+2, so *Needs me: not known*). Drivers `load2.mjs`, `jump.mjs` in `/tmp/claude-1000/s/468204840835/scratchpad/rig/`; images `shots12/`,
+`shots12b/` (read).
+
+| Window | question open: log / cards / box | no question: log / cards / box | box in view at load | Needs me jump: card on screen, first option |
+|---|---|---|---|---|
+| 1280x900 | 336-430 / 442-716 / 728-851 | 336-589 / 601-716 / 728-851 | yes, both | card 91-329 under the bar, option 168-212 in view |
+| 1280x720 | 336-400 / 412-540 / 552-675 | 336-432 / 444-536 / 548-671 | yes, both | card 76-314, area 76-204, option 153-197 in view |
+| 375x812 | 377-441 / 449-643 / 651-809 | 377-500 / 508-643 / 651-809 | yes, both | card at 136 (under the bar) with its question; option one scroll in the area |
+| 375x667 | 377-377 / 385-499 / 507-665 | 377-473 / 481-499 / 507-665 | yes, both | card at 136 with its question; option one scroll in the area |
+
+Header with *Needs me: not known* at 375: three rows (217-365), as with a number. A header confirm step: no overlap at any size. Sideways
+0 everywhere; no control under 44 px at 375. Still seen: on a 375 phone the card's head and question take 142 px, so with the box and the
+header in view an option is one scroll inside the cards area (114 px at 667, 194 px at 812).
+
 ## Evidence
 
 Reviewer: fresh context, commit `e1dd51eb74f5d7aaf88a165659ae6198e484ae0d` (branch T171, tree clean at start). Scratch: `/tmp/claude-1000/s/468204840835/scratchpad/qa/`
