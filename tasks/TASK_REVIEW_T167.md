@@ -321,7 +321,7 @@ Verdict: PASS (no P0 or P1. The first review's `sub-agent` P2 is fixed and teste
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/src/flow_names.rs` (6 tests), `rust/crates/app/src/api_tests.rs` `flow_names_*` (3), `web/src/FlowEditor.test.jsx` T167 tests (3) and the changed T166 options test |
 | tests | ☑ pass | on `3467e3cb` (second reviewer): `cargo fmt --check` ok; clippy clean; `cargo test --workspace --no-fail-fast` 1664 passed, 1 failed (`edge_store_python_values`, worktree-only; `ok` on the main checkout's manifest); leak check `0 hits over 42 canaries, 1623 surfaces`; `npm test` `Test Files 63 passed (63)`, `Tests 2349 passed (2349)`; `npm run build` ok |
-| verify | ☑ pass | auto-run by hook, session aa77d432-3dc1-469e-971f-a93ee6180a9a, commit 0ad7e3ea34b16d1ecdd0261d34f78478c213ecf4, log .claude/verify-runs/T167-0ad7e3ea34b1.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T167.jsonl |
+| verify | ☐ | |
 | UI: Visual regression | ☑ pass | the editor layout is T166's `PickList`; only the option count changes (`skills-1280.png`, `agents-375.png` read) |
 | UI: Design-system compliance | ☑ N/A | no CSS or markup change in this task |
 | UI: Responsiveness | ☑ pass | `scrollWidth 375` at 375 and `1265` at 1280 in the rig |
@@ -401,3 +401,10 @@ confidence 8 or more.
 
 Verdict: PASS (no P0 or P1; the merge keeps T167 and T169 whole in `FlowEditor.jsx`, `FlowEditor.test.jsx`, `README.md`
 and `memory/learnings.md`; tests green except the known worktree-only failure)
+
+## Supervisor after the merge of main (8ad962d0)
+
+- The owner ran `git merge main`; conflicts in `README.md` (main's Workflow paragraph + T167's flow-names sentence) and `memory/learnings.md` (both entries kept) resolved by the Supervisor; `web/src/FlowEditor.jsx` and `FlowEditor.test.jsx` auto-merged with T169. Merge commit `8ad962d0`.
+- Supervisor tests on `8ad962d0`: `npx vitest run` 63 files, 2356 passed (one earlier run had a WorkspacesView timing failure under load average ~11; 53/53 alone three times, then the full suite green); `npm run build` ok; `cargo fmt --check` ok; `cargo test --workspace --no-fail-fast`: the known worktree-only `edge_store_python_values` and once `ten_streams_get_the_events_while_one_client_never_reads` (a timeout; 2 of 3 alone pass; no T167 or merge change to the live code).
+- Third review PASS on `8ad962d0` (`dabbb423`).
+- The verify row is reopened for the run on the merge; the earlier run was: auto-run by hook, session aa77d432-3dc1-469e-971f-a93ee6180a9a, commit 0ad7e3ea34b16d1ecdd0261d34f78478c213ecf4, log .claude/verify-runs/T167-0ad7e3ea34b1.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T167.jsonl
