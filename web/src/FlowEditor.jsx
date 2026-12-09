@@ -14,7 +14,8 @@ const SIGNALS = [
 const NAME_MAX = 64
 
 const list = (v) => (Array.isArray(v) ? v : [])
-const strings = (v) => list(v).filter((x) => typeof x === 'string')
+/** The strings of a stored list, each once (a hand-edited file may hold one twice; a chip is one value). */
+const strings = (v) => [...new Set(list(v).filter((x) => typeof x === 'string'))]
 const folderName = (path) => path.split('/').filter(Boolean).pop() ?? path
 
 /** T166: the values every flow (built-in and own) holds in one list field of its steps, once each, sorted: the field's options. */

@@ -153,3 +153,43 @@ Test review (testing-reviewer): the new tests assert exact lists and bodies, not
 Files outside the guide: none changed (`rust/`, `src/`, `.claude/`, `skills/` untouched; `PROJECT_KANBAN.md` is the board row move).
 
 Verdict: PASS
+
+---
+
+## Supervisor's fixes after the first review (on `43858e05`)
+
+- P2 `PRD.md` FR-120: reworded: list fields are pick-or-type lists of chips (Enter or a comma adds one), no longer comma-separated text.
+- P3 duplicate values: new page test `shows a value a hand-edited file holds twice as one chip, and one × removes it (review P3)`,
+  run red first (`expected [ 'Read', 'Read', 'Ask' ] to deeply equal [ 'Read', 'Ask' ]`), then `strings()` in `FlowEditor.jsx` keeps
+  each stored value once. An unchanged Edit of such a hand-edited flow now saves the list without the repeat (the server takes both).
+- Verification Command: `npm test` `Test Files  62 passed (62)`, `Tests  2296 passed (2296)`; `npm run build` exit 0; `git status` clean after it.
+- Left open (P3, owner's to pick up): no live region announcing an added or removed chip (criterion 5 is met as written);
+  `strings()` dropping non-string stored values (the server stores strings only: no action).
+
+## Demonstration
+
+- **BEFORE** (`main` `ec1ce0cd`, built into the scratchpad and shot with the same rig, temp HOME): Copy of Easy kit at 1280 shows each
+  list field as one comma text box ("Requirements, Grilling, Direction", "Supervisor, common-infrastructure"), no known values offered,
+  hint "Separate list entries with commas."
+- **AFTER** (`4da4d620` and later): the same screen shows each value as a chip with a "Remove <value>" button; focusing Agents and
+  opening it lists the known agents not chosen yet; long values (`git-guardrails-claude-code`) are shown whole (UX-29).
+- **DELTA**: 7 list fields per step changed from comma text to pick-or-type chip lists; known values come from the flows already
+  loaded (no new request); saved body shape unchanged (SC 4).
+- **WITNESS**: page tests (`PickList.test.jsx` 9, `FlowEditor.test.jsx` T166 block 5), the Supervisor's and the reviewer's real Chrome runs above.
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone (no Debate), each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | Text left in the input is added on blur | SAFER OPTION | a click on Save must not lose a typed value |
+| 2 | Enter with nothing to add is not prevented | RULE | keeps the form's implicit submit, as before (guide: "as today") |
+| 3 | List opens on click, typing or Down, not on focus | SAFER OPTION | tabbing through 7 fields per step would pop 7 lists; WAI-ARIA allows either |
+| 4 | Fix review P2 (FR-120 text) and P3 duplicates now, with a new reviewer | RULE | small, in scope; any code change after a review needs a new review |
+| 5 | Leave review P3 live region open | SAFER OPTION | criterion 5 met as written; an announcement is new scope (owner's call) |
+| 6 | The first reviewer did `code-review` by hand (qa-expert has no Skill tool); the Supervisor also runs the `code-review` Skill on the fix commit | RULE | Stage 4 requires code-review; the trace needs its Skill call |
+
+Memory: nothing new (the hidden-folder and merge-gate notes already cover this run; no new pattern).

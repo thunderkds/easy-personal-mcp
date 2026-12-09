@@ -275,6 +275,17 @@ describe('Pick-or-type list fields (T166)', () => {
     expect(writes(f)[1][2].steps[0].parts).toEqual(['Ask', 'Read'])
   })
 
+  it('shows a value a hand-edited file holds twice as one chip, and one × removes it (review P3)', async () => {
+    const twice = { ...ownFlow, steps: [{ ...ownFlow.steps[0], parts: ['Read', 'Read', 'Ask'] }, ownFlow.steps[1]] }
+    const f = await renderView({ map: base({ flows: [...workflow.flows, twice] }) })
+    edit()
+    expect(chipsOf('Step 1', 'Parts')).toEqual(['Read', 'Ask'])
+    fireEvent.click(within(field('Step 1', 'Parts').closest('.picklist')).getByRole('button', { name: 'Remove Read' }))
+    click('Save flow')
+    await waitFor(() => expect(screen.queryByLabelText('Flow name')).toBeNull())
+    expect(writes(f)[0][2].steps[0].parts).toEqual(['Ask'])
+  })
+
   it("keeps the chips when the server refuses a value, and shows its one line", async () => {
     await renderView({ refuse: () => ({ status: 400, body: { error: 'flow my-flow: step 1: a signal is not valid' } }) })
     edit()
