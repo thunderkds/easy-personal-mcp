@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WatchView from './WatchView.jsx'
 
@@ -207,8 +207,13 @@ describe('plan limits (AC1)', () => {
 
   it('says so when there is no Claude account', async () => {
     stub({ '/api/limits/history': { interval_s: 60, accounts: [] } })
-    render(<WatchView />)
-    expect(await screen.findByText('No plan limits yet.')).toBeInTheDocument() // T177 UX-05: the rail's words for the same state
+    const onOpenAgents = vi.fn()
+    render(<WatchView onOpenAgents={onOpenAgents} />)
+    const line = await screen.findByText(/^No plan limits yet\./) // T177 UX-05: the rail's words for the same state
+    expect(line).toHaveClass('muted', 'empty-state')
+    expect(line).toHaveTextContent('Add the status-line line on Agents.') // T178 UX-07: the next step
+    fireEvent.click(within(line).getByRole('button', { name: 'Open Agents' }))
+    expect(onOpenAgents).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -275,8 +280,12 @@ describe('effectiveness table (AC1)', () => {
 
   it('says there are no tasks when there is nothing to show', async () => {
     stub({ '/api/effectiveness': { ...effectiveness, tasks: [], unattributed: { ...effectiveness.unattributed, tokens: 0, sessions: 0, good_results: 0, tokens_per_good_result: null } } })
-    render(<WatchView />)
-    expect(await screen.findByText('No tasks yet.')).toBeInTheDocument()
+    const onOpenWorkspaces = vi.fn()
+    render(<WatchView onOpenWorkspaces={onOpenWorkspaces} />)
+    const line = await screen.findByText(/^No tasks yet\./)
+    expect(line).toHaveClass('muted', 'empty-state') // T178 UX-07: what to do next, with a link
+    fireEvent.click(within(line).getByRole('button', { name: 'Open Workspaces' }))
+    expect(onOpenWorkspaces).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('table')).toBeNull()
   })
 

@@ -321,7 +321,7 @@ describe('easy-ui overall', () => {
 
   it('shows easy-ui "no data" explicitly, and the empty message with no toggle for 0 projects', async () => {
     await renderView({ kit: { projects: [], ui: { status: 'no data' } } })
-    expect(screen.getByRole('region', { name: 'easy-ui checks (overall)' })).toHaveTextContent('no data')
+    expect(screen.getByRole('region', { name: 'easy-ui checks (overall)' })).toHaveTextContent('No easy-ui checks yet.') // T178 UX-07: says what to do, not a bare "no data"
     expect(screen.getByText(/No projects/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull()
   })

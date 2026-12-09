@@ -419,7 +419,7 @@ describe('Agents status card (HUN-116)', () => {
 
   it('AC5: no snapshot shows the muted README hint (Claude accounts only)', async () => {
     await open()
-    expect(within(row('Claude bare')).getByText('Plan limits: add the status-line snippet (README)')).toHaveClass('muted')
+    expect(within(row('Claude bare')).getByText(/^Plan limits: add one line to your status-line script/)).toHaveClass('muted') // T178 UX-31: the line itself, not "(README)"
     expect(within(row('Codex')).queryByText(/Plan limits/)).toBeNull()
   })
 

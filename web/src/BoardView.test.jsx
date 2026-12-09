@@ -314,7 +314,7 @@ describe('header line and rows (FR-038)', () => {
   it('says so when there are no projects', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ projects: [] }) })))
     render(view())
-    expect(await screen.findByText('No projects with usage on this machine.')).toBeInTheDocument()
+    expect(await screen.findByText(/^No projects with usage on this machine yet\./)).toBeInTheDocument() // T178 UX-07: and what to do next
   })
 })
 
