@@ -421,3 +421,15 @@ The first review's rejected security leads (text injection, selector injection t
 those files changed in the fix commit. The first review's Supervisor-choice table still holds; the one letter-of-guide difference (radio group) is now written into the guide.
 
 Verdict: PASS
+
+## Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/JobsView.test.jsx` `describe('Scheduled jobs made by the app (T173)')` (15 tests) and the changed empty-message test |
+| tests | ☑ pass | `(cd web && npm test && npm run build)` on `fb4b14b7`: `Test Files  63 passed (63)`, `Tests  2336 passed (2336)`; build ok (Supervisor three runs, and the second reviewer) |
+| verify | ☐ | |
+| UI: Visual regression | ☑ pass | BEFORE/AFTER shots at 375 and 1280 (Demonstration above): only the Scheduled screen changed; the rail, top bar and side cards are the same |
+| UI: Design-system compliance | ☑ pass | `app.css` T173 rules use existing tokens only (`--color-*`, `--space-*`, `--radius-sm`, `--fs-cell`); the solid button reuses the Workflow rule |
+| UI: Responsiveness | ☑ pass | no sideways scroll on any shot at 375 and 1280; nothing under 44 px at 375 (measured by the Supervisor and both reviewers); the other-jobs table is label/value rows at 375 |
+| **Companion score (easy-verifier)** | ☑ N/A | not run (C2; the score skill is optional) |
