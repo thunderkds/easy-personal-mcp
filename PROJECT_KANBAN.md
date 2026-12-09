@@ -9,7 +9,6 @@
 ## Board
 
 ### Todo
-- [ ] **T180** — UX fixes 5 — Workflow graph: gate labels readable at both widths, no hover-only hint | Supervisor | C1 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T180.md` (2026-12-08); Depends on T169; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-26, 27; added by the Supervisor
 - [ ] **T179** — UX fixes 4 — one look for actions, sections and filters | Supervisor | C2 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T179.md` (2026-12-08); Depends on T178; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-13, 14 (part), 23, 24, 32; added by the Supervisor
 - [ ] **T178** — UX fixes 3 — empty states that say what to do next, with a link or button | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T178.md` (2026-12-08); Depends on T177; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-07 (part), 08, 09, 11, 12, 31; added by the Supervisor
 - [ ] **T177** — UX fixes 2 — labels and wording: one name for one thing, no internal words | Supervisor | C2 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T177.md` (2026-12-08); Depends on none; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-02, 04, 05, 06, 10, 20, 25, 33, 35; added by the Supervisor
@@ -18,6 +17,7 @@
 - [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | no guide yet; Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
+- [ ] **T180** — UX fixes 5 — Workflow graph: gate labels readable at both widths, no hover-only hint | Supervisor | C1 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T180.md` (2026-12-08); Depends on T169; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-26, 27; added by the Supervisor | started 2026-12-09 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T180`, branch `T180` from `main` (`4a4b42bd`); code `4fb79d67`, Supervisor real run and ux-evaluate pass at 375 and 1280, `tasks/TASK_REVIEW_T180.md`; web 2356 of 2356, build ok; waits for a fresh review
 
 ### Ready for Review
 
