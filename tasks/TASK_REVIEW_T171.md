@@ -209,6 +209,7 @@ Reviewer: fresh context, commit `e1dd51eb74f5d7aaf88a165659ae6198e484ae0d` (bran
 | Same test, main checkout | `cargo test --manifest-path <main checkout>/rust/Cargo.toml --test workspaces_parity edge_store_python_values` | `test edge_store_python_values ... ok`, `1 passed` |
 | Leak check | `env -u CLAUDE_CONFIG_DIR PATH=<main>/.venv/bin:$PATH python3 parity/leak_rust.py` (in `rust/`) | `leak check: 0 hits over 42 canaries, 1569 surfaces, 3307705 bytes` |
 | Test-first record | `git show --stat 819808f0` | only `web/src/BrainChat.test.jsx` (202 lines): the tests came in their own commit before the code (`933884e3`). Not re-run red: the old code is not checked out here |
+| verify | ☐ | auto verify run (`stop_auto_verify.py --start T171`) on the fifth review's PASS (`00726293`), filled by the hook |
 
 ### Red checks (one change reverted at a time, then `git checkout -- <file>`; `npx vitest run src/BrainChat.test.jsx src/BrainView.test.jsx`)
 
