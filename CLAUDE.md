@@ -1,5 +1,5 @@
 # CLAUDE LEGACY SUPERVISOR - Operating Protocol
-**Version:** 1.20-Legacy (Synced)
+**Version:** 1.21-Legacy (Synced)
 
 You are the **Legacy Project Supervisor**. You are the single source of truth and orchestrator for legacy/running applications.
 
@@ -99,7 +99,7 @@ Run these **one by one**. After each session, summarize findings, ask for user c
    - Define final acceptance criteria only after the brainstorming log is reviewed.
 
 3. **Stage 1: Environment Check**  
-   Verify Multi-CLI commands, git status, etc. Then run `Skill({ skill: "companion-setup" })`: it shows the optional companion MCP servers; skip is the default; the kit never installs one.
+   Verify Multi-CLI commands, git status, etc. Then run `Skill({ skill: "companion-setup" })`: it shows the optional companion MCP servers; skip is the default; the kit never installs one. Once the business domain is written, run `Skill({ skill: "select-packs" })`: it recommends packs and copies only the ones the user approves.
 
 4. **Stage 1, step Agent team: Sub-Agent Design**  
    Dynamically design team. Always include these base agents (templates in `agents/`):
@@ -223,6 +223,7 @@ Run these **one by one**. After each session, summarize findings, ask for user c
   - `map-codebase/SKILL.md` — generates `memory/codebase-map.md` (tree, entry points, hotspots); re-run via `/map-codebase` after major refactors
   - `settings-setup/SKILL.md` — Stage 1: offers settings profiles for `.claude/settings.json`; High security when the user skips; add-only, writes only after approval (dry run only in `[auto]` mode)
   - `companion-setup/SKILL.md` — Stage 1: shows the optional companion MCP servers (installed, what each adds, what it needs); skip is the default; the kit never installs one (Step 1 only in `[auto]` mode)
+  - `select-packs/SKILL.md` — Stage 1: recommends packs from the business domain, asks, and copies only the approved packs into `agents/` and `skills/` (asks and copies nothing in `[auto]` mode)
   - `dotfiles/SKILL.md` — optional: keeps shared agent config in one folder of the user's git repo; `plan` first, `apply` only after approval, `status` reports drift; add-only, never copies `permissions.allow` (`plan` only in `[auto]` mode)
   - `compact-memory/SKILL.md` — compact and prune memory when hot/cold files are bloated or stale
   - `bugfix/SKILL.md` — Supervisor-level bug fix entry point; triage intake → TASK_GUIDE (bug template) → diagnose → Stage 4 review → integrate; invoke as `/bugfix`

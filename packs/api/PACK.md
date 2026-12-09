@@ -36,14 +36,10 @@ Select when the project's primary deliverable is a public or internal API contra
 
 ## Activate
 
-This pack ships inactive in every project's `packs/` catalog: no CLI loads it (ADR-0002). Ask the
-Supervisor to activate it. After you approve, the Supervisor copies the pack's files into the
-project's agents and skills:
-
-```sh
-cp packs/api/agents/*.md agents/
-cp -R packs/api/skills/* skills/
-```
+This pack ships inactive in every project's `packs/` catalog: no CLI loads it (ADR-0002).
+Recommended by `select-packs`, activated on client approval: run `/select-packs`, or ask your
+Supervisor. The skill copies the pack's agents into `agents/` and its skills into `skills/`, and
+refuses the whole pack when one of those names is already present.
 
 `setup.sh` takes no options; it never installs a pack.
 

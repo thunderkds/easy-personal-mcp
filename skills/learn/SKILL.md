@@ -83,7 +83,9 @@ status: active
 ---
 ```
 
-**Required body sections:** `## Insight` (1–3 sentences, timeless fact) · `## Evidence` (how observed/confirmed, with session date or task ID) · `## Implications` (concrete directives: "Always do X when Y").
+**Required body sections, in order:** `## Insight` (1–3 sentences, timeless fact) · `## General principle` (what to do in any case of this shape, without the incident's names) · `## Applies when` (a checkable condition) · `## Evidence` (how observed/confirmed, with session date or task ID) · `## Implications` (concrete directives: "Always do X when Y").
+
+Reject a draft where `## General principle` or `## Applies when` is empty, a placeholder, or only restates the incident: rewrite it before you write the file.
 
 If this LR supersedes an older one, also include `## Supersedes` (see Step 6). Then append to the cold file per the Step 2 routing table (`project` insights only).
 

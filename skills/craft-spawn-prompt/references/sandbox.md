@@ -38,10 +38,10 @@ Limits — say them, don't paper over them:
   own hooks cannot finish inside the profile, so spawn it unsandboxed and say so.
 - On Linux, sandbox write rules with wildcards are skipped. Bash writes to sensitive *patterns*
   inside the worktree are therefore stopped by T146's hook, not by the OS.
-- A `!` negation can't be expressed as a permission rule, so the profile is stricter than the list
-  (`.env.example` is denied too).
+- A `!` negation can't be expressed as a permission rule, so the profile is stricter than a list
+  that has such a line.
 - After editing `.claude/sensitive-paths.txt` or the hook's `PROTECTED_PATTERNS` (its state folder,
-  the approval file and the list itself, denied for `Edit` only), regenerate with
+  the approval file and the list itself, always denied for `Edit` only, listed or not), regenerate with
   `python3 scripts/gen_sandbox_profile.py`. `tests/test_subagent_sandbox_profile.py` fails until you
   do.
 

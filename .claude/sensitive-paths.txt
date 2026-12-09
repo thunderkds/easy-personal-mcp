@@ -10,15 +10,24 @@
 #   - "*" stays inside one directory, "**" crosses directories, {a,b} alternates
 #   - "!pattern" un-marks a path an earlier line marked; the last matching line wins
 # Lines starting with "#" and blank lines are ignored. Edit this file to change the list.
-# This file itself is always sensitive (T316, hard-coded in the hook): every edit of it
-# asks, and no line here, guide or approval can change that.
+# Only this file decides which paths ask (T398). A line that reads exactly
+# "sensitive-paths.txt", "sensitive-approvals.json", "sensitive-approvals.json.*",
+# ".claude/state" or ".claude/state/**" guards the hook itself: no guide or approval exempts
+# its paths. ".claude/state" marks the folder only: a folder-level write into it asks
+# (cp -r x/. .claude/state/), a named file in it does not. Delete
+# one and an agent can change what it guards with no prompt. Keep these lines last.
 
 .env
-.env.*
-!.env.example
 **/secrets/**
 **/*.pem
 **/*.key
-**/prod*.{yml,yaml,json,tf}
-infra/**
-terraform/**
+# Production configs (T387). Other `.env.*` files, `infra/` and `terraform/` are not listed.
+.env.prod*
+{prod,production}.env
+**/prod*.{yml,yaml,json,tf,tfvars}
+**/*{.,-,_}{prod,production}.{yml,yaml,json,tf,tfvars,toml,properties}
+# The hook's own files: this list, and the approvals recorded in board mode "online".
+sensitive-paths.txt
+sensitive-approvals.json
+sensitive-approvals.json.*
+.claude/state

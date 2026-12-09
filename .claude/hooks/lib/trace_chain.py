@@ -18,14 +18,22 @@ is overridable with CLAUDE_TRACE_ANCHOR_DIR (tests).
 
 `<repo-slug>` = the project root's directory name (the hooks live at
 `<root>/.claude/hooks`, so this is `git rev-parse --show-toplevel`'s basename)
-plus the first 8 hex chars of sha256(remote.origin.url), or `noremote`. Moving
-or renaming the checkout therefore changes the slug: its old anchors stay under
-the old slug and the verifier reports ANCHOR MISMATCH until they are moved.
+plus the first 8 hex chars of sha256(remote.origin.url), or `noremote`.
+
+T369: the first record writer (`pin_slug`) pins that value, once, to
+`<anchors base>/pins/<sha256(realpath(root))[:16]>`, and `repo_slug` returns the
+pin from then on. So renaming, removing, adding or re-pointing `origin` no longer
+moves the slug. A reader never writes the pin; a pin is never overwritten, and an
+invalid one (a link, wrong form, wrong basename) is ignored. Moving or renaming
+the checkout still changes the slug (the pin key is the root's real path): its
+old anchors stay under the old slug and the verifier reports ANCHOR MISMATCH
+until they are moved.
 """
 import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 
 GENESIS = "genesis"
@@ -58,7 +66,7 @@ def chain_hash(record):
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def repo_slug(root):
+def _formula_slug(root):
     try:
         url = subprocess.run(
             ["git", "-C", root, "config", "--get", "remote.origin.url"],
@@ -68,6 +76,73 @@ def repo_slug(root):
         url = ""
     suffix = hashlib.sha256(url.encode("utf-8")).hexdigest()[:8] if url else "noremote"
     return safe_name(os.path.basename(os.path.normpath(root)), "repo") + "-" + suffix
+
+
+_PIN_SUFFIX_PATTERN = re.compile(r"(?:[0-9a-f]{8}|noremote)")
+_PIN_MAX_BYTES = 256
+
+
+def _pin_file(root):
+    """`<anchors base>/pins/<sha256(realpath(root))[:16]>`, or None when the base is not absolute."""
+    base = os.environ.get(ANCHOR_DIR_ENV) or os.path.expanduser(DEFAULT_ANCHOR_BASE)
+    if not os.path.isabs(base):
+        return None
+    key = hashlib.sha256(os.path.realpath(root).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(base, "pins", key)
+
+
+def _read_pin(root, path):
+    """The pinned slug, or None: missing, a link or not a regular file, unreadable, or not of the
+    form `<safe basename of root>-(<8 hex>|noremote)`."""
+    try:
+        # O_NONBLOCK: a FIFO at the pin path must not hang the reader (round 1, P3)
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        value = os.read(fd, _PIN_MAX_BYTES).decode("utf-8", "replace").strip()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    prefix = safe_name(os.path.basename(os.path.normpath(root)), "repo") + "-"
+    if value.startswith(prefix) and _PIN_SUFFIX_PATTERN.fullmatch(value[len(prefix):]):
+        return value
+    return None
+
+
+def repo_slug(root):
+    """The checkout's pinned slug (T369), else the formula. A reader: it never writes the pin."""
+    path = _pin_file(root)
+    pinned = _read_pin(root, path) if path else None
+    return pinned or _formula_slug(root)
+
+
+def pin_slug(root):
+    """Write the formula slug to the checkout's pin once (T369). Called only by code that writes a
+    record, before it writes. Never overwrites or repairs a pin that exists, valid or not; any
+    failure leaves things as they were."""
+    path = _pin_file(root)
+    if not path or os.path.lexists(path):
+        return
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.write(fd, (_formula_slug(root) + "\n").encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.link(tmp, path)  # fails if another writer pinned first: the first pin stays
+    except OSError:
+        pass
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
 
 
 def anchor_path(root, task_id):

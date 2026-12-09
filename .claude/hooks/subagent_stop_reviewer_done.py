@@ -46,7 +46,7 @@ ROOT = project_root()
 TRACE_DIR = os.path.join(ROOT, "memory", "event-trace")
 try:
     from task_context import _safe_key, _spawn_prompt, normalize_task_id
-    from trace_chain import GENESIS, anchor_path, chain_hash, safe_name
+    from trace_chain import GENESIS, anchor_path, chain_hash, pin_slug, safe_name
 except Exception:  # no attribution or chain code: write nothing rather than an unchained record
     sys.exit(0)
 try:
@@ -100,6 +100,7 @@ def _last_hash(lines):
 
 def _write_anchor(task_id, line_no, digest):
     try:
+        pin_slug(ROOT)  # T369: a writer pins the slug before its first record
         path = anchor_path(ROOT, task_id)
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path, "a") as f:

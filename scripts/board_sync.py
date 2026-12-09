@@ -94,6 +94,10 @@ DEFAULT_BOARD_NAMES = {"Todo": "Todo", "In Progress": "In Progress",
                        "Ready for Review": "In Review", "Done": "Done"}
 
 
+API_KEY_PREFIX = "lin_api_"  # every Linear personal API key starts with it
+TEAM_COMMANDS = ("pull", "create", "triage")  # the commands that send the team id
+
+
 class ConfigError(Exception):
     pass
 
@@ -108,11 +112,30 @@ def make_board(config, root):
                               "shell profile; the key is never stored in a file")
         team = config.get("team")
         if not isinstance(team, str) or not team:
-            raise ConfigError("`team` is missing from .claude/board.json")
+            team_key = config.get("team_key")
+            if not isinstance(team_key, str) or not team_key:
+                raise ConfigError("`team` is missing from .claude/board.json; run "
+                                  "`python3 scripts/board_sync.py init` again")
+            team = ""  # `resolve_team` looks it up, only for a command that sends it
         return LinearBoard(key, team, config.get("project") or None), key
     if kind == "fake":
         return FakeBoard.from_file(os.path.join(root, str(config.get("fake_board", "")))), None
     raise ConfigError(f"unknown board {render.one_line(kind)!r} in .claude/board.json")
+
+
+def resolve_team(board, config):
+    """Give a Linear board with no team id the id of the team whose key is `team_key`:
+    `init` with `mcp` stores the key only, because it makes no request (T383). It makes a
+    request, so a command that can queue its write offline never calls it."""
+    if config.get("board") != "linear" or board.team:
+        return
+    wanted = config["team_key"].strip()
+    for team in board.list_teams():
+        if team.get("id") and str(team.get("key", "")).casefold() == wanted.casefold():
+            board.team = str(team["id"])
+            return
+    raise ConfigError(f"no Linear team has the key {render.one_line(wanted)!r}; "
+                      f"check `team_key` in .claude/board.json")
 
 
 def write_atomically(root, files):
@@ -563,6 +586,27 @@ def _fetch_choices(adapter, ask):
     return {"team": team["id"], "project": project, "me": me, "status_map": status_map}, team["key"]
 
 
+SECRET_PREFIXES = (API_KEY_PREFIX, "lin_oauth_")
+MIN_KEY_MATCH = 16  # T395 option B: a shorter LINEAR_API_KEY is not looked for in an answer
+KEY_BODY_RUN = re.compile(r"[A-Za-z0-9]{32,}")  # 32+; a run counts only with a digit (linear: review P3-1)
+
+
+def _holds_secret(answer, key):
+    """T395: True when a typed answer, or the form `init` would store (`assignee_token`), holds a
+    Linear key or token: a `lin_api_`/`lin_oauth_` start, the set key (16+ characters, also
+    without its start), or a 32+ run of letters and digits with a digit (a key pasted without
+    its start)."""
+    forms = [answer.casefold(), (render.assignee_token(answer) or "").casefold()]
+    if any(prefix in form for form in forms for prefix in SECRET_PREFIXES):
+        return True
+    key = key.strip().casefold()
+    needles = [k for k in (key, key[len(API_KEY_PREFIX):] if key.startswith(API_KEY_PREFIX) else "")
+               if len(k) >= MIN_KEY_MATCH]
+    if any(needle in form for form in forms for needle in needles):
+        return True
+    return any(any(c.isdigit() for c in run) for form in forms for run in KEY_BODY_RUN.findall(form))
+
+
 def init(root, ask, make_adapter, env, out, err):
     """Ask the board questions and write `.claude/board.json`. 0 done or declined, 1 could not
     finish, 2 the answers would give a config board.config rejects. Never writes the API key."""
@@ -587,16 +631,22 @@ def init(root, ask, make_adapter, env, out, err):
             out("To add Linear's official MCP server, run this yourself (Easy Kit installs nothing):")
             out(f"  {MCP_COMMAND}")
         if connection == "mcp":
+            out("The hooks sync the board cache through Linear's API, not the MCP server, so "
+                "set the key in your shell profile: `export LINEAR_API_KEY=...`")
             team_key = guarded("Your Linear team key (for example ENG): ")
             name = guarded("Your Linear display name: ")
             if team_key is None or name is None:
                 raise InitAbort("no answer")
             team_key = team_key.strip()
+            if _holds_secret(name, key):
+                err("[board] init: the display name holds an API key; nothing written. Keep the key "
+                    "in LINEAR_API_KEY only")
+                return 1
             me = render.assignee_token(name)
             if not me:
                 err("[board] init: no usable user name; nothing written")
                 return 1
-            chosen = {"me": me, "status_map": {}}
+            chosen = {"team_key": team_key, "me": me, "status_map": {}}
         else:
             if not key:
                 out("LINEAR_API_KEY is not set. Create a key in Linear (Settings > API) and add "
@@ -606,9 +656,14 @@ def init(root, ask, make_adapter, env, out, err):
             chosen, team_key = _fetch_choices(make_adapter(key), guarded)
         pattern = _id_pattern_for(team_key)
         if pattern is None:
-            err(f"[board] init: the team key {render.one_line(team_key)!r} gives a task-ID pattern "
-                f"board.json would reject; nothing written")
+            # T393: never echo the value: it is what the user typed, which can be the API key.
+            err("[board] init: the team key must be letters and digits only (for example ENG); "
+                "nothing written")
             return 2
+        if connection == "mcp" and _holds_secret(team_key, key):  # T395: a key body is letters+digits
+            err("[board] init: the team key holds an API key; nothing written. Keep the key "
+                "in LINEAR_API_KEY only")
+            return 1
         auto = _yes(guarded, "Does Linear's GitHub integration move issues to In Progress/Done "
                              "itself? [y/N] ")
     except InitAbort:
@@ -690,6 +745,8 @@ def main(argv=None, root=None):
     try:
         board, secret = make_board(config, root)
         use_decision_doc(board, config)
+        if args.command in TEAM_COMMANDS:
+            resolve_team(board, config)
         if args.command == "pull":
             return pull(board, config, root)
         if args.command == "flush":

@@ -282,7 +282,8 @@ class LinearBoard(BoardAdapter):
 
 # ── setup queries (T155): what `board_sync.py init` lists before a team is configured ──
 VIEWER_QUERY = "query Viewer { viewer { displayName } }"
-TEAMS_QUERY = "query Teams { teams(first: 100) { nodes { id key name } } }"
+TEAMS_QUERY = ("query Teams($after: String) { teams(first: 100, after: $after) "
+               "{ nodes { id key name } pageInfo { hasNextPage endCursor } } }")
 TEAM_PROJECTS_QUERY = "query TeamProjects($id: String!) { team(id: $id) { projects(first: 100) { nodes { id name } } } }"
 TEAM_STATES_QUERY = "query TeamStates($id: String!) { team(id: $id) { states(first: 100) { nodes { name type } } } }"
 
@@ -305,8 +306,19 @@ def _viewer(self):
 
 
 def _list_teams(self):
-    data, _ = self._post(TEAMS_QUERY, {})
-    return _nodes(data, "teams", "nodes")
+    teams, after, seen = [], None, set()
+    while True:
+        data, remaining = self._post(TEAMS_QUERY, {"after": after})
+        teams += _nodes(data, "teams", "nodes")
+        info = data["teams"].get("pageInfo")  # T393: no page info means there is one page
+        if not isinstance(info, dict) or not info.get("hasNextPage"):
+            return teams
+        after = info.get("endCursor")
+        if not isinstance(after, str) or not after or after in seen:
+            raise BoardError("unexpected answer shape from Linear")
+        seen.add(after)
+        if remaining is not None and remaining <= 0:
+            raise BoardError("Linear rate limit exhausted before the last page; try again later")
 
 
 def _list_projects(self, team_id):

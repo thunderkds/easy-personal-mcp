@@ -12,7 +12,7 @@ The project root **must** contain these folders:
 
 2. `skills/` folder containing custom project skills (Claude Code discovers them through the `.claude/skills` symlink — see *Canon and the `.claude/` symlinks* below):
    - skills/brainstorming/SKILL.md
-   - *(pack skills are symlinked here when a pack is installed)*
+   - *(`select-packs` copies the skills of an approved pack here)*
 
 3. `tasks/` folder
    Contains one TASK_GUIDE_Txxx.md file for **every** task after Stage 2 is approved.
@@ -39,7 +39,8 @@ The project root **must** contain these folders:
    - packs/ai-agent/ — LLM apps, RAG, MCP servers
    - packs/api/ — REST/gRPC, OpenAPI, auth flows
    - packs/tech-lead/ — top project documents: C4, sequence, journey, ER, risk register, roadmap
-   *(Each pack contains agents/ + skills/ + PACK.md. Packs ship inactive; the Supervisor activates one by copying its files into `agents/` and `skills/` after the user approves — ADR-0002.)*
+   - packs/pm/ — project scope, roadmap, upkeep of README.md and PROJECT_SPEC.md
+   *(Each pack contains agents/ + skills/ + PACK.md. Packs ship inactive; `select-packs` recommends packs from the business domain, and the Supervisor activates one by copying its files into `agents/` and `skills/` after the user approves — ADR-0002.)*
 
 6. `memory/` folder containing:
    - memory/MEMORY.md (hot-tier index — ≤50,000 characters, referenced by path in every sub-agent spawn prompt and read by the agent)

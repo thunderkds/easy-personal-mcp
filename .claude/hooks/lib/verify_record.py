@@ -22,7 +22,7 @@ import re
 import subprocess
 
 import auto_mode
-from trace_chain import ANCHOR_DIR_ENV, DEFAULT_ANCHOR_BASE, repo_slug, safe_name
+from trace_chain import ANCHOR_DIR_ENV, DEFAULT_ANCHOR_BASE, pin_slug, repo_slug, safe_name
 
 AUTO_ROW_TAG = "auto-run by hook"
 AUTO_CHECKED_TAG = "auto-checked"
@@ -139,6 +139,7 @@ def write_record(root, task_id, sha, verdict, session, log, base=None, started_b
     T372: `started_by` (the session id that ran `--start`) and `started_at` (its ISO time) are the
     run's start stamp, which the merge gate's session loop reads as that session's own start. Only
     a `--start` run carries them, and only both together are stored."""
+    pin_slug(root)  # T369: a writer pins the slug before its first record
     path = record_path(root, task_id, sha)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = f"{path}.{os.getpid()}.tmp"

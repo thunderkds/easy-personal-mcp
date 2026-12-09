@@ -60,7 +60,16 @@ def pull_cache(root, timeout=PULL_TIMEOUT_S):
             return None
     except (OSError, subprocess.SubprocessError):
         pass
-    return f"board unreachable — using cache ({unsynced_count(root)} unsynced)"
+    return f"{_failure_reason(root)} — using cache ({unsynced_count(root)} unsynced)"
+
+
+def _failure_reason(root):
+    """T163: a Linear pull cannot work without the key, whatever `connection` says. The key is
+    read only to test that it is set; it never reaches a message."""
+    board = (load_config(root) or {}).get("board")
+    if board == "linear" and not os.environ.get("LINEAR_API_KEY"):
+        return "LINEAR_API_KEY is not set"
+    return "board unreachable"
 
 
 def safe_task_id(task_id):

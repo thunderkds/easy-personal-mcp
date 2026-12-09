@@ -46,6 +46,14 @@ All four fields are required. No field may be left blank.
 #### `## Insight`
 1–3 sentences. State the non-obvious thing that was learned. Avoid restating what is already obvious from the code or docs. Write as a timeless fact, not a narrative.
 
+#### `## General principle`
+One or two sentences, stated without this incident's names, files or error text: what a reader who meets a different case of the same shape should do.
+
+#### `## Applies when`
+A checkable condition (a kind of file, tool, symptom or situation) under which the principle holds.
+
+Reject a draft where either section is empty, a placeholder, or only restates the incident: rewrite it as a rule and a condition a later task can test. A record written before these sections existed stays as it is.
+
 #### `## Evidence`
 Explain how this insight was observed or confirmed:
 - User correction (e.g. "user said X was wrong when agent did Y")
@@ -97,6 +105,12 @@ The Supervisor agent triggers the `learn` skill automatically whenever the user 
 an agent output, not only when the user explicitly says "remember this". Corrections are
 the primary signal for new learning records.
 
+## General principle
+A correction from the person you work for is evidence of a gap, so record it without being asked.
+
+## Applies when
+A user states that an output of yours was wrong, or tells you what it should have been.
+
 ## Evidence
 Observed during T009 implementation (2026-06-19): user corrected the Supervisor's phrasing
 of the `learn` skill trigger condition. The correction was explicit ("no, it should fire on
@@ -125,6 +139,12 @@ status: active
 
 ## Insight
 [1–3 sentences: the non-obvious thing learned.]
+
+## General principle
+[1–2 sentences: what to do in any case of this shape. No incident names or error text.]
+
+## Applies when
+[The checkable condition under which the principle holds.]
 
 ## Evidence
 [How it was observed — user correction, pattern seen twice, explicit statement. Include session date or task ID.]

@@ -53,6 +53,7 @@ Approved by: <name> on <date>   (blank until the user approves; the Supervisor f
 
 Rows 1 to 6 are yours. Rows 7 to 12 are links: keep a row only when the target exists, else write
 "none yet" in the Reason cell. Watched paths are globs the user may edit. They drive refresh.
+If `docs/roadmap.md` exists (the `pm` pack keeps it), row 6 is a link row to it ([docs/roadmap.md](../roadmap.md), Reason "kept by the `pm` pack"), and you write no `roadmap.md`.
 
 ### Document types
 

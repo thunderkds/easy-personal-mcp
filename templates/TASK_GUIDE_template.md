@@ -111,19 +111,19 @@ If docs/legacy/ exists (legacy mode): also read `docs/legacy/risk-hotspots.md` a
 
 > **Only fill for tasks with a UI component. Delete this entire section for pure-backend tasks.**
 > Each row must name a verification method and produce pasted evidence before Done (Hard-Stop Gate 6).
-> "Manual" is only acceptable for C0 tasks — C1+ must use an automated tool or LLM-vision screenshot.
+> "Manual" is only acceptable for C0 tasks — C1+ must use an automated tool or LLM-vision screenshot. An easy-ui session (`Skill({ skill: "ui-test" })`) is one method among these, not required. A session that ran is binding: it must pass.
 
 ### 1. Visual Regression
 
 | Screen / Component | Verification method | Expected result |
 |-------------------|---------------------|-----------------|
-| [screen or component name] | [screenshot diff / LLM vision / Storybook snapshot] | [no diff / "matches spec"] |
+| [screen or component name] | [screenshot diff / LLM vision / Storybook snapshot / easy-ui session] | [no diff / "matches spec"] |
 
 ### 2. Design-System Compliance
 
 | Criterion | Verification method | Expected result |
 |-----------|---------------------|-----------------|
-| Colors match design tokens | [CSS audit / LLM vision / token lint] | [token names or hex values] |
+| Colors match design tokens | [CSS audit / LLM vision / token lint / easy-ui session] | [token names or hex values] |
 | Typography matches spec | [computed style / visual] | [font-family, size, weight] |
 | Spacing / layout matches spec | [computed style / visual] | [margin, padding values] |
 
@@ -133,7 +133,7 @@ If docs/legacy/ exists (legacy mode): also read `docs/legacy/risk-hotspots.md` a
 |----------|---------------------|-----------------|
 | Mobile (320–480px) | [screenshot / Playwright / Detox / manual] | [expected layout description] |
 | Tablet (768px) | [screenshot / Playwright / Detox / manual] | [expected layout description] |
-| Desktop (1024px+) | [screenshot / Playwright / Detox / manual] | [expected layout description] |
+| Desktop (1024px+) | [screenshot / Playwright / Detox / manual / easy-ui session (desktop only)] | [expected layout description] |
 
 ### 4. UX Acceptance Criteria
 

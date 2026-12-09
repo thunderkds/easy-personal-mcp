@@ -107,6 +107,7 @@ Guide the user through this checklist step by step. Auto mode: the Supervisor do
    - If the file does not exist yet, use `templates/PROJECT_SPEC_template.md` and fill in the Project Context Document.
    - Ask the user to save it as `PROJECT_SPEC.md` in the project root, or confirm it already exists.
    - Auto mode: the Supervisor checks the file, or writes it from the template.
+   - With the business domain now written, run `Skill({ skill: "select-packs" })`: it recommends packs and copies only the ones the user approves. Auto mode: it asks and copies nothing, and names each recommended pack under `Not done:`.
 
 7. **Codebase Map**
    If the project has existing code (not a blank scaffold), run:
@@ -197,6 +198,7 @@ Save the emitted HTML to `reports/thinking-report_<branch>_<YYYYMMDDTHHMMSS>.htm
 For every task moved to In Progress:
 - **Who implements (T341, DDR-0011):** on the extended track the Supervisor writes the code itself, in the task's worktree, test first, as the minimal track already does. An implementer spawn only for 2+ independent tasks at once, or for a C3 task too big for one context. Independence comes from one fresh-context reviewer spawn per extended task at Stage 4, which the merge gate requires.
 - The git worktree is created first (by the Supervisor, or by Common-Infrastructure-Agent when a spawn implements).
+- **When agent-ws is on** (`$AGENT_WS_BIN` is set): make the worktree with agent-ws `new` (`python3 scripts/agent_ws.py new <task-id> --branch <task branch>`), not `git worktree add`, and run builds and tests from the worktree root through `run --` (`python3 scripts/agent_ws.py run -- <command>`). See `docs/agent-ws.md`.
 - **Pillar 1 gate (before any code):** the implementer (the Supervisor, or the spawned agent) must confirm the **Requirement Fidelity Gate** in its `TASK_GUIDE_Txxx.md` is checked — restated intent matches the request, terms align with the glossary, and every Acceptance Criterion traces to the requirement. If not, the agent STOPs and asks the Supervisor instead of guessing. Auto mode: the Supervisor signs the gate `auto (Supervisor)`, and settles a sub-agent's `Status: blocked` question through `resolve-question` (a Choice question goes to a Debate).
 - **Pillar 2 (implementation):** build the slice test-first (`tdd`), touching only the predicted files. If the slice adds or changes a **DB schema/migration**, run `Skill({ skill: "migration-safety" })` and pass its go/no-go gate **before** the implementation gate goes green.
 - **Pillar 3 (UI tasks):** before Ready for Review the frontend agent reads `skills/ux-evaluate/SKILL.md` and follows it: screenshots at 375px and 1280px, nine baseline UX checks plus the guide's `### 4. UX Acceptance Criteria` rows, each `pass` / `fail`. It fixes every `fail` and puts the verdict table in its report. With no design and no rows, the baseline checks are its design pass.
@@ -249,6 +251,20 @@ For every task that reaches "Ready for Review" (auto mode: Stage 4 still runs be
    Skill({ skill: "migration-safety" })
    ```
    Confirms the migration is reversible, backward-compatible, zero-downtime, and loses no data before it ships. A DB task with a failing or unrun migration-safety gate is **not** review-complete.
+
+4a. **Companion score** (optional; extended track, after `code-review`):
+   ```
+   Skill({ skill: "score" })
+   ```
+   Needs easy-verifier, as a registered MCP server or its CLI. A tool that is not available is skipped, never waited for: `score` then records `☑ N/A` in the **Companion score (easy-verifier)** row. The row is `pass` only at `overall ≥ 80`, and a failing `change_risk` rule fails the row whatever `overall` says. A `TASK_GUIDE` may never name its own floor.
+
+4b. **UI test** (optional; a task with a UI part):
+   ```
+   Skill({ skill: "ui-test" })
+   ```
+   Needs a local easy-ui server (`http://localhost:8765/health`), the `ui_*` tools in the session, a `## UI / Design Acceptance Criteria` section in the guide, a target URL that answers and at least one of the three rows still open. A tool that is not available is skipped, never waited for: `ui-test` prints one skip line and writes no row. It drives one desktop viewport, so another method still checks mobile and tablet.
+
+   **Binding only when used (4a, 4b).** A tool that ran is binding and its `fail` stops the merge, while a tool nobody ran means no stop and no dependency. The merge gate enforces only a ticked `fail`, and only while the task is in Ready for Review: a blank, absent or `N/A` row never blocks it. Auto close-out checks the `UI:` rows but not the Companion score row, so never move a task with a failed row to Done. This adds no new gate.
 
 5. **Evidence Gate** (always): open the task's `TASK_GUIDE_Txxx.md` **Evaluation & Acceptance** block and confirm the reviewer has filled the **Evidence** table — **especially the "New test(s) cover Acceptance Criteria" row** (test file paths and passing output must be pasted; a blank or unchecked row blocks Done per Hard-Stop Gate 5), the verification command was actually run and its real output pasted in, negative cases hold, and the full smoke suite is still green. For UI tasks: also confirm the three UI Evidence rows (visual regression, design-system compliance, responsiveness) are filled with pasted evidence — blank or ☐ N/A without justification blocks Done per Hard-Stop Gate 6. Also confirm every **Requirement Refs** entry (FR/NFR/US IDs) listed in the task's Pillar 1 section maps to at least one passing Acceptance Criterion. A task with empty evidence rows or uncovered Requirement Refs is **not** review-complete, regardless of how the diff looks. The implementing agent must not be the sole author of its own acceptance test — the Supervisor writes or signs off on the oracle.
 

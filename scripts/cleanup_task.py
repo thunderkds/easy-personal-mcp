@@ -8,7 +8,8 @@ checks for processes whose working directory is inside that worktree. It sends n
 them and refuses while any runs, so you stop them and run again. It also refuses, and
 removes nothing, when the board row is not in Done, the branch is not merged into `main`, or the
 worktree holds uncommitted or untracked files. It never forces a removal, never deletes an
-unmerged branch, never runs git clean. A second run finds nothing left and exits 0.
+unmerged branch, never runs git clean. A worktree with an agent-ws lease is removed by agent-ws's
+rules, with its tmpfs build folder and lease (T379). A second run finds nothing left and exits 0.
 
 Exit 0: cleaned, or already clean. Exit 1: refused or failed. One line per action on stdout.
 """
@@ -129,6 +130,27 @@ def running_in(path):
     return len(procs)
 
 
+def remove_leased(root, wt):
+    """A worktree agent-ws made goes through agent-ws's own removal (T379): its untracked pointer
+    file is no unsaved work, and the build folder and the lease go too. None: no lease."""
+    try:
+        import agent_ws  # beside this file; here, because agent_ws imports this module
+    except ImportError:
+        return None
+    try:
+        repo = agent_ws.Repo(root)
+        lease = repo.find(wt)
+        if lease is None:
+            return None
+        why = agent_ws.blockers(repo, lease)
+        if why:
+            return refuse(f"{lease['name']}: nothing removed:\n  " + "\n  ".join(why))
+        agent_ws.remove(repo, lease)
+    except agent_ws.Refused as exc:
+        return refuse(str(exc))
+    return 0
+
+
 def main(argv):
     if len(argv) != 2 or not re.fullmatch(r"T\d+", argv[1]):
         return refuse("usage: cleanup_task.py T<number>")
@@ -168,7 +190,14 @@ def main(argv):
         return refuse(f"branch {branch} is not merged into {main_branch}")
     if wt and not os.path.isdir(wt):
         return refuse(f"worktree folder {wt} is missing; run `git worktree prune`, then run again")
-    if wt:
+    leased = remove_leased(root, wt) if wt else None
+    if leased == 0:  # agent-ws removed the worktree and the branch its lease names
+        exists = branch in local_branches(root)
+        if not exists:
+            return 0
+    elif leased:
+        return leased
+    elif wt:
         dirty = git(wt, "status", "--porcelain").stdout.strip()
         if dirty:
             return refuse(f"worktree {wt} has uncommitted or untracked files:\n{dirty}")

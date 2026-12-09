@@ -5,16 +5,18 @@
     python3 scripts/agent_ws.py rm <name|path>
     python3 scripts/agent_ws.py gc [--dry-run]
     python3 scripts/agent_ws.py run [--] <command> [args...]
-    python3 scripts/agent_ws.py hook-create | hook-remove | hook-env   (Claude Code hooks, JSON on stdin)
+    python3 scripts/agent_ws.py hook-create | hook-remove | hook-env | hook-bash
+                                                  (Claude Code hooks, JSON on stdin)
 
 `new` makes `../wt-<name>` beside the main checkout on branch `agent-ws/<name>`, from the main
 checkout's current branch, and writes a lease (`<git common dir>/agent-ws/leases/<name>.json`). It
 prints the absolute path as the only stdout line; every other line goes to stderr. A Rust worktree
-(`Cargo.toml` at its root) builds into a private tmpfs build folder: the first tmpfs of
+(`Cargo.toml` at its root or one folder down) builds into a private tmpfs build folder: the first tmpfs of
 `/dev/shm`, `/tmp` with 4 GB free, at `<mount>/agent-ws-<uid>/<repo id>/<name>-<token>/`; the
 `agent-ws-<uid>` folder is 0700, owned by the user, never a symlink. The worktree's untracked
 `.cargo/config.toml` holds only `[build] target-dir` (cargo merges it with ~/.cargo/config.toml).
-With no fit tmpfs, the worktree keeps an on-disk `target/`. A full tmpfs mid-build fails with
+With no fit tmpfs, the worktree keeps an on-disk `target/`; `run` then uses the project's own
+`target-dir` instead when `configured_target` finds it safe. A full tmpfs mid-build fails with
 cargo's own error: the free-space check at `new` is the only guard.
 
 `rm` and `gc` reuse the removal rules of `scripts/cleanup_task.py`: they refuse, and remove
@@ -22,6 +24,9 @@ nothing, on an unmerged branch, uncommitted or untracked files, or a live proces
 never force a removal and never delete an unmerged branch. The tmpfs folder goes last. `gc` removes
 only worktrees whose lease owner is dead (PID gone, or reused: start time differs); a worktree with
 no lease is never stale.
+
+`hook-env` (SessionStart) tells the session to use `new` and `run --`; `hook-bash` (PreToolUse)
+warns on a plain `git worktree add` or a bare cargo build and never blocks (T379).
 
 `run` runs the command under `nice -n 19` (never `ionice`: no effect on `mq-deadline`). The build
 slot queue is off unless `AGENT_BUILD_SLOTS` is a positive number.
@@ -43,8 +48,14 @@ import sys
 import tempfile
 import time
 
+try:
+    import tomllib  # Python 3.11+
+except ImportError:
+    tomllib = None
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cleanup_task as ct  # noqa: E402  (removal rules: T327; not edited)
+sys.dont_write_bytecode = True  # run from a worktree, a cache here is an untracked file (T379)
+import cleanup_task as ct  # noqa: E402  (removal rules: T327)
 
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 POINTER = ".cargo/config.toml"
@@ -60,8 +71,16 @@ def err(text):
     print(f"agent-ws: {text}", file=sys.stderr, flush=True)
 
 
+# T392: variables that make git answer for another repository than the folder `-C` names (the merge
+# gate's list, and the one that stops the search for the repository).
+GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE",
+                    "GIT_CEILING_DIRECTORIES")
+
+
 def git(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if k not in GIT_LOCATION_ENV}
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, env=env)
 
 
 def sha256(path):
@@ -233,12 +252,32 @@ def pick_tmpfs(repo):
     return None, "; ".join(reasons) or "no tmpfs candidate"
 
 
+def cargo_dirs(path):
+    """Folders holding a Cargo.toml, relative to path: [""] for the root, else direct children."""
+    if os.path.isfile(os.path.join(path, "Cargo.toml")):
+        return [""]
+    return sorted(e.name for e in os.scandir(path)
+                  if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")
+                  and os.path.isfile(os.path.join(e.path, "Cargo.toml")))
+
+
 def setup_build_dir(repo, path, name):
     """(build folder or None, {relpath: sha256} of files written)."""
-    if not os.path.isfile(os.path.join(path, "Cargo.toml")):
-        err("no Cargo.toml at the worktree root: build folder not moved")
+    crates = cargo_dirs(path)
+    if not crates:
+        err("no Cargo.toml at the worktree root or one folder down: build folder not moved")
         return None, {}
-    for rel in (POINTER, ".cargo/config"):
+    # A config nearer to the crate would override the root pointer, so it blocks the move too.
+    own = [os.path.normpath(os.path.join(d, rel)) for d in crates if d
+           for rel in (POINTER, ".cargo/config")]
+    if os.path.islink(os.path.join(path, ".cargo")):  # the pointer would land outside
+        err(".cargo is a symlink: on-disk target/ kept (agent-ws writes nothing through it)")
+        return None, {}
+    cargo = os.path.join(path, ".cargo")
+    if os.path.lexists(cargo) and not os.path.isdir(cargo):  # no folder to hold the pointer
+        err(".cargo is not a folder: on-disk target/ kept (agent-ws never edits it)")
+        return None, {}
+    for rel in (POINTER, ".cargo/config", *own):
         if os.path.lexists(os.path.join(path, rel)):
             err(f"the repo already has {rel}: on-disk target/ kept (agent-ws never edits it)")
             return None, {}
@@ -401,6 +440,8 @@ def remove(repo, lease):
     if os.path.isdir(path):
         saved = {}
         for rel in lease.get("files", {}):
+            if rel != POINTER:
+                continue  # the only file agent-ws writes; a lease is editable, so trust no other
             full = os.path.join(path, rel)
             if not os.path.isfile(full):
                 continue  # the user deleted it: nothing to put back
@@ -519,13 +560,135 @@ def ensure_build_dir(build):
             raise Refused(f"build folder not safe: {why}")
 
 
+def disk_target(path):
+    """The worktree's on-disk build folder: cargo's own default for one crate folder down, else
+    <worktree>/target. Always inside the worktree (never a folder two worktrees share)."""
+    crates = cargo_dirs(path)
+    return os.path.join(path, crates[0] if len(crates) == 1 else "", "target")
+
+
+def named_target(root, cwd):
+    """The absolute `target-dir` the project's own cargo config names for a call in cwd, or None.
+    Configs are read as cargo reads them, nearest first, never above the worktree."""
+    here = os.path.realpath(cwd)
+    while tomllib and (here == root or here.startswith(root + os.sep)):
+        for name in ("config", "config.toml"):  # cargo reads only the first one a folder has
+            config = os.path.join(here, ".cargo", name)
+            if not os.path.isfile(config):
+                continue
+            try:
+                with open(config, "rb") as f:
+                    table = tomllib.load(f).get("build", {})
+                if not isinstance(table, dict):
+                    return None
+                if "target-dir" not in table:
+                    break
+                return os.path.realpath(os.path.join(here, table["target-dir"]))
+            except (OSError, TypeError, ValueError, RecursionError):
+                return None
+        here = os.path.dirname(here)
+    return None
+
+
+# A TOML string (kept) or a comment (dropped): a `#` inside a string starts no comment.
+TOML_STRING_OR_COMMENT = re.compile(rb"""("(?:\\.|[^"\\\n])*"|'[^'\n]*')|#[^\n]*""")
+# `target-dir` as a key, bare or quoted; not `my-target-dir`, not `--target-dir=` in a string.
+TARGET_DIR_KEY = re.compile(rb"""(?<![\w-])["']?target-dir["']?\s*=""")
+
+
+def unread_target(root, cwd):
+    """Python before 3.11 has no `tomllib`: the first cargo config between cwd and the worktree
+    root that sets `target-dir`, so `run` can say it did not read it. None: no config sets one."""
+    here = os.path.realpath(cwd)
+    while here == root or here.startswith(root + os.sep):
+        for name in ("config", "config.toml"):  # cargo reads only the first one a folder has
+            config = os.path.join(here, ".cargo", name)
+            if not os.path.isfile(config):
+                continue
+            try:
+                with open(config, "rb") as f:
+                    text = TOML_STRING_OR_COMMENT.sub(lambda m: m.group(1) or b"", f.read())
+                if TARGET_DIR_KEY.search(text):
+                    return config
+            except OSError:
+                pass
+            break
+        here = os.path.dirname(here)
+    return None
+
+
+def made_by_cargo(folder):
+    """cargo marks a folder only when it creates it."""
+    tag = os.path.join(folder, "CACHEDIR.TAG")
+    if os.path.islink(tag) or not os.path.isfile(tag):
+        return False
+    with open(tag, "rb") as f:
+        head = f.read(512)
+    return head.startswith(b"Signature: 8a477f597d28d172789f06886806bc55") \
+        and b"created by cargo" in head
+
+
+def why_not_used(root, target):
+    """Why `run` must not build into this folder (`cargo clean` empties it). None: it may."""
+    if not target.startswith(root + os.sep):
+        return "it is not inside the worktree"
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}  # ask this worktree
+    folder = target
+    while folder != root:
+        # A resolved path holds no link, unless a link loop stopped realpath (Python before 3.13
+        # then collapses `..`, so the path can lead anywhere).
+        if os.path.islink(folder):
+            return "it passes through a symlink that does not resolve"
+        if os.path.lexists(os.path.join(folder, ".git")):
+            return "it is in another git repository"
+        rel = os.path.relpath(folder, root)
+        done = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z", "--", f":(literal){rel}"],
+                              capture_output=True, env=env)  # bytes: text mode rewrites `\r`
+        if done.returncode != 0:
+            return "git cannot list its files"
+        entries = [e for e in os.fsdecode(done.stdout).split("\0") if e]
+        if folder == target and entries:
+            return "it holds tracked files"
+        if any(e.startswith("160000 ") and e.partition("\t")[2] == rel for e in entries):
+            return "it is in a submodule"
+        folder = os.path.dirname(folder)
+    if os.path.lexists(target) and not made_by_cargo(target):
+        return "it exists and cargo did not make it (no cargo CACHEDIR.TAG)"
+    return None
+
+
+def configured_target(path, cwd):
+    """The project's own `target-dir` when it is safe to use: strictly inside the worktree, in no
+    other git repository or submodule, holding no tracked file, and absent or made by cargo.
+    Else None, with the reason on stderr when the project did name a folder."""
+    root = os.path.realpath(path)
+    if tomllib is None:
+        config = unread_target(root, cwd)
+        if config:
+            err(f"target-dir in {config} not read: Python 3.11 or newer is needed (this is "
+                f"{sys.version_info[0]}.{sys.version_info[1]}); the worktree's own folder is used")
+        return None
+    target = named_target(root, cwd)
+    if target is None or target == disk_target(root):  # the fallback itself: nothing to say
+        return None
+    try:
+        why = why_not_used(root, target)
+    except (OSError, ValueError) as exc:
+        why = f"it cannot be checked: {exc}"
+    if why:
+        err(f"target-dir {target} not used: {why}")
+        return None
+    return target
+
+
 def build_env(lease):
     env = dict(os.environ)
     if lease:  # AC 18: each worktree its own target, whatever CARGO_TARGET_DIR the caller had
         build = lease.get("build_dir")
         if build:
             ensure_build_dir(build)
-        env["CARGO_TARGET_DIR"] = build or os.path.join(lease["path"], "target")
+        env["CARGO_TARGET_DIR"] = (build or configured_target(lease["path"], os.getcwd())
+                                   or disk_target(lease["path"]))
     return env
 
 
@@ -662,8 +825,8 @@ def cmd_hook_remove(_args):
 def cmd_hook_env(_args):
     """SessionStart: export the profile through $CLAUDE_ENV_FILE (it reaches subagents too, C1).
     It never exports CARGO_TARGET_DIR: subagents share it, and two worktrees must never share a
-    target (R5). It also re-creates this repo's private tmpfs folders after a reboot. Always
-    exit 0, no stdout."""
+    target (R5). It also re-creates this repo's private tmpfs folders after a reboot. In a git
+    repo its stdout is the note that tells the session to use agent-ws (T379). Always exit 0."""
     try:
         read_event()
     except Refused:
@@ -673,7 +836,9 @@ def cmd_hook_env(_args):
         with open(env_file, "a") as f:
             f.write(f"export AGENT_WS_BIN={shlex.quote(os.path.abspath(__file__))}\n")
     try:
-        for lease in Repo(os.getcwd()).all_leases():
+        repo = Repo(os.getcwd())
+        print(session_note(), flush=True)
+        for lease in repo.all_leases():
             if lease.get("build_dir"):
                 try:
                     ensure_build_dir(lease["build_dir"])
@@ -684,14 +849,127 @@ def cmd_hook_env(_args):
     return 0
 
 
+# ── the session note and the warning (T379) ──────────────────────────────────────────────────
+
+CARGO_BUILDS = {"build", "b", "check", "c", "clippy", "run", "r", "test", "t", "bench", "doc", "d",
+                "rustc", "nextest"}
+CARGO_VALUE_OPTIONS = {"-C", "--config", "-Z", "--color"}
+GIT_VALUE_OPTIONS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+# Words that only pass the next command through, and shell keywords that stand before one.
+WRAPPERS = {"sudo", "env", "time", "nice", "nohup", "timeout", "stdbuf", "command",
+            "exec", "then", "do", "else", "elif", "if", "while", "until", "!", "{"}
+SEPARATORS = set(";&|()\n")
+
+
+def agent_ws_command():
+    return f"python3 {shlex.quote(os.path.abspath(__file__))}"
+
+
+def session_note():
+    run = agent_ws_command()
+    return ("agent-ws is on in this project (parallel builds).\n"
+            f"- New task worktree: `{run} new <task-id> --branch <task branch>`, not `git worktree "
+            "add`. It prints the path, ../wt-<task-id>.\n"
+            "- Builds and tests: from that worktree's root, `python3 scripts/agent_ws.py run -- "
+            f"<command>`. If the worktree has no such file: `{run} run -- <command>`.\n"
+            "- Never commit the `.cargo/config.toml` that agent-ws wrote.\n"
+            "- Clean up a merged task with `scripts/cleanup_task.py <ID>`.")
+
+
+def command_segments(command):
+    """The command as lists of words, one list per simple command. Quoted text stays one word and
+    heredoc data is dropped, so a mention is not a command. [] when the words cannot be read."""
+    try:
+        from shell_data import strip_heredoc_bodies  # .claude/hooks/lib, on sys.path via cleanup_task
+        command = strip_heredoc_bodies(command)
+    except ImportError:
+        pass
+    lex = shlex.shlex(command.replace("\\\n", ""), posix=True, punctuation_chars="();<>|&\n")
+    lex.whitespace = " \t\r"
+    lex.whitespace_split = True
+    lex.commenters = ""  # a comment would swallow its newline and glue the next line on
+    segments, words = [], []
+    try:
+        for word in lex:
+            if set(word) <= SEPARATORS | set("<>") and set(word) & SEPARATORS:
+                segments.append(words)
+                words = []
+            else:
+                words.append(word)
+    except ValueError:
+        return []
+    return segments + [words]
+
+
+def head_and_args(words):
+    """Skip assignments, wrappers and a wrapper's options or numbers; (command name, its args)."""
+    wrapped = False
+    for i, word in enumerate(words):
+        if re.match(r"[A-Za-z_][A-Za-z0-9_]*=", word):
+            continue
+        if word in WRAPPERS:
+            wrapped = True
+            continue
+        if wrapped and (word.startswith("-") or re.fullmatch(r"\d+(\.\d+)?[smhd]?", word)):
+            continue
+        return os.path.basename(word), words[i + 1:]
+    return "", []
+
+
+def operands(args, value_options):
+    """The words left after the leading options (and a cargo `+toolchain`)."""
+    i = 0
+    while i < len(args) and args[i][:1] in ("-", "+"):
+        i += 2 if args[i] in value_options else 1
+    return args[i:]
+
+
+def warnings_for(command):
+    plain_add, bare_cargo = False, None
+    for words in command_segments(command):
+        head, args = head_and_args(words)
+        if head == "git" and operands(args, GIT_VALUE_OPTIONS)[:2] == ["worktree", "add"]:
+            plain_add = True
+        elif head == "cargo":
+            rest = operands(args, CARGO_VALUE_OPTIONS)
+            if rest and rest[0] in CARGO_BUILDS:
+                bare_cargo = rest[0]
+    run, out = agent_ws_command(), []
+    if plain_add:
+        out.append("agent-ws is on in this project: a plain `git worktree add` gets no lease and no "
+                   f"private build folder. For a new branch use `{run} new <task-id> --branch "
+                   "<branch>`.")
+    if bare_cargo:
+        out.append(f"agent-ws is on in this project: run this as `{run} run -- cargo {bare_cargo}`, "
+                   "from inside a worktree made by agent-ws (low priority, its own build folder).")
+    return out
+
+
+def cmd_hook_bash(_args):
+    """PreToolUse(Bash): add a note for the agent. It never blocks: no decision, always exit 0."""
+    try:
+        command = (read_event().get("tool_input") or {}).get("command")
+        notes = warnings_for(command) if isinstance(command, str) else []
+        if notes:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+                                                     "additionalContext": "\n".join(notes)}}))
+    except Exception as exc:  # advisory: a broken warning must not touch the command
+        err(f"hook-bash: no check ({exc})")
+    return 0
+
+
 COMMANDS = {"new": cmd_new, "rm": cmd_rm, "gc": cmd_gc, "run": cmd_run, "_watch": cmd_watch,
-            "hook-create": cmd_hook_create, "hook-remove": cmd_hook_remove, "hook-env": cmd_hook_env}
+            "hook-create": cmd_hook_create, "hook-remove": cmd_hook_remove, "hook-env": cmd_hook_env,
+            "hook-bash": cmd_hook_bash}
 
 
 def main(argv):
     if len(argv) < 2 or argv[1] not in COMMANDS:
         print(__doc__, file=sys.stderr)
         return 1
+    if argv[1] != "run":  # the command behind `run --` keeps the caller's variables
+        for name in GIT_LOCATION_ENV:  # also for the git calls of `cleanup_task`
+            os.environ.pop(name, None)
     try:
         return COMMANDS[argv[1]](argv[2:])
     except Refused as exc:

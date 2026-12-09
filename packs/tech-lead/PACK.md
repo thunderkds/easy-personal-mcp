@@ -32,6 +32,7 @@ Select when a project needs the documents a tech lead, project manager or new re
 - `tech-lead` owns everything under `docs/architecture/`.
 - Implementers own code. `tech-lead` writes no code.
 - For documents the kit already has (ADR, PRD, PROJECT_SPEC, glossary, epics and stories, security review), `tech-lead` links to the file. It writes no second copy.
+- With the `pm` pack: if `docs/roadmap.md` exists, the map links to it and `tech-lead` writes no `roadmap.md`.
 
 ---
 
@@ -55,14 +56,14 @@ The map template (document, needed or not, reason, file, watched paths) and one 
 
 ### 1. Activate the pack
 
-Every project ships this pack inactive in `packs/`. No CLI loads it until it is activated. Activation copies two paths into the kit folders, after you approve (ADR-0002). Ask your Supervisor to do it, or run, from the project root:
+Every project ships this pack inactive in `packs/`. No CLI loads it until it is activated (ADR-0002). Recommended by `select-packs`, activated on client approval: run `/select-packs`, or ask your Supervisor. The skill copies two paths into the kit folders. To copy by hand instead, first check that neither `agents/tech-lead.md` nor `skills/architecture-docs` exists: do not overwrite an existing one, because these commands replace it.
 
 ```sh
-cp packs/tech-lead/agents/tech-lead.md agents/tech-lead.md
-cp -r packs/tech-lead/skills/architecture-docs skills/architecture-docs
+cp packs/tech-lead/agents/tech-lead.md agents/
+cp -r packs/tech-lead/skills/architecture-docs skills/
 ```
 
-Do not overwrite an existing `agents/tech-lead.md` or `skills/architecture-docs`: stop and rename instead. The `select-packs` skill (task T117) will do this copy for you.
+The skill refuses the whole pack when one of the two names already holds other content.
 
 ### 2. When the Supervisor spawns `tech-lead`
 

@@ -49,7 +49,7 @@ except Exception:
     def resolve_task_id(event, per_call=False):
         return None
 try:
-    from trace_chain import GENESIS, anchor_path, chain_hash, safe_name
+    from trace_chain import GENESIS, anchor_path, chain_hash, pin_slug, safe_name
 except Exception:
     chain_hash = None
 try:
@@ -203,6 +203,7 @@ def _last_hash(lines):
 
 def _write_anchor(task_id, line_no, digest):
     try:
+        pin_slug(ROOT)  # T369: a writer pins the slug before its first record
         path = anchor_path(ROOT, task_id)
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         with open(path, "a") as f:

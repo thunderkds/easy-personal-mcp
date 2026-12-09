@@ -27,7 +27,10 @@ or a `Mode: auto` line, and the newest `tasks/MINIMAL_LOG.md` record carrying `M
 `[auto]`. That discovery, each task's track, and the file holding its report all come from
 `lib/auto_mode.py` (T188 D1) — the one reader, shared with `stop_auto_verify.py`, so the two hooks
 can never disagree about which tasks are in auto mode. Skipped as finished: a task whose row is in
-Done, and a review file whose `verify` row has `☑ pass` in its Result cell. A board row counts as
+Done, and a review file whose `verify` row has `☑ pass` in its Result cell. Skipped as paused (T348):
+a task whose row is In Progress and whose report holds a `Paused: unsure — …` line (T310) or a
+`Paused: parked — …` line (T380, only under the `[admin]` session tag), with one stderr line; at
+Ready for Review it is checked again. A board row counts as
 auto mode when its report is marked as above, or the task's files changed while a request carrying
 `[auto]` or `[admin]` (T284; outside code spans) was the latest user request — up to the next request
 without it (T229). T317: under a session tag (`[admin]` or `[ticket]`, `docs/claude-md/tracks.md`
@@ -122,6 +125,9 @@ KANBAN = os.path.join(ROOT, "PROJECT_KANBAN.md")
 TRACE_DIR = os.path.join(ROOT, "memory", "event-trace")
 
 PAUSE = "Paused: auto-mode check failed — "
+# T348 (T310's line): a ticket the Supervisor paused on an unsettled Debate under `[admin]`.
+UNSURE = "Paused: unsure — "
+UNSURE_LINE = re.compile(rf"^[ \t]*{re.escape(UNSURE)}", re.M)
 STAMP = re.compile(r"\s\[report ([0-9a-f]{12})\]\s*$")
 # T186: lines no check reads, and lines other hooks write; an edit of them is not a report change.
 STAMP_SKIPS = ("Paused:", "Closed:", "Not done:", "**Not done:**", "- verify:")
@@ -508,14 +514,18 @@ DEBATE_BEFORE_WINDOW = ("a Debate was found before the task's first change in th
                         "it after the first change")
 
 
-def check_task(task, windows, owned=None, debates=None, window=None):
+def check_task(task, windows, owned=None, debates=None, window=None, in_progress=frozenset(),
+               admin=False):
     """The reasons this task's report fails, or [] (also [] when the task is not auto mode).
     `owned(task)` (T250 G3, T252) narrows the check, for an extended-track task marked auto mode or
     any task found in an `[auto]` window, to this session's work; None, or an answer of None, keeps
     the check. `debates(task_id, task)` (T287, T293) is `(counted, dropped)`: this session's Advocate
     calls for the task's Debates that fall inside the task's change window, and those before it.
     `window(task)` (T293, `session_window`) is the start of that window, or None: the trace's Advocate
-    records obey it too."""
+    records obey it too. `in_progress` (T348) is the set of task IDs whose board row is In Progress:
+    such a task whose report holds a `Paused: unsure — …` line outside HTML comments is paused, so
+    it is reported on stderr and not checked; the report is not touched. At Ready for Review every
+    check runs again, D10 included (`docs/claude-md/tracks.md` `### Stops that stay`)."""
     task_id, body = task.task_id, task.body
     if task.minimal:
         risk_text = body
@@ -549,6 +559,15 @@ def check_task(task, windows, owned=None, debates=None, window=None):
              "— not checked")
         marked = False
     if not marked:
+        return []
+    if task_id.upper() in in_progress and UNSURE_LINE.search(mask_comments(body)):
+        warn(f"{task_id}: paused (`{UNSURE.strip()}` line) while its row is In Progress — "
+             "reported, not checked (T348)")
+        return []
+
+    if admin and task_id.upper() in in_progress and am.PARKED_LINE.search(mask_comments(body)):
+        warn(f"{task_id}: parked (`Paused: parked` line) while its row is In Progress — "
+             "reported, not checked (T380)")
         return []
 
     hit = RISK.search(risk_text)
@@ -687,6 +706,7 @@ def main():
     window = session_window(event.get("transcript_path"))
     debates = session_debates(event.get("transcript_path"), window)
     open_rows = am.board_rows(kanban)
+    in_progress = {task_id.upper() for task_id, _ in am.board_rows(kanban, ("In Progress",))}
     done = {task_id for task_id, _ in am.board_rows(kanban, ("Done",))}
     tasks = list(open_rows)
     skip = done | {task_id for task_id, _ in open_rows}
@@ -694,11 +714,13 @@ def main():
     for message, subject in notes:
         warn(f"{message} — auto-mode check skipped for {subject}")
     tasks.extend(from_files.items())
+    admin = am.session_tag(event.get("transcript_path")) == "admin"  # T380: parking is `[admin]`
     failures = {}
     for task_id, row in tasks:
         try:
             task = am.resolve(task_id, row, dirs)
-            for report_path, minimal, reason, stamp in check_task(task, windows, owned, debates, window):
+            for report_path, minimal, reason, stamp in check_task(task, windows, owned, debates, window,
+                                                                    in_progress, admin):
                 failures.setdefault(task_id, (report_path, minimal, [], stamp))[2].append(reason)
         except am.Unreadable as exc:
             warn(f"{exc} — auto-mode check skipped for {task_id}")
