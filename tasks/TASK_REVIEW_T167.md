@@ -212,9 +212,10 @@ Mode: auto
 7. The `sub-agent` / `main session` placeholders are left out of `agents` — FACT: rust/crates/core/src/workflow.rs:322 "/// Only a real sub-agent type can be a signal: not the two names the stream gives when it has none."
 Checks: tests `cargo test --workspace --no-fail-fast` — 1664 passed after the fix round (1663 on `21051c6b`), 1 failed (`edge_store_python_values`, worktree-only; passes on the main checkout's manifest); `npm test` — 2349 passed; leak check — 0 hits; reviews code-review (fresh reviewer, PASS on `21051c6b`, 2 P2 handled above), security-review (fresh reviewer's own pass, no finding); Supervisor `code-review` on `731286a2` (0 P0/P1; P2 stale `memory/decisions.md:57` "/api/live only" fixed; lane 15 files > 14 from the owner-ordered DDR/SPEC/PRD lines, warn only) and `security-review` on `main...731286a2` (no findings); real run `t167rig/run.sh` — printed `skills ['t167-live-skill']`, `agents ['t167-live-agent']`, 403/403/405 (auto-checked, not /verify)
 Memory: memory/learnings.md — "2026-12-09 — the store keeps no skill or sub-agent name; a live-tail real run needs a confirmed account and a line after start (T167)"; memory/MEMORY.md — its index line
-Not done: merge (yours); auto verify: after the second review
+Not done: merge (yours); auto verify: pass on `0ad7e3ea` (log .claude/verify-runs/T167-0ad7e3ea34b1.log)
 
 ---
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T167.jsonl; report incomplete: auto verify slot
 
 ## Reviewer (second, on 3467e3cb)
 
@@ -320,7 +321,7 @@ Verdict: PASS (no P0 or P1. The first review's `sub-agent` P2 is fixed and teste
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/src/flow_names.rs` (6 tests), `rust/crates/app/src/api_tests.rs` `flow_names_*` (3), `web/src/FlowEditor.test.jsx` T167 tests (3) and the changed T166 options test |
 | tests | ☑ pass | on `3467e3cb` (second reviewer): `cargo fmt --check` ok; clippy clean; `cargo test --workspace --no-fail-fast` 1664 passed, 1 failed (`edge_store_python_values`, worktree-only; `ok` on the main checkout's manifest); leak check `0 hits over 42 canaries, 1623 surfaces`; `npm test` `Test Files 63 passed (63)`, `Tests 2349 passed (2349)`; `npm run build` ok |
-| verify | ☐ | |
+| verify | ☑ pass | auto-run by hook, session aa77d432-3dc1-469e-971f-a93ee6180a9a, commit 0ad7e3ea34b16d1ecdd0261d34f78478c213ecf4, log .claude/verify-runs/T167-0ad7e3ea34b1.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T167.jsonl |
 | UI: Visual regression | ☑ pass | the editor layout is T166's `PickList`; only the option count changes (`skills-1280.png`, `agents-375.png` read) |
 | UI: Design-system compliance | ☑ N/A | no CSS or markup change in this task |
 | UI: Responsiveness | ☑ pass | `scrollWidth 375` at 375 and `1265` at 1280 in the rig |
