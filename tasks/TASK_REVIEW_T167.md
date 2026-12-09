@@ -326,3 +326,78 @@ Verdict: PASS (no P0 or P1. The first review's `sub-agent` P2 is fixed and teste
 | UI: Design-system compliance | ☑ N/A | no CSS or markup change in this task |
 | UI: Responsiveness | ☑ pass | `scrollWidth 375` at 375 and `1265` at 1280 in the rig |
 | **Companion score (easy-verifier)** | ☑ N/A | not run (C2; the score skill is optional) |
+
+## Reviewer (third, on 8ad962d0)
+
+Fresh reviewer, repo only. Read PROJECT_SPEC.md, `tasks/TASK_GUIDE_T167.md`, `agents/qa.md`, this file. Scope: the merge
+`8ad962d0` (main `14c6d718` with T169 into T167) and the whole T167 change `git diff main...8ad962d0`. Skills run:
+`code-review` (args `T167 main...8ad962d0 guide tasks/TASK_GUIDE_T167.md`) and `security-review` (on the T167 diff;
+the skill's default diff against the remote's HEAD is 22 MB of unrelated history and was not used).
+
+### 1. Auto-merged `FlowEditor.jsx` / `FlowEditor.test.jsx`
+- `git diff 14c6d718 8ad962d0 -- web/` (main as merged vs the merge) is 43 changed lines, all T167's own: `NAMED`,
+  `sorted`, `loadNames` (`web/src/FlowEditor.jsx:39-42`), `names` / `optionsOf` (`:177-178`), `options={optionsOf(key)}`
+  (`:351`), the three T167 tests and the changed request-list assertion (`web/src/FlowEditor.test.jsx:381-416`), and the
+  fixture line (`web/src/test/fixtures.js:559`). Nothing of T169 is removed or changed by the merge: its section-jump
+  `scrollIntoView` (`FlowEditor.jsx:185`), its empty state and action bar (`WorkflowView.jsx`, untouched by T167) and its
+  tests (`FlowEditor.test.jsx:605-612` stub) are as on main.
+- No duplicated test: `grep -oE "^\s*it\('[^']+'" web/src/FlowEditor.test.jsx | sort | uniq -d` prints nothing.
+- Both behaviours hold in one run: the full vitest suite passes (below), T169's section-jump and empty-state tests and
+  T167's names tests included. T169's tests count no requests, so the extra `GET /api/kit/flow-names` breaks none.
+
+### 2. Hand resolutions
+- `README.md:167`: main's T169 text ("with none yet, My flows says what one is for and offers **New flow**", the one
+  action bar, "Built-in: copy it to change it.") is present; T167's sentence "Each list field ... (`GET /api/kit/flow-names`);
+  you can still type any name." follows it, before "The live service also places ...". Against main the README diff is
+  only that one added sentence. Nothing lost.
+- `memory/learnings.md:846-851`: the T169 entry (lines 846-848) and the T167 entry (849-851) are both whole; against main
+  the diff is only the three T167 lines appended.
+
+### 3. Whole T167 change
+- Between the second review (`3467e3cb`) and `e6933411` only `PROJECT_KANBAN.md` and this file changed, so the code is
+  the code the second review passed. Re-read anyway: `flow_names.rs` (read-only store via `store::open_checked`, which
+  opens `SQLITE_OPEN_READ_ONLY` with `PRAGMA query_only=ON`; every name passes `label_ok` and `!looks_secret`; at most
+  200 per kind; `is_type` filter on agents), `flows::names` (no store = kit and live names, other store errors = the
+  fixed 503 text), the route at `api.rs:351` behind the guard, `leak_rust.py:266,445-446`. No new issue.
+- Entry point `GET /api/kit/flow-names` found (`api.rs:351`, `FlowEditor.jsx:42`).
+- Lane check: `lane: C2, 15 files, 487 lines, EXCEEDS (files 15 > 14); unpredicted: PRD.md, PROJECT_SPEC.md, docs/ddr/0004-live-call-labels-show-never-store.md, rust/crates/app/src/api.rs, rust/crates/app/src/api_tests.rs, rust/crates/core/src/flow_names.rs, rust/crates/core/src/lib.rs, web/src/FlowEditor.test.jsx, web/src/test/fixtures.js` (warn only; same as the Supervisor's record).
+
+#### P0 - Must Fix
+None.
+
+#### P1 - Should Fix
+None.
+
+#### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `PRD.md` | 222 (FR-120) | Carried, not new: the second review's P2 (FR-120 text does not name `GET /api/kit/flow-names`) is still open in `8ad962d0`; the Supervisor accepted it for this merge | 100 | none for this merge (already accepted) |
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| (branch) | - | `main` has moved since the merge: `9969efd0` (T180) changes `web/src/WorkflowView.jsx`, `WorkflowView.test.jsx`, `tasks/TASK_REVIEW_T180.md`; T167 touches none of these, so no file overlap. Whether the merge gate wants the branch to hold main's tip is for the Supervisor; a check with `git merge-tree` was refused by the push/merge gate (text below), so I did not test the merge | 75 | Supervisor decides |
+
+P0 0, P1 0, P2 1 (carried, accepted), P3 1 (info).
+
+Gate refusal (not retried): `git merge-tree --write-tree main 8ad962d0` in a compound command was refused:
+"[hook:pre_bash] Auto-mode gate — cannot push/merge: `[admin]` does not allow this command: an `[admin]` command holds exactly one git merge or push, and no other git command (run the others in their own command)".
+
+### Security review
+Surface of the change: one guarded GET route that sends bare names, and the editor that shows them as `PickList`
+options (React text, no `dangerouslySetInnerHTML` in `FlowEditor.jsx`). Checked: guard (no token 403, foreign
+`Origin` 403, non-GET 405 in `api_tests.rs` `flow_names_is_guarded_and_get_only`; leak check lists the route), store
+read-only, no SQL built from input (two fixed queries), names filtered by `label_ok` (`^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$`)
+and `looks_secret`, bodies with fixed error texts only. The merge adds no security-relevant line. No finding at
+confidence 8 or more.
+
+### Test output (run on `8ad962d0` in this worktree)
+- `(cd web && npx vitest run)`: `Test Files  63 passed (63)`, `Tests  2356 passed (2356)`
+- `(cd web && npm run build)`: `✓ built in 458ms` (chunk-size warning only); worktree clean afterwards
+- `cargo fmt --check`: clean; `cargo clippy --workspace --all-targets -- -D warnings`: `Finished`, no warning
+- `cargo test --workspace --no-fail-fast`: 1664 passed, 1 failed, 30 ignored. The failure is the known worktree-only
+  `edge_store_python_values` (`crates/core/tests/workspaces_parity.rs:795`); no timing failure this run
+- Not run: `python3 parity/leak_rust.py` and a real app run (not asked; the merge changes no Rust or route)
+
+Verdict: PASS (no P0 or P1; the merge keeps T167 and T169 whole in `FlowEditor.jsx`, `FlowEditor.test.jsx`, `README.md`
+and `memory/learnings.md`; tests green except the known worktree-only failure)
