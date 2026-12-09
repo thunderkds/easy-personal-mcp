@@ -3,6 +3,7 @@ import { getJson, sendJson } from './api.js'
 import CopyCommand from './CopyCommand.jsx'
 import FolderPicker from './FolderPicker.jsx'
 import Loading from './Loading.jsx'
+import RepoAddons from './RepoAddons.jsx'
 import { useNotify } from './Toast.jsx'
 import UnassignedRepos, { useUnassigned } from './UnassignedRepos.jsx'
 
@@ -610,6 +611,7 @@ function WorkspaceCard({ workspace: w, data, act, onOpen, onNewSession, onContin
           )}
           <p className="muted">Used by: {users.length ? users.join(', ') : 'no agent account'}</p>
           <CopyCommand repos={w.repos} />
+          <RepoAddons workspace={w.name} repos={w.repos} />
           {onContinue && w.repos.length > 0 && (
             <ul className="repo-continue" aria-label={`Repos of ${w.name}`}>
               {w.repos.map((repo) => (

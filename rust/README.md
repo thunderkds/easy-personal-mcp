@@ -1382,6 +1382,18 @@ The top bar's **Note** button opens a small box on every page. *Save* (or Enter;
 - **Run.** In your home folder (so a note does not take this app's folder as its repo), with this app's environment as it is: easy-note picks its own notes folder. A process group of its own, at most 10 s, then the whole group is killed. One run at a time (409). Its output goes to `/dev/null` and is never read.
 - **Answer.** `{"saved": true}` only on exit code 0 in time. Another exit code or a program that cannot start: 502, "The note was not saved". The time limit: 504, "It is not known whether the note was saved". The text is in no log, store or answer.
 
+## Repo add-ons (T175, FR-160)
+
+On the **Workspaces** page, each card with repos has a closed **Add-ons** part. Opened, it lists per repo two optional MCP servers, easy-ui and easy-memory, with one line each and their state. *Turn on* or *Turn off* shows the exact command and asks to confirm.
+
+`GET /api/repos/addons?workspace=<name>&repo_no=<n>` answers `{claude, addons: [{name, about, state, installed, running, step, command}]}`; `POST /api/repos/addons` `{"workspace": "...", "repo_no": 0, "name": "easy-ui", "on": true, "confirmed": true}` (guard, token and JSON content type; any other field is a 400) answers `{name, state}`.
+
+- **Which repo.** A stored workspace repo by `workspace` + `repo_no`, never a folder from the page. Another workspace, number or the orphan workspace: 404.
+- **Only two add-ons**, with entries the app builds. easy-ui: `{"type": "http", "url": "http://localhost:8765/mcp"}`; "not running" when nothing answers on `127.0.0.1:8765`, and On is still allowed. easy-memory: `{"type": "stdio", "command": <path>, "args": ["serve"]}` with the first executable `easy-memory` on `PATH`, else in `~/.cargo/bin`, else in `~/.local/bin`; with none it is "not installed" and cannot be turned on (409). Any other name: 400.
+- **State** comes from the repo's `.mcp.json` only (at most 1 MiB, never through a link): `off`, `on` (the entry this app writes; `env` and other keys are not compared), `on_by_hand` (another entry of that name) or `unreadable`. Claude Code asks you once to approve a project server; that approval lives in settings this app never reads, so the page says so as a note.
+- **Run.** `claude mcp add-json <name> <entry> --scope project` or `claude mcp remove <name> --scope project`, with the repo as working folder and this app's environment as it is. `claude` is found as for `connector sync`. Never a shell; standard input `/dev/null`; output never read; a process group of its own, at most 60 s (504); one run at a time (409). Already in the wanted state: nothing runs. Set by hand: On is a 409, Off needs `"by_hand": true` (the page's second confirm). An unreadable `.mcp.json`: 409, nothing runs. No `claude`: 503. Another exit code: 502.
+- **Hard limit.** The app writes no file itself, and runs no user or local scope: never a `.claude/settings*.json` or `.claude/hooks/`.
+
 ## Git diff, view only (T136, FR-139, FR-140, DDR-0010)
 
 `GET /api/diff/repo`, `/api/diff/files` and `/api/diff/file` (guard and token as every `/api/` route) show the changes of one of your repos. Nothing is written to the repo (one exception below), nothing is fetched, and no file content, path or git name

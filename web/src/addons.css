@@ -1,0 +1,13 @@
+/* Repo add-ons on the Workspaces page (T175). Tokens only. */
+.addons { min-width: 0; }
+.addons summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.addon-repo { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.addon-repo h3 { margin: 0; font-size: var(--fs-cell); overflow-wrap: anywhere; }
+.addon-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.addon { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.addon p { margin: 0; overflow-wrap: anywhere; }
+.addon-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+.addon-state, .addon-step { color: var(--color-secondary); }
+.addon button { min-height: 44px; padding: 0 var(--space-3); }
+.addon-confirm { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--color-accent-line); border-radius: var(--radius-sm); background: var(--color-input); }
+.addon-command { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-cell); }
