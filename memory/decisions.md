@@ -54,7 +54,7 @@
 ## Infrastructure
 
 ### 2026-11-06 — Live call labels + kit stage: show, never store (FR-081..FR-084)
-**Decision**: The live tail reads `Skill.skill`, `Agent`/`Task` `subagent_type`, Bash first word, MCP server/tool, and sub-agent `agentType` (meta file) as call labels; stage = newest `Skill` call in a fixed code map; sent on `/api/live` only, never stored. Page: stage chip on the session row, labels in the panel feed. → see DDR-0004
+**Decision**: The live tail reads `Skill.skill`, `Agent`/`Task` `subagent_type`, Bash first word, MCP server/tool, and sub-agent `agentType` (meta file) as call labels; stage = newest `Skill` call in a fixed code map; sent on `/api/live` only, never stored (widened by the owner 2026-12-09, T167, DDR-0004 amendment: also as bare de-duplicated names on `GET /api/kit/flow-names`). Page: stage chip on the session row, labels in the panel feed. → see DDR-0004
 **Why**: Owner 2026-11-06 "don't know what is agent doing … which tools, which steps of the kits"; chose Safe labels only, fixed map, agentType only, row chip + panel feed.
 **Files**: `src/easy_personal/core/live.py`, `src/easy_personal/core/jobs.py`, `web/src/LiveView.jsx`, `docs/ddr/0004-live-call-labels-show-never-store.md`, `PRD.md`, `PROJECT_SPEC.md`
 

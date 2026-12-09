@@ -26,7 +26,7 @@ const MAX_STEPS: usize = 12;
 const MAX_SIGNALS: usize = 40;
 const MAX_AGENTS: usize = 8;
 const MAX_GATES: usize = 12;
-const SIGNAL_KINDS: [&str; 5] = ["stages", "skills", "agents", "tools", "commands"];
+pub const SIGNAL_KINDS: [&str; 5] = ["stages", "skills", "agents", "tools", "commands"];
 
 /// FR-083 (owner choice 2026-11-06): the fixed stage map, `(stage id, its skills)`. A skill not listed leaves a session's
 /// stage unchanged. The ids are those of the live stream (`0.5` is Stage 0 · Define, `1.5` is Stage 1's agent team).
@@ -320,7 +320,7 @@ fn role(name: &str) -> String {
 }
 
 /// Only a real sub-agent type can be a signal: not the two names the stream gives when it has none.
-fn is_type(agent: &str) -> bool {
+pub fn is_type(agent: &str) -> bool {
     agent != MAIN_SESSION && agent != SUB_AGENT
 }
 
@@ -611,7 +611,7 @@ pub fn json_with((flows, projects, error): Own) -> Value {
 }
 
 /// FR-081's label pattern, `^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$`.
-fn label_ok(s: &str) -> bool {
+pub fn label_ok(s: &str) -> bool {
     let b = s.as_bytes();
     !b.is_empty()
         && b.len() <= 64

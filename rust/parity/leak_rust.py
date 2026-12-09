@@ -263,6 +263,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/kit/workspaces": ["", "?since=2026-01-01&until=2027-01-01", "?account=1", "?account=nope", "?since=garbage"],
     "/api/kit/reports": [""],
     "/api/kit/workflow": [""],  # T108: a constant table (skill names, agent names, gate texts); T109: plus the owner's flows.json of this run's data folder (the WRITE_CALLS below make it); no repo, store or message is read
+    "/api/kit/flow-names": [""],  # T167: names only (the kit's, the live tail's call labels, the store's tool names and Bash first words), each past the FR-081 label rule and the secret check
     "/api/kit/flows/{id}": [""],  # T109: asked literally with GET (the 405); the PUT and DELETE are in WRITE_CALLS / GUARD_CALLS
     "/api/kit/flow-projects": [""],  # T109: asked literally with GET (the 405); the PUT is in WRITE_CALLS / GUARD_CALLS
     "/api/kit/report-files": ["", "?workspace=acme&repo_no=0&folder=reports", "?workspace=acme&repo_no=0&folder=..",
@@ -441,6 +442,8 @@ GUARD_CALLS = [
     ("flow projects no token", "PUT", "/api/kit/flow-projects", {"x-dashboard-token": None}),
     ("flow put foreign origin", "PUT", "/api/kit/flows/leak-check", {"Origin": "http://evil.invalid"}),
     ("flow write method", "POST", "/api/kit/flows/leak-check", {}),
+    ("flow names no token", "GET", "/api/kit/flow-names", {"x-dashboard-token": None}),  # T167
+    ("flow names foreign origin", "GET", "/api/kit/flow-names", {"Origin": "http://evil.invalid"}),
     ("agent run start without a body", "POST", "/api/agent-run", {}),
     ("app sessions no token", "GET", "/api/app-sessions", {"x-dashboard-token": None}),  # T103
     ("app session start no token", "POST", "/api/app-sessions", {"x-dashboard-token": None}),

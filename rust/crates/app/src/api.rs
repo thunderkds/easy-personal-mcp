@@ -1,6 +1,6 @@
 //! The dashboard API's routes: the read routes `/api/usage/summary`, `/api/usage/breakdown`, `/api/usage/sessions`,
 //! `/api/usage/outliers`, `/api/warnings`, `/api/plan`, `/api/workspaces`, `/api/workspaces/unassigned`, `/api/connectors`, `/api/kit`,
-//! `/api/kit/workspaces`, `/api/kit/reports`, `/api/kit/workflow` (T108; T109 adds the owner's `flows.json` and the writes `PUT/DELETE /api/kit/flows/{id}`, `PUT /api/kit/flow-projects`, `flows.rs`), `/api/kit/report-files`, `/api/kit/report-file` (T045), `/api/reports`, `/api/reports/{id}`,
+//! `/api/kit/workspaces`, `/api/kit/reports`, `/api/kit/workflow` (T108; T167 adds `/api/kit/flow-names`; T109 adds the owner's `flows.json` and the writes `PUT/DELETE /api/kit/flows/{id}`, `PUT /api/kit/flow-projects`, `flows.rs`), `/api/kit/report-files`, `/api/kit/report-file` (T045), `/api/reports`, `/api/reports/{id}`,
 //! `/api/board` and `/api/memory-graph` (T043), `/api/diff/*` (T136, `diff_routes.rs`), `/api/effectiveness` (T075: `since`, `until`, `workspace`, `account`), `/api/store/health` (T059, below), `/api/first-run`, `/api/accounts`, `/api/sync`, `/api/dirs` and `/api/jobs` (T040: an id that is not
 //! plain digits, or has no report, is a 404 `no such report`; a saved report whose snapshot cannot be read is a fixed 500),
 //! and the seven store-only write routes of T048, which `writes.rs` serves. T050 adds the connector writes
@@ -88,7 +88,7 @@ use std::time::{Duration, Instant};
 
 /// Answer for a store that is busy, not a regular file or unreadable. Fixed on purpose: the core's text for these
 /// can name a SQLite error code, and a body must never carry a path, SQL or row text.
-const UNREADABLE: &str = "the store cannot be read right now; try again in a moment";
+pub(crate) const UNREADABLE: &str = "the store cannot be read right now; try again in a moment";
 pub(crate) const INTERNAL: &str = "internal error";
 
 /// Sessions that carry `points` and `gaps` in `/api/usage/sessions` (Python's `TIMELINE_DETAIL_SESSIONS`: the page draws 50).
@@ -257,6 +257,15 @@ impl Api {
             .last_record_in(project_dir)
     }
 
+    /// The live tail's buffered events (T167: the names the flow editor offers). Empty when no feed runs.
+    pub(crate) fn live_events(&self) -> Vec<Value> {
+        self.live.as_ref().map_or_else(Vec::new, |tail| {
+            tail.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .events_since(0)
+        })
+    }
+
     /// The injected clock: microseconds since the epoch.
     pub(crate) fn now(&self) -> i64 {
         (self.clock)()
@@ -339,6 +348,7 @@ pub fn routes() -> Router<Api> {
         .route("/api/kit/workspaces", get(kit_workspaces))
         .route("/api/kit/reports", get(kit_reports))
         .route("/api/kit/workflow", get(flows::get))
+        .route("/api/kit/flow-names", get(flows::names)) // T167
         .route(
             "/api/kit/flows/{id}",
             put(flows::put_flow).delete(flows::delete_flow),

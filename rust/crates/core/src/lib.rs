@@ -7,6 +7,7 @@ pub mod clock;
 pub mod easymem;
 pub mod effectiveness;
 pub mod first_run;
+pub mod flow_names;
 pub mod folders;
 pub mod ingest;
 pub mod ingest_lock;

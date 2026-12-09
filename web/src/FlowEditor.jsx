@@ -36,6 +36,11 @@ const folderName = (path) => path.split('/').filter(Boolean).pop() ?? path
 /** T166: the values every flow (built-in and own) holds in one list field of its steps, once each, sorted: the field's options. */
 const known = (flows, get) => [...new Set(flows.flatMap((f) => list(f.steps).flatMap((s) => strings(get(s)))))].sort((a, b) => a.localeCompare(b))
 
+/** T167: the fields that also offer the names the app already knows (`GET /api/kit/flow-names`): field key -> the answer's kind. */
+const NAMED = { agents: 'agents', ...Object.fromEntries(SIGNALS.map(([kind]) => [`signal-${kind}`, kind])) }
+const sorted = (values) => [...new Set(values)].sort((a, b) => a.localeCompare(b))
+const loadNames = () => getJson('/api/kit/flow-names')
+
 /** An id no flow holds, made from the name: lower case, `-` between words, then `-2`, `-3`, ... */
 function newId(name, flows) {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, NAME_MAX - 4) || 'flow'
@@ -169,6 +174,8 @@ export default function FlowEditor({ mode, flow, flows, projects, section, onWri
     agents: known(flows, (s) => s.agents),
     ...Object.fromEntries(SIGNALS.map(([kind]) => [`signal-${kind}`, known(flows, (s) => s.signals?.[kind])])),
   }))
+  const names = useLoad(loadNames, []) // T167: a failed load leaves the flows' values and says nothing
+  const optionsOf = (key) => (NAMED[key] && names.data ? sorted([...options[key], ...strings(names.data[NAMED[key]])]) : options[key])
   const repos = [...new Set([...assigned, ...(stored.data ?? [])])].sort((a, b) => a.localeCompare(b))
 
   useEffect(() => {
@@ -341,7 +348,7 @@ export default function FlowEditor({ mode, flow, flows, projects, section, onWri
         )
         const pickList = (key, label, values, change) => (
           <Field key={key} id={`${at}-${key}`} label={label} hint={HINT[key]}>
-            <PickList id={`${at}-${key}`} describedBy={describedBy(`${at}-${key}`)} values={values} options={options[key]} onChange={(next) => setStep(step.id, (s) => change(s, next))} />
+            <PickList id={`${at}-${key}`} describedBy={describedBy(`${at}-${key}`)} values={values} options={optionsOf(key)} onChange={(next) => setStep(step.id, (s) => change(s, next))} />
           </Field>
         )
         return (

@@ -36,3 +36,12 @@ We will read four input-derived *call labels* in the live tail and send them on 
 - The metadata-only rule gets a second *show, never store* exception (after FR-037/FR-041). The leak suite must prove no label reaches the store, logs, MCP or CLI, and that planted `args`/`prompt`/`description`/command arguments never reach `/api/live`.
 - The stage map is code: a kit skill rename needs a code change.
 - A session that began before the dashboard shows no stage until its next mapped `Skill` call (no history replay, FR-071).
+
+---
+
+## Amendment 2026-12-09 (owner, T167)
+
+The owner widened the decision: the labels may also be sent, as bare names, on `GET /api/kit/flow-names` (FR-120), the
+guarded read-only route whose names the flow editor offers. It sends the `Skill` skill, the `Agent`/`Task` sub-agent type,
+the Bash first word and the stream's sub-agent type of the live tail's buffered events, each again past the FR-081 pattern
+and the secret check, de-duplicated, with no session, time, project or count. Still never in the store, logs, MCP or CLI.
