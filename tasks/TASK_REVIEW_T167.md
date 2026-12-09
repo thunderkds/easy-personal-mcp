@@ -184,3 +184,32 @@ Edge cases: store missing or empty: empty/kit names and 200 (test `flow_names_wi
 Files outside the guide: `rust/crates/core/src/flow_names.rs` (new, the guide allowed "a new small fn" in core), `rust/crates/core/src/lib.rs` (its one `pub mod`), `web/src/test/fixtures.js` (the test helper); `PROJECT_KANBAN.md` is the board row. `skills/`, `.claude/`, the store schema untouched.
 
 Verdict: PASS (no P0 or P1; two P2 for the Supervisor to fix or accept: the `sub-agent` placeholder offered as an agent name, and the skills and agents being only those of the live buffer)
+
+---
+
+## Supervisor's fix round (after the review of `21051c6b`)
+
+- P2 `sub-agent` placeholder: fixed. New core test `the_live_tails_placeholder_agent_names_are_no_sub_agent_type` was red
+  (`5 passed; 1 failed`), then `flow_names` skips an `agents` name `workflow::is_type` refuses (`sub-agent`, `main session`;
+  `is_type` made `pub`): `6 passed`.
+- P2 skills and sub-agent types only from the live buffer: accepted, with the owner's decision below (DDR-0004 widened);
+  a stored history needs an ingest task (new `tool_signals` kinds), on the cut list.
+- P3 `GROUP BY tool_names` scan per editor open: accepted (one read-only query per form open; not measured on a large store).
+- P3 guide SC 1 places skills/agents in the store, the test in the live list: accepted, matches decision 1 below.
+- P3 `SIGNAL_KINDS`, `label_ok` (and now `is_type`) `pub`: noted.
+- Owner decision 2026-12-09 (asked in the session): widen DDR-0004. Amendment added to
+  `docs/ddr/0004-live-call-labels-show-never-store.md`, `PROJECT_SPEC.md` (the DDR-0004 exception line) and PRD FR-081.
+
+## Auto decisions
+
+Mode: auto
+1. Skill names and sub-agent types come from the kit and the live tail's buffered call labels; the store gives tools and Bash first words; no ingest change — DEBATED: kit + live tail labels (Advocate 1: B, keep it and get the owner to widen DDR-0004; Advocate 2: B, with the owner's one-line yes, else kit only) — the owner then answered "Widen DDR-0004" (2026-12-09), so it is the owner's decision, amended in DDR-0004, PROJECT_SPEC, FR-081.
+2. When a kind has more than 200 names, the 200 most used are sent, the kit's names always kept, then sorted by name — DEBATED: most used, kit kept (Advocate 1: B, keep as built; Advocate 2: B, keep as built, "counts" in the cut list means counts on the page) ⚠ decided for you — please review
+3. No store yet (`NoStore`, `NoHome`) answers 200 with the kit's and live names — FACT: tasks/TASK_GUIDE_T167.md:98 "- [ ] Store missing or empty: empty arrays, 200"
+4. MCP tool names are kept or left out by the flow file's label rule — FACT: tasks/TASK_GUIDE_T167.md:100 "- [ ] MCP tool names `mcp__x__y` pass the character rule or are left out — decide by `validate`, say which in Evidence"
+5. The secret check is `secret::looks_secret` — FACT: tasks/TASK_GUIDE_T167.md:48 "a value that looks like a secret (the app's existing secret check) is left out"
+6. No "seen" vs "in a flow" mark in the editor — FACT: tasks/TASK_GUIDE_T167.md:50 "marked as "seen" vs "in a flow" only if it costs nothing"
+7. The `sub-agent` / `main session` placeholders are left out of `agents` — FACT: rust/crates/core/src/workflow.rs:322 "/// Only a real sub-agent type can be a signal: not the two names the stream gives when it has none."
+Checks: tests `cargo test --workspace --no-fail-fast` — 1664 passed after the fix round (1663 on `21051c6b`), 1 failed (`edge_store_python_values`, worktree-only; passes on the main checkout's manifest); `npm test` — 2349 passed; leak check — 0 hits; reviews code-review (fresh reviewer, PASS on `21051c6b`, 2 P2 handled above), security-review (fresh reviewer's own pass, no finding); real run `t167rig/run.sh` — printed `skills ['t167-live-skill']`, `agents ['t167-live-agent']`, 403/403/405 (auto-checked, not /verify)
+Memory: memory/learnings.md — "2026-12-09 — the store keeps no skill or sub-agent name; a live-tail real run needs a confirmed account and a line after start (T167)"; memory/MEMORY.md — its index line
+Not done: merge (yours); auto verify: after the second review

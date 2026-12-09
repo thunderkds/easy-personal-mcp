@@ -320,7 +320,7 @@ fn role(name: &str) -> String {
 }
 
 /// Only a real sub-agent type can be a signal: not the two names the stream gives when it has none.
-fn is_type(agent: &str) -> bool {
+pub fn is_type(agent: &str) -> bool {
     agent != MAIN_SESSION && agent != SUB_AGENT
 }
 

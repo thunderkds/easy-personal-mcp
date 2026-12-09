@@ -17,6 +17,10 @@ pub fn flow_names(store: Option<&Connection>, live: &[Value]) -> rusqlite::Resul
     let mut found: BTreeMap<&str, HashMap<String, u64>> =
         SIGNAL_KINDS.iter().map(|&k| (k, HashMap::new())).collect();
     let mut add = |kind: &str, name: &str, uses: u64| {
+        // the live tail's placeholders (`sub-agent`, `main session`) are no sub-agent type a step can match
+        if kind == "agents" && !workflow::is_type(name) {
+            return;
+        }
         if let Some(seen) = found.get_mut(kind) {
             let n = seen.entry(name.to_owned()).or_insert(0);
             *n = n.saturating_add(uses);
@@ -219,6 +223,17 @@ mod tests {
             assert!(!got.iter().any(|n| n == "example.com"), "{kind}");
         }
         assert!(names(&body, "tools").contains(&"Edit".to_owned()));
+    }
+
+    #[test]
+    fn the_live_tails_placeholder_agent_names_are_no_sub_agent_type() {
+        let live = [
+            call("Read", Value::Null, json!("sub-agent")),
+            call("Read", Value::Null, json!("main session")),
+            call("Agent", json!("sub-agent"), Value::Null),
+        ];
+        let agents = names(&flow_names(None, &live).unwrap(), "agents");
+        assert_eq!(agents, names(&flow_names(None, &[]).unwrap(), "agents"));
     }
 
     #[test]
