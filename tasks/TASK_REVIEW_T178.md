@@ -123,7 +123,7 @@ rendered (no recent task keeps one in `reports/`). 0 P0, 1 P1 (fixed), 1 P2 (fix
 | UI: Visual regression | ☑ pass | BEFORE/AFTER at 375 and 1280 (Supervisor `t178rig/before`, `after`, `after2`; reviewers `t178qa`, `t178qa2`): only the empty-state lines, their links and the Agents order changed |
 | UI: Design-system compliance | ☑ pass | no new colour or token: `.empty-state` reuses `muted` and the existing `link-button` inline rule; `details.limits-line` uses `--color-link` |
 | UI: Responsiveness | ☑ pass | `scrollWidth` 375 and 1280 on all 9 empty tabs, 0 targets under 44 px at 375 (review 2); filled Agents 621 px from the older sign-in `<code>` is P3-4, same before the change |
-| verify | ☐ | |
+| verify | ☑ pass | auto-run by hook, session 4973de29-7ed2-4fb1-9cbe-c8365916a111, commit 218572ce549024c07b7c31913494aaa1b023b690, log .claude/verify-runs/T178-218572ce5490.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Responsiveness` row has no evidence; Gate 5: no test run in memory/event-trace/T178.jsonl |
 
 Red checks (one code file back to `main`, its tests kept; related files: `emptyStates AgentsView BoardView KitView MemoryView WatchView SettingsView AnswerBridge UsageView Breakdown ChangesView`; restored with `git checkout 4536a623 -- <file>`; run by `/tmp/claude-1000/s/972422396583/scratchpad/t178qa/red.sh`):
 
@@ -251,6 +251,7 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 | 7 | Leave `JobEditor.jsx`/`FlowEditor.jsx` "Workspaces page" texts (cut list) | RULE | must-not-touch files of T173/T166 |
 
 Memory: nothing new yet (pending the reviewer and the auto verify run; updated at close-out)
+Paused: done not moved — Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Responsiveness` row has no evidence; Gate 5: no test run in memory/event-trace/T178.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
 
 ## Supervisor's fixes after review 1 (FAIL on `4536a623`, review commit `418b9abd`)
 
