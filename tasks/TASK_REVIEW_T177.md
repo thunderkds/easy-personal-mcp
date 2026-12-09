@@ -150,6 +150,7 @@ Memory: `memory/learnings.md` — 2026-12-09 T177 entry (run the Supervisor's ow
 use the footer's part list).
 
 ---
+Paused: done not moved — Gate 5: the tests row is not `☑ pass` with pasted output; Gate 5: no test run in memory/event-trace/T177.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
 
 ## Evidence
 
@@ -174,7 +175,7 @@ Fresh-context reviewer (qa-expert), 2026-12-09, tip `eff50624b1ff79c8fe529e9dabd
 | UI: Visual regression | ☑ pass | BEFORE/AFTER at 375 and 1280 (Supervisor `t177rig/before`, `after`; reviewer `rv177b/before*`, `after*`): only the named labels changed; layout the same except the scope line on two rows at 1280 |
 | UI: Design-system compliance | ☑ pass | no new colour or token: `overflow-wrap` on `.topbar-scope`; "Partly set up" uses the existing `chip-none` class |
 | UI: Responsiveness | ☑ pass | `scrollWidth` 375 on all 15 tabs at 375 (reviewer), nothing cut at 1280; older 44 px fails identical on main are P3-3 |
-| verify | ☐ not run — auto verify runs after the review |
+| verify | ☑ pass | auto-run by hook, session b5f11be2-42e6-4a79-8e79-a55755e4d224, commit fa0d21c5b156be1b809a840c92005f268a941fd1, log .claude/verify-runs/T177-fa0d21c5b156.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 5: no test run in memory/event-trace/T177.jsonl |
 
 ### Red checks (one code file back to `main`, matching tests, restored with `git checkout eff50624 -- <file>`)
 
