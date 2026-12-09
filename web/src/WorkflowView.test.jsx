@@ -193,7 +193,7 @@ describe('the flow picker and the line (AC4)', () => {
   it('has one button per flow, easy-kit first and pressed, the others not', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    const buttons = within(screen.getByRole('group', { name: 'Flow' })).getAllByRole('button')
+    const buttons = within(screen.getByRole('group', { name: 'Built-in' })).getAllByRole('button') // T169: the built-ins have their own group
     expect(buttons.map((b) => b.textContent)).toEqual(['Easy kit', 'Plain prompts (no kit)'])
     expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
     pick('Plain prompts (no kit)')

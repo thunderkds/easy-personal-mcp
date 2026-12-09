@@ -280,13 +280,13 @@ describe('Guided New flow (T168)', () => {
     expect(writes(f)[0][2].steps).toHaveLength(6)
   })
 
-  it('an own flow can be the start too; Copy to my flows skips the choice', async () => {
+  it('an own flow can be the start too; Copy skips the choice', async () => {
     await renderView()
     newFlow('My flow')
     expect(screen.getByLabelText('Flow name')).toHaveValue('My flow copy')
     expect(chipsOf('Step 1', 'Parts')).toEqual(['Read', 'Ask'])
     click('Cancel')
-    click('Copy to my flows')
+    click('Copy')
     expect(screen.queryByRole('radio')).toBeNull()
     expect(screen.getByLabelText('Flow name')).toHaveValue('Easy kit copy')
   })
@@ -381,7 +381,7 @@ describe('Pick-or-type list fields (T166)', () => {
     expect(f.calls.slice(before).map((c) => c.url)).toEqual(['/api/workspaces'])
   })
 
-  it('is the same control in New flow, Edit and Copy to my flows', async () => {
+  it('is the same control in New flow, Edit and Copy', async () => {
     await renderView()
     newFlow()
     expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
@@ -390,7 +390,7 @@ describe('Pick-or-type list fields (T166)', () => {
     expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
     click('Cancel')
     click('Plain prompts (no kit)')
-    click('Copy to my flows')
+    click('Copy')
     expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
     expect(chipsOf('Step 1', 'Tools')).toEqual(['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'])
   })
@@ -430,16 +430,16 @@ describe('Pick-or-type list fields (T166)', () => {
   })
 })
 
-describe('Edit, Delete and Copy to my flows (AC 6)', () => {
-  it('shows Edit and Delete on an own flow, Copy to my flows on a built-in', async () => {
+describe('Edit, Delete and Copy (AC 6)', () => {
+  it('turns Edit and Delete on for an own flow; a built-in has them off and Copy on (T169)', async () => {
     await renderView()
-    expect(button('Copy to my flows')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(button('Copy')).toBeEnabled()
+    expect(button('Edit')).toBeDisabled()
+    expect(button('Delete')).toBeDisabled()
     click('My flow')
-    expect(button('Edit')).toBeInTheDocument()
-    expect(button('Delete')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Copy to my flows' })).toBeNull()
+    expect(button('Edit')).toBeEnabled()
+    expect(button('Delete')).toBeEnabled()
+    expect(button('Copy')).toBeEnabled()
   })
 
   it('edits under the same id: the form is filled, and unchecking a repo takes only that entry out', async () => {
@@ -466,7 +466,7 @@ describe('Edit, Delete and Copy to my flows (AC 6)', () => {
   it('copies a built-in into a filled form with a new id and a valid, new name; no repo is checked', async () => {
     const f = await renderView()
     click('Plain prompts (no kit)')
-    click('Copy to my flows')
+    click('Copy')
     expect(screen.getByLabelText('Flow name')).toHaveValue('Plain prompts no kit copy')
     expect(field('Step 1', 'Step name')).toHaveValue('Understand')
     expect((await repo('company')).checked).toBe(false)
@@ -475,7 +475,7 @@ describe('Edit, Delete and Copy to my flows (AC 6)', () => {
     await waitFor(() => expect(picked()).toHaveTextContent('Plain prompts no kit copy'))
     expect(writes(f)).toEqual([['PUT', '/api/kit/flows/plain-prompts-no-kit-copy', { ...workflow.flows[1], id: 'plain-prompts-no-kit-copy', name: 'Plain prompts no kit copy' }]])
     click('Plain prompts (no kit)')
-    click('Copy to my flows')
+    click('Copy')
     expect(screen.getByLabelText('Flow name')).toHaveValue('Plain prompts no kit copy 2')
     click('Save flow')
     await waitFor(() => expect(picked()).toHaveTextContent('Plain prompts no kit copy 2'))
@@ -495,7 +495,7 @@ describe('Edit, Delete and Copy to my flows (AC 6)', () => {
     click('Delete flow')
     await waitFor(() => expect(screen.queryByRole('button', { name: 'My flow' })).toBeNull())
     expect(writes(f)).toEqual([['DELETE', '/api/kit/flows/my-flow', undefined]])
-    expect(button('New flow')).toHaveFocus()
+    expect(within(group('Flow actions')).getByRole('button', { name: 'New flow' })).toHaveFocus()
     expect(screen.getByRole('status')).toHaveTextContent('Flow deleted.')
   })
 
@@ -513,9 +513,86 @@ describe('Edit, Delete and Copy to my flows (AC 6)', () => {
     const warning = screen.getByRole('alert')
     expect(warning).toHaveTextContent('Your own flows are not used: flows.json is not valid JSON. Editing is off until the file is fixed.')
     expect(warning.compareDocumentPosition(screen.getByRole('group', { name: 'Flow' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    for (const name of ['New flow', 'Copy to my flows']) {
+    for (const b of within(group('Flow actions')).getAllByRole('button')) {
+      expect(b).toBeDisabled()
+      expect(b).toHaveAccessibleDescription(warning.textContent)
+    }
+  })
+})
+
+describe('T169: flow groups, one action bar and the empty My flows', () => {
+  const ORDER = ['New flow', 'Copy', 'Edit', 'Assign to repositories', 'Delete']
+  const bar = () => within(group('Flow actions')).getAllByRole('button')
+  const REASON = 'Built-in: copy it to change it.'
+
+  it('groups the picker under the headings Built-in and My flows (AC 1)', async () => {
+    await renderView()
+    expect(screen.getByRole('heading', { name: 'Built-in' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'My flows' })).toBeInTheDocument()
+    expect(within(group('Built-in')).getAllByRole('button').map((b) => b.textContent)).toEqual(['Easy kit', 'Plain prompts (no kit)'])
+    expect(within(group('My flows')).getAllByRole('button').map((b) => b.textContent)).toEqual(['My flow'])
+  })
+
+  it('a built-in has the same bar: Copy on, Edit, Assign and Delete off with the reason (SC 1, AC 2)', async () => {
+    await renderView()
+    expect(bar().map((b) => b.textContent)).toEqual(ORDER)
+    expect(button('New flow')).toHaveClass('solid')
+    expect(button('Copy')).toBeEnabled()
+    for (const name of ['Edit', 'Assign to repositories', 'Delete']) {
       expect(button(name)).toBeDisabled()
-      expect(button(name)).toHaveAccessibleDescription(warning.textContent)
+      expect(button(name)).toHaveAccessibleDescription(REASON)
+    }
+    expect(screen.getByText(REASON)).toBeVisible()
+  })
+
+  it('an own flow has the same bar in the same order, all on (SC 2, AC 2)', async () => {
+    await renderView()
+    click('My flow')
+    expect(bar().map((b) => b.textContent)).toEqual(ORDER)
+    for (const b of bar()) expect(b).toBeEnabled()
+    expect(button('Delete')).toHaveClass('danger')
+    expect(screen.queryByText(REASON)).toBeNull()
+  })
+
+  it('Copy works on an own flow too (AC 4)', async () => {
+    const f = await renderView()
+    click('My flow')
+    click('Copy')
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.getByLabelText('Flow name')).toHaveValue('My flow copy')
+    click('Save flow')
+    await waitFor(() => expect(picked()).toHaveTextContent('My flow copy'))
+    expect(writes(f)[0][1]).toBe('/api/kit/flows/my-flow-copy')
+  })
+
+  it('Assign to repositories opens the editor with the focus on Repositories; Cancel goes back to it (SC 4, AC 3)', async () => {
+    await renderView()
+    click('My flow')
+    click('Assign to repositories')
+    expect(screen.getByRole('heading', { level: 2, name: 'Edit flow' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: REPOS })).toHaveFocus()
+    expect(await repo('company')).toBeChecked()
+    click('Cancel')
+    expect(button('Assign to repositories')).toHaveFocus()
+  })
+
+  it('with no own flows, My flows says what one is for and offers New flow (SC 3, AC 5)', async () => {
+    await renderView({ map: { ...workflow, projects: {} } })
+    const mine = group('My flows')
+    expect(mine).toHaveTextContent('No flows of your own yet.')
+    click('Easy kit')
+    fireEvent.click(within(mine).getByRole('button', { name: 'New flow' }))
+    expect(screen.getByRole('group', { name: 'How do you want to start?' })).toBeInTheDocument()
+    click('Cancel')
+    expect(within(group('My flows')).getByRole('button', { name: 'New flow' })).toHaveFocus()
+  })
+
+  it('own_error turns every write button off with the one reason', async () => {
+    await renderView({ map: { ...workflow, own_error: 'flows.json is not valid JSON' } })
+    const warning = screen.getByRole('alert')
+    for (const b of [...bar(), within(group('My flows')).getByRole('button', { name: 'New flow' })]) {
+      expect(b).toBeDisabled()
+      expect(b).toHaveAccessibleDescription(warning.textContent)
     }
   })
 })

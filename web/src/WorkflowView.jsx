@@ -309,7 +309,7 @@ function Workflow({ loaded, live, now }) {
   const [map, setMap] = useState(loaded) // each write answers the new body of the route
   const flows = useMemo(() => [...list(map.flows)].sort((a, b) => (b.id === KIT) - (a.id === KIT)), [map])
   const [chosen, setChosen] = useState(null)
-  const [editing, setEditing] = useState(null) // {mode: 'new' | 'edit' | 'copy', flow} while the form is open
+  const [editing, setEditing] = useState(null) // {mode: 'new' | 'edit' | 'copy', flow, section, back} while the form is open; `back` the button that opened it
   const [asking, setAsking] = useState(false) // the delete confirm
   const [deleting, setDeleting] = useState(false)
   const [note, setNote] = useState({}) // {done} or {error} of the last write
@@ -317,6 +317,7 @@ function Workflow({ loaded, live, now }) {
   const panel = usePanel()
   const panelId = useId()
   const warnId = useId()
+  const builtInId = useId()
   const wrap = useRef(null)
   const flow = flows.find((f) => f.id === chosen) ?? flows[0]
   const sessions = useMemo(() => (live ? Object.values(live.state.sessions) : []), [live])
@@ -337,10 +338,10 @@ function Workflow({ loaded, live, now }) {
     setAsking(false)
     setNote({})
   }
-  const edit = (mode) => {
+  const edit = (mode, back = mode, section) => {
     panel.close()
     setNote({})
-    setEditing({ mode, flow: mode === 'new' ? undefined : flow })
+    setEditing({ mode, flow: mode === 'new' ? undefined : flow, section, back })
   }
   const ask = (open) => {
     setNote({})
@@ -367,6 +368,7 @@ function Workflow({ loaded, live, now }) {
       <FlowEditor
         mode={editing.mode}
         flow={editing.flow}
+        section={editing.section}
         flows={flows}
         projects={map.projects}
         onWritten={setMap}
@@ -379,23 +381,42 @@ function Workflow({ loaded, live, now }) {
         }}
         onCancel={() => {
           setEditing(null)
-          setFocusOn(button(editing.mode))
+          setFocusOn(button(editing.back))
         }}
       />
     )
-  // with an own file that was refused, a write would be refused too: the editor is off and says why
+  // with an own file that was refused, a write would be refused too: every write button is off and says why (FR-119). A built-in is changed only through a copy (T169).
   const off = map.own_error ? { disabled: true, 'aria-describedby': warnId } : {}
+  const ownOnly = map.own_error ? off : isOwn(flow) ? {} : { disabled: true, 'aria-describedby': builtInId }
+  const pick = (f) => (
+    <button key={f.id} type="button" aria-pressed={f.id === flow.id} onClick={() => choose(f.id)}>
+      {f.name}
+    </button>
+  )
+  const mine = flows.filter(isOwn)
   return (
     <>
       {map.own_error && (
         <p id={warnId} role="alert" className="error">{`Your own flows are not used: ${map.own_error}. Editing is off until the file is fixed.`}</p>
       )}
-      <div className="periods" role="group" aria-label="Flow">
-        {flows.map((f) => (
-          <button key={f.id} type="button" aria-pressed={f.id === flow.id} onClick={() => choose(f.id)}>
-            {f.name}
-          </button>
-        ))}
+      <div className="flow-groups" role="group" aria-label="Flow">
+        <section className="flow-group" role="group" aria-labelledby={`${builtInId}-built`}>
+          <h2 id={`${builtInId}-built`}>Built-in</h2>
+          <div className="periods">{flows.filter((f) => !isOwn(f)).map(pick)}</div>
+        </section>
+        <section className="flow-group" role="group" aria-labelledby={`${builtInId}-mine`}>
+          <h2 id={`${builtInId}-mine`}>My flows</h2>
+          {mine.length > 0 ? (
+            <div className="periods">{mine.map(pick)}</div>
+          ) : (
+            <div className="flow-empty">
+              <p className="muted">No flows of your own yet. An own flow is your list of steps and checks; the live sessions of the repositories you assign to it are drawn on it.</p>
+              <button type="button" className="solid" data-focus="first" onClick={() => edit('new', 'first')} {...off}>
+                New flow
+              </button>
+            </div>
+          )}
+        </section>
       </div>
       {asking ? (
         <div className="actions" role="group" aria-label="Delete flow">
@@ -408,23 +429,26 @@ function Workflow({ loaded, live, now }) {
           </button>
         </div>
       ) : (
-        <div className="actions">
+        <div className="actions" role="group" aria-label="Flow actions">
           <button type="button" className="solid" data-focus="new" onClick={() => edit('new')} {...off}>
             New flow
           </button>
-          {isOwn(flow) ? (
-            <>
-              <button type="button" data-focus="edit" onClick={() => edit('edit')} {...off}>
-                Edit
-              </button>
-              <button type="button" className="danger" data-focus="delete" onClick={() => ask(true)} {...off}>
-                Delete
-              </button>
-            </>
-          ) : (
-            <button type="button" data-focus="copy" onClick={() => edit('copy')} {...off}>
-              Copy to my flows
-            </button>
+          <button type="button" data-focus="copy" onClick={() => edit('copy')} {...off}>
+            Copy
+          </button>
+          <button type="button" data-focus="edit" onClick={() => edit('edit')} {...ownOnly}>
+            Edit
+          </button>
+          <button type="button" data-focus="assign" onClick={() => edit('edit', 'assign', 'repos')} {...ownOnly}>
+            Assign to repositories
+          </button>
+          <button type="button" className="danger" data-focus="delete" onClick={() => ask(true)} {...ownOnly}>
+            Delete
+          </button>
+          {!map.own_error && !isOwn(flow) && (
+            <p id={builtInId} className="muted">
+              Built-in: copy it to change it.
+            </p>
           )}
         </div>
       )}
