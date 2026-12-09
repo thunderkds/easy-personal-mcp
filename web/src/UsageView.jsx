@@ -150,7 +150,7 @@ function Widgets({ summary, day, previousRead, period }) {
           previous={usdOf(previous?.api_equivalent_cost)}
           waiting={waiting}
           spark={usd}
-          sparkLabel={`${perDay('API-equivalent cost', usd, (n) => `$${n.toFixed(2)}`)}${abstained.length ? `, abstained: ${abstained.join(', ')}` : ''}`}
+          sparkLabel={`${perDay('API-equivalent cost', usd, (n) => `$${n.toFixed(2)}`)}${abstained.length ? `, price not known for ${abstained.join(', ')}` : ''}`}
         />
         <section className="kpi kpi-cache" aria-labelledby="h-cache-ratio">
           <h2 id="h-cache-ratio" className="kpi-name">Cache hit ratio</h2>
