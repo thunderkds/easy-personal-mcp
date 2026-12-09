@@ -256,3 +256,15 @@ P0 0, P1 0, P2 0, P3 2 (both carried over, neither new).
 Fix verification of the first review: P2 (FR-120 wording) fixed and accurate; P3 duplicates fixed with a test shown red without the fix; the two other P3 were left as the first review allowed ("no action" and an improvement).
 
 Verdict: PASS
+
+## Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/PickList.test.jsx` (9 tests), `web/src/FlowEditor.test.jsx` `describe('Pick-or-type list fields (T166)')` (5 tests) and the changed New flow / Edit tests |
+| tests | ☑ pass | `(cd web && npm test && npm run build)` on `0cf1082e`: `Test Files  62 passed (62)`, `Tests  2296 passed (2296)`; build exit 0 (Supervisor, and the second reviewer) |
+| verify | ☐ | |
+| UI: Visual regression | ☑ pass | BEFORE/AFTER shots at 1280 (Demonstration above): only the list fields changed; the rest of the form and page is the same |
+| UI: Design-system compliance | ☑ pass | `app.css` T166 rules use existing tokens only (`--color-*`, `--space-*`, `--radius-sm`, `--font-mono`, `--fs-note`); no new colour |
+| UI: Responsiveness | ☑ pass | 375: `scrollWidth 375`, chip × 44×44, options 44 px; 1280: `scrollWidth 1265` (Supervisor's and first reviewer's real Chrome runs) |
+| **Companion score (easy-verifier)** | ☑ N/A | not run (Risk Low) |
