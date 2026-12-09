@@ -3,7 +3,7 @@ import { getJson, sendJson } from './api.js'
 import PickList from './PickList.jsx'
 import { useLoad } from './useLoad.js'
 
-// The owner's own flows (T109, FR-119, FR-120): the form of New flow, Edit and Copy to my flows. The server is the validator: a refused write shows its one line and the form stays.
+// The owner's own flows (T109, FR-119, FR-120): the form of New flow, Edit, Copy and Assign to repositories (T169). The server is the validator: a refused write shows its one line and the form stays.
 const SIGNALS = [
   ['stages', 'Stages'],
   ['skills', 'Skills'],
@@ -152,9 +152,9 @@ function Field({ id, label, hint, error, wide, children }) {
 
 /**
  * `mode`: 'new', 'edit' (the id is kept) or 'copy' (filled from `flow`, new id and name). `flows` and `projects` are the route's, the latter as it is now.
- * `onWritten(body)` after each write that landed, `onSaved(body, id)` when all did, `onCancel()`.
+ * `section`: 'repos' opens the form with the focus on its Repositories section (T169). `onWritten(body)` after each write that landed, `onSaved(body, id)` when all did, `onCancel()`.
  */
-export default function FlowEditor({ mode, flow, flows, projects, onWritten, onSaved, onCancel }) {
+export default function FlowEditor({ mode, flow, flows, projects, section, onWritten, onSaved, onCancel }) {
   const uid = useId()
   const form = useRef(null)
   const savedId = useRef(mode === 'edit' ? flow.id : null) // once the flow is written, every later save goes to the same id
@@ -164,7 +164,7 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
   const [tried, setTried] = useState(false) // after a Save the checks caught something, they follow every change
   const [assigned] = useState(() => (mode === 'edit' ? Object.keys(projects ?? {}).filter((repo) => projects[repo] === flow.id) : []))
   const [checked, setChecked] = useState(() => new Set(assigned))
-  const [focusOn, setFocusOn] = useState(mode === 'new' ? 'start' : 'flow-name')
+  const [focusOn, setFocusOn] = useState(mode === 'new' ? 'start' : section === 'repos' ? 'repos' : 'flow-name')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const gateKey = useRef(draft.gates.length)
@@ -180,7 +180,9 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
 
   useEffect(() => {
     if (focusOn === null) return
-    form.current.querySelector(`[data-focus="${focusOn}"]`)?.focus()
+    const el = form.current.querySelector(`[data-focus="${focusOn}"]`)
+    el?.focus()
+    if (focusOn === 'repos') el?.scrollIntoView?.({ block: 'start' }) // T169: focus alone leaves the section under the Save bar
     setFocusOn(null)
   }, [focusOn])
 
@@ -420,7 +422,9 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
           Add gate
         </button>
       </div>
-      <h3 id={`${uid}-repos`}>4. Repositories (optional)</h3>
+      <h3 id={`${uid}-repos`} tabIndex={-1} data-focus="repos">
+        4. Repositories (optional)
+      </h3>
       <fieldset className="flow-part" aria-labelledby={`${uid}-repos`}>
         <p className="hint">A live session in a checked repository is drawn on this flow.</p>
         {stored.status === 'loading' && <p className="muted">Loading the repositories.</p>}
