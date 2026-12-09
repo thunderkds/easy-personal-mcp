@@ -109,6 +109,12 @@ decoded like Starlette (`%XX`, `+` is a space, the last value of a repeated key 
   to the path's; creates or replaces), `DELETE /api/kit/flows/{id}` (the flow and its `projects` entries; 404 when absent) and `PUT /api/kit/flow-projects` (body = the whole
   map) answer the new GET body, `400 {"error": "<one line>"}` for a bad body, `409` when the existing file is invalid (left untouched); each writes a new mode 0600 file
   in the data folder (made 0700 when missing) and renames it over `flows.json`, one write at a time. Nothing is read from a repo (NFR-003). The dashboard's `// kit` > Workflow tab is the editor of these routes (`web/src/FlowEditor.jsx`: New flow, Edit, Delete, Copy to my flows; repositories picked from the stored workspace repos).
+- `GET /api/kit/flow-names` -> `{"stages": [...], "skills": [...], "agents": [...], "tools": [...], "commands": [...]}` (T167, FR-120, Rust only, read-only): the
+  names the flow editor offers beside the flows' values. From the built-in flows' signals, the live tail's buffered calls (each tool, a Skill call's skill, an Agent
+  or Task call's sub-agent type, a Bash call's first word, a stream's type) and the store, opened read-only (`events.tool_names`, `tool_signals` kind `bash`). The store
+  holds no skill or sub-agent name, so those come from the kit and the live tail only. Each name passes the FR-081 label rule of `flows.json` (an MCP tool `mcp__x__y` of
+  64 characters at most passes, a longer one is left out) and the secret check; each list is sorted, distinct and at most 200 long (the most used kept, the kit's always).
+  No store yet: 200 with the kit's and the live tail's names; another store problem is the store routes' 503. Writes are 405.
 - `GET /api/reports` -> `{"reports": [...]}` (T040: the newest 50 saved investigate reports, newest first; each `{id, saved_utc, workspace, account,
   fired_count, summary_first_line}`), `GET /api/reports/{id}` -> one report (`{id, saved_utc, server_version, workspace, account, summary, fixes,
   as_of_utc, now_as_of_utc, rules: [{rule_id, title, before, now}]}`: `before` is the saved snapshot, `now` is each rule measured on this request for the

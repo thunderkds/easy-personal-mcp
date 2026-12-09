@@ -370,7 +370,7 @@ describe('Guided New flow (T168)', () => {
 })
 
 describe('Pick-or-type list fields (T166)', () => {
-  it('offers the values every flow holds for that field, sorted, without the chosen ones; no new request', async () => {
+  it('offers the values every flow holds for that field, sorted, without the chosen ones; asks only for the names and the repos', async () => {
     const f = await renderView()
     const before = f.calls.length
     edit()
@@ -378,7 +378,41 @@ describe('Pick-or-type list fields (T166)', () => {
     expect(optionsOf('Step 1', 'Agents')).toEqual(['backend-developer', 'common-infrastructure', 'frontend-developer', 'Plan', 'qa-expert', 'Supervisor'])
     expect(optionsOf('Step 2', 'Tools')).toEqual(['Edit', 'EnterPlanMode', 'ExitPlanMode', 'Glob', 'Grep', 'MultiEdit', 'NotebookEdit', 'Read', 'TodoWrite', 'WebFetch', 'WebSearch', 'Write'])
     expect(optionsOf('Step 1', 'Parts')).toEqual(['Agent team', 'Direction', 'Environment', 'Grilling', 'Requirements'])
-    expect(f.calls.slice(before).map((c) => c.url)).toEqual(['/api/workspaces'])
+    expect(f.calls.slice(before).map((c) => c.url).sort()).toEqual(['/api/kit/flow-names', '/api/workspaces'])
+  })
+
+  // T167: the names the app already knows (`GET /api/kit/flow-names`) join the flows' values
+  const flowNames = { stages: ['0.5', '9'], skills: ['zz-seen-skill', 'brainstorming', 'aa-seen-skill'], agents: ['seen-agent'], tools: ['mcp__srv__seen'], commands: ['seen-cmd'] }
+
+  it('adds the seen names to the options of each field, once each and sorted (T167 SC 1)', async () => {
+    await renderView({ flowNames })
+    newFlow()
+    await waitFor(() => expect(optionsOf('Step 1', 'Skills')).toContain('aa-seen-skill'))
+    const skills = optionsOf('Step 1', 'Skills')
+    expect(skills).toEqual([...skills].sort((a, b) => a.localeCompare(b)))
+    expect(skills.filter((s) => s === 'brainstorming')).toHaveLength(1)
+    expect(skills).toContain('zz-seen-skill')
+    expect(optionsOf('Step 1', 'Stages')).toContain('9')
+    expect(optionsOf('Step 1', 'Sub-agent types')).toContain('seen-agent')
+    expect(optionsOf('Step 1', 'Agents')).toContain('seen-agent')
+    expect(optionsOf('Step 1', 'Tools')).toContain('mcp__srv__seen')
+    expect(optionsOf('Step 1', 'Commands')).toContain('seen-cmd')
+    expect(optionsOf('Step 1', 'Parts')).not.toContain('seen-agent')
+  })
+
+  it('keeps the flows\' values and shows no error when the names cannot be read (T167 SC 4)', async () => {
+    await renderView({ flowNames: undefined })
+    newFlow()
+    await waitFor(() => expect(optionsOf('Step 1', 'Skills')).toContain('brainstorming'))
+    expect(optionsOf('Step 1', 'Skills')).not.toContain('aa-seen-skill')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('ignores an answer that is not lists of strings', async () => {
+    await renderView({ flowNames: { skills: 'nope', agents: [1, null, 'ok-agent'] } })
+    newFlow()
+    await waitFor(() => expect(optionsOf('Step 1', 'Agents')).toContain('ok-agent'))
+    expect(optionsOf('Step 1', 'Skills')).toContain('brainstorming')
   })
 
   it('is the same control in New flow, Edit and Copy to my flows', async () => {

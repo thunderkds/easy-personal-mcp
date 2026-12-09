@@ -1,4 +1,5 @@
-//! Own flows (T109, FR-119): `GET /api/kit/workflow` with the owner's `flows.json`, and the three writes
+//! Own flows (T109, FR-119): `GET /api/kit/workflow` with the owner's `flows.json`, `GET /api/kit/flow-names` (T167: the
+//! names the editor offers, `easy_personal_core::flow_names`), and the three writes
 //! `PUT /api/kit/flows/{id}`, `DELETE /api/kit/flows/{id}` and `PUT /api/kit/flow-projects`. They sit behind the guard in
 //! `server.rs` and use the body rules of `writes.rs` (content type 415, size 413, JSON 400).
 //!
@@ -12,12 +13,14 @@
 
 #![allow(clippy::result_large_err)]
 
-use crate::api::{Api, INTERNAL, respond};
+use crate::api::{Api, INTERNAL, UNREADABLE, respond, store_failure};
 use crate::session_names::dir_of;
 use crate::writes::{fail, parse, raw_body};
 use axum::extract::{Path, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use easy_personal_core::flow_names::flow_names;
+use easy_personal_core::store::{self, StoreError};
 use easy_personal_core::workflow::{self, OWN_FILE};
 use serde_json::Value;
 use std::fs::{self, DirBuilder, OpenOptions};
@@ -56,6 +59,28 @@ pub(crate) async fn get(State(api): State<Api>) -> Response {
             |dir| workflow::own_flows(&dir),
         );
         respond(StatusCode::OK, &workflow::json_with(own))
+    })
+    .await
+}
+
+/// `GET /api/kit/flow-names` (T167, FR-120): the names the flow editor offers beside the flows' values, from the kit, the
+/// live tail and the store (read-only). No store yet is the kit's and the tail's names; any other store problem is the 503
+/// of the other store routes.
+pub(crate) async fn names(State(api): State<Api>) -> Response {
+    let live = api.live_events();
+    blocking(move || {
+        let conn = match (api.store_path)().and_then(|path| store::open_checked(&path)) {
+            Ok(conn) => Some(conn),
+            Err(StoreError::NoStore | StoreError::NoHome) => None,
+            Err(error) => {
+                let (status, text) = store_failure(error);
+                return fail(status, &text);
+            }
+        };
+        match flow_names(conn.as_ref(), &live) {
+            Ok(body) => respond(StatusCode::OK, &body),
+            Err(_) => fail(StatusCode::SERVICE_UNAVAILABLE, UNREADABLE),
+        }
     })
     .await
 }

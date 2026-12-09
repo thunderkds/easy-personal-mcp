@@ -556,6 +556,7 @@ export function fakeFetch(overrides = {}) {
     } else if (path === '/api/plan') body = overrides.plan ?? plan
     else if (path === '/api/kit') body = overrides.kit ?? kit
     else if (path === '/api/kit/workflow') body = overrides.workflow ?? workflow
+    else if (path === '/api/kit/flow-names') body = overrides.flowNames // T167: no names given: 404, the editor keeps the flows' values
     else if (path.startsWith('/api/kit/flows/') || path === '/api/kit/flow-projects') {
       // `overrides.flowWrite(method, path, body)`: the new GET body, or `{status, body}` for a refusal. Absent: 404.
       const answer = overrides.flowWrite?.(init.method, path, init.body ? JSON.parse(init.body) : undefined)

@@ -1327,6 +1327,99 @@ async fn kit_workflow_is_the_built_in_flows_guarded_read_only_and_reads_no_store
     assert!(calls.load(Ordering::SeqCst) <= 1, "no store is opened");
 }
 
+// ---- GET /api/kit/flow-names (T167, FR-120) -----------------------------------------------------------------------------
+
+/// T167 AC 3: guarded (token, Origin), GET only.
+#[tokio::test]
+async fn flow_names_is_guarded_and_get_only() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let app = router(
+        TOKEN.into(),
+        PORT,
+        Api::new(
+            move || {
+                counted.fetch_add(1, Ordering::SeqCst);
+                Err(StoreError::NoStore)
+            },
+            || FROZEN_NOW,
+        ),
+    );
+    let (status, body) = get(&app, "/api/kit/flow-names", false).await;
+    assert_eq!(status, 403);
+    assert_eq!(body, json!({"error": "forbidden"}));
+    let request = Request::builder()
+        .uri("/api/kit/flow-names")
+        .header("host", format!("127.0.0.1:{PORT}"))
+        .header("x-dashboard-token", TOKEN)
+        .header("origin", "http://evil.test")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(app.clone().oneshot(request).await.unwrap().status(), 403);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "a refused request never reaches the store"
+    );
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let request = Request::builder()
+            .method(method)
+            .uri("/api/kit/flow-names")
+            .header("host", format!("127.0.0.1:{PORT}"))
+            .header("x-dashboard-token", TOKEN)
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 405, "{method}");
+    }
+}
+
+/// T167 edge case: no store yet is the kit's names and 200, not the store's 503.
+#[tokio::test]
+async fn flow_names_with_no_store_is_the_kits_names() {
+    let app = router(
+        TOKEN.into(),
+        PORT,
+        Api::new(|| Err(StoreError::NoStore), || FROZEN_NOW),
+    );
+    let (status, body) = get(&app, "/api/kit/flow-names", true).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        easy_personal_core::flow_names::flow_names(None, &[]).unwrap()
+    );
+}
+
+/// T167 AC 1, 3: the store's tool names and Bash first words, read-only (the store file is unchanged).
+#[tokio::test]
+async fn flow_names_adds_the_stores_names_and_leaves_the_store_as_it_was() {
+    let store = TempStore::new(RICH);
+    rusqlite::Connection::open(store.path())
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO events (machine_id, source, source_path, inode, byte_offset, abstained, tool_names) \
+             VALUES ('m', 'claude_code', 't167.jsonl', 1, 1, 0, 'T167Tool,mcp__srv__t167'); \
+             INSERT INTO tool_signals (machine_id, source_path, inode, byte_offset, kind, value) \
+             VALUES ('m', 't167.jsonl', 1, 1, 'bash', 't167-cmd');",
+        )
+        .unwrap();
+    let before = std::fs::read(store.path()).unwrap();
+    let (status, body) = get(&app(store.path(), FROZEN_NOW), "/api/kit/flow-names", true).await;
+    assert_eq!(status, 200, "{body}");
+    let has = |kind: &str, name: &str| body[kind].as_array().unwrap().contains(&json!(name));
+    assert!(
+        has("tools", "T167Tool") && has("tools", "mcp__srv__t167"),
+        "{body}"
+    );
+    assert!(has("commands", "t167-cmd"), "{body}");
+    assert!(has("skills", "brainstorming"), "{body}");
+    assert_eq!(
+        std::fs::read(store.path()).unwrap(),
+        before,
+        "nothing written"
+    );
+}
+
 // ---- own flows (T109, FR-119): flows.json, GET with own flows, the three write routes ---------------------------------------
 
 /// A data folder that does not exist yet, under a unique temp path; removed on drop. The router is given its
