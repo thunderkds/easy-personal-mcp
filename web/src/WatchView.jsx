@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import { compact, NO_LIMITS } from './format.js'
+import Empty from './Empty.jsx'
 
 const REFRESH_MS = 60_000 // the sampler interval
 const DAY_S = 86400
@@ -169,7 +170,7 @@ function Machine({ data, now }) {
 const limitClass = (v) => (v !== null && v !== undefined && v >= 90 ? 'limit-red' : undefined)
 
 function Limits({ data, now }) {
-  if (data.accounts.length === 0) return <p className="muted">{NO_LIMITS}</p>
+  if (data.accounts.length === 0) return <Empty>{NO_LIMITS}</Empty> // the next step is at the top of the page
   const gapS = 2 * data.interval_s
   return (
     <div className="watch-accounts">
@@ -226,13 +227,16 @@ function Row({ task, line }) {
   )
 }
 
+/** No task line and no unattributed tokens: nothing to show. */
+const noTasks = ({ tasks, unattributed }) => tasks.length === 0 && unattributed.tokens === 0
+
 function Effectiveness({ data }) {
   const { tasks, unattributed } = data
-  const empty = tasks.length === 0 && unattributed.tokens === 0
+  const empty = noTasks(data)
   return (
     <>
       {empty ? (
-        <p className="muted">No tasks yet.</p>
+        <Empty>No tasks yet.</Empty>
       ) : (
         <div className="table-wrap table-frame">
           <table>
@@ -268,7 +272,7 @@ function Effectiveness({ data }) {
 }
 
 /** The Watch view (FR-100): 24 h machine status, 24 h plan limits per account and effectiveness per task. Read-only. */
-export default function WatchView() {
+export default function WatchView({ onOpenAgents, onOpenFirstRun }) {
   const machine = useWatched('/api/machine')
   const limits = useWatched('/api/limits/history')
   const effectiveness = useWatched('/api/effectiveness')
@@ -277,6 +281,17 @@ export default function WatchView() {
     <main className="watch">
       <h1>Watch</h1>
       <p className="muted">Last 24 h, one sample a minute. Kept in memory: the graphs start empty after a restart.</p>
+      {/* T178 (review P1-1): the next steps of the empty parts sit here, above the fold; the parts below keep one short line */}
+      {limits.status === 'ready' && limits.data.accounts.length === 0 && (
+        <Empty action="Open Agents" onAction={onOpenAgents}>
+          {NO_LIMITS} Add the status-line line on Agents.
+        </Empty>
+      )}
+      {effectiveness.status === 'ready' && noTasks(effectiveness.data) && (
+        <Empty action="Open First run" onAction={onOpenFirstRun}>
+          No tasks yet. A task shows once a session runs on a branch whose name holds a task id (like T123) and the ingest has read it.
+        </Empty>
+      )}
       <Part id="watch-machine" title="Machine" label="machine status" read={machine}>
         {(data) => <Machine data={data} now={now} />}
       </Part>

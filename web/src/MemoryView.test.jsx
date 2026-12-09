@@ -166,10 +166,14 @@ describe('Memory view', () => {
     expect(screen.getByText('12 more notes not drawn')).toBeInTheDocument()
   })
 
-  it('says so when there are no memory notes at all', async () => {
+  it('says so when there are no memory notes at all, in the muted empty-state line, and opens First run (T178 UX-07, UX-12)', async () => {
     stub({ projects: { projects: [] } })
-    render(<MemoryView />)
-    expect(await screen.findByText('No memory notes found.')).toBeInTheDocument()
+    const onOpenFirstRun = vi.fn()
+    render(<MemoryView onOpenFirstRun={onOpenFirstRun} />)
+    const line = await screen.findByText(/^No memory notes found\./)
+    expect(line).toHaveClass('muted', 'empty-state')
+    fireEvent.click(within(line).getByRole('button', { name: 'Open First run' }))
+    expect(onOpenFirstRun).toHaveBeenCalledTimes(1)
   })
 
   it('shows an error when the request fails', async () => {
@@ -260,7 +264,7 @@ describe('default project and gone line (HUN-188 AC4, AC6)', () => {
   it('keeps the empty text when the list is empty', async () => {
     stub({ projects: { projects: [] } })
     render(<MemoryView />)
-    expect(await screen.findByText('No memory notes found.')).toBeInTheDocument()
+    expect(await screen.findByText(/^No memory notes found\./)).toBeInTheDocument()
   })
 })
 

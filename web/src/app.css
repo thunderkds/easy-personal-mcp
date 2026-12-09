@@ -1011,6 +1011,15 @@ main.settings { max-width: 48rem; }
 .agent-run p, .settings p { overflow-wrap: anywhere; }
 .agent-run .link-button, .settings .link-button { display: inline; min-height: 0; padding: 0; font-size: inherit; }
 .agent-run .link-button:hover, .settings .link-button:hover { background: none; }
+/* T178 (UX-31): the status-line line to copy, folded under its hint on an Agents card */
+details.limits-line > summary { cursor: pointer; font-size: var(--fs-note); color: var(--color-link); }
+details.limits-line .copy-command { padding-top: var(--space-2); border-top: 0; }
+details.limits-line code { overflow-wrap: anywhere; }
+@media (max-width: 39.999rem) { details.limits-line > summary { padding: 13px 0; margin: -13px 0; } }
+/* T178 (UX-12): one empty-state look — the muted line of `Empty.jsx`, its next-step link inline in the text */
+.empty-state .link-button { display: inline; min-height: 0; padding: 0; font-size: inherit; }
+.empty-state .link-button:hover { background: none; }
+@media (max-width: 39.999rem) { .empty-state .link-button { display: inline-block; padding: 13px 0; margin: -13px 0; } } /* a 44 px tap area, the line does not grow */
 @media (max-width: 39.999rem) {
   .settings button:not(.link-button), .agent-run button:not(.link-button), .agent-dialog button { min-height: 44px; }
   .agent-run .link-button, .settings .link-button { display: inline-block; padding: 13px 0; margin: -13px 0; } /* a 44 px tap area for an inline link, the line does not grow */

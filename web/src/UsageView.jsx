@@ -7,6 +7,7 @@ import Timeline from './Timeline.jsx'
 import { abstainedText, costFigure, fmt, percent, totalTokens } from './format.js'
 import { Compact, Progress, Sparkline, Trend, useTopN } from './Widgets.jsx'
 import Loading from './Loading.jsx'
+import Empty, { NoUsage } from './Empty.jsx'
 
 export const PERIODS = [
   { id: '7', label: 'Last 7 days', days: 7 },
@@ -201,7 +202,7 @@ function Totals({ summary, total }) {
           {fmt(summary.abstained.total)} records could not be read (abstained) and are not in these numbers.
         </p>
       )}
-      {summary.messages === 0 && <p className="muted">No usage recorded in this period.</p>}
+      {summary.messages === 0 && <Empty>No usage recorded in this period.</Empty>}
     </section>
   )
 }
@@ -320,7 +321,7 @@ function Outliers({ data }) {
 }
 
 /** The period is app-wide (HUN-196): App owns it and the right rail reads it too. */
-export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgents = () => {}, period = '7', onPeriodChange = () => {} }) {
+export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgents = () => {}, onOpenWorkspaces, onOpenFirstRun, onClearScope, period = '7', onPeriodChange = () => {} }) {
   const { workspace, account } = scope
   const days = PERIODS.find((p) => p.id === period).days
   // The URLs are worked out once per period + scope, so `since` stays the same while the answers come in.
@@ -361,7 +362,9 @@ export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgen
         </div>
       )}
       {selectedWorkspace && selectedWorkspace.repos.length === 0 && (
-        <p className="muted">No repos in this workspace, so there is no usage to show. Add repos on the Workspaces page.</p>
+        <Empty action="Open Workspaces" onAction={onOpenWorkspaces}>
+          No repos in this workspace, so there is no usage to show. Add repos in Workspaces.
+        </Empty>
       )}
       <div className="periods" role="group" aria-label="Period">
         {PERIODS.map((p) => (
@@ -370,6 +373,8 @@ export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgen
           </button>
         ))}
       </div>
+      {/* T178 (review P1-1): the next step of an empty period sits here, above the cards */}
+      {summary.status === 'ready' && summary.data.messages === 0 && <NoUsage scope={scope} onOpenFirstRun={onOpenFirstRun} onClearScope={onClearScope} />}
       {nothingYet ? (
         <Loading label="Loading usage" />
       ) : (

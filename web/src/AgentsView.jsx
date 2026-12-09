@@ -5,7 +5,12 @@ import { ago, fmt, limitTone, localTime, until } from './format.js'
 import { Progress } from './Widgets.jsx'
 import Loading from './Loading.jsx'
 import { useNotify } from './Toast.jsx'
-import { SignInCommand } from './CopyCommand.jsx'
+import { CopyLine, SignInCommand } from './CopyCommand.jsx'
+import Empty from './Empty.jsx'
+
+// T178 (UX-31): the status-line line that writes the plan-limit snapshot, as in README.md "Plan limits on the Agents page".
+const LIMITS_LINE =
+  "f=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/easy-personal-limits.json\"; printf '%s' \"$input\" | jq -c 'select(.rate_limits) | {five_hour: (.rate_limits.five_hour | {used_percentage, resets_at}), seven_day: (.rate_limits.seven_day | {used_percentage, resets_at}), written_at: now}' > \"$f.tmp\" && [ -s \"$f.tmp\" ] && mv \"$f.tmp\" \"$f\"; rm -f \"$f.tmp\""
 
 const NOT_APPLIED = ['refused', 'skipped']
 
@@ -247,7 +252,17 @@ function StatusLine({ account }) {
           <LimitBar name="7d" window={limits.seven_day} writtenAt={limits.written_at} />
         </>
       ) : (
-        account.provider === 'claude' && <p className="muted">Plan limits: add the status-line snippet (README)</p>
+        account.provider === 'claude' && (
+          <>
+            <p className="muted">Plan limits: add one line to your status-line script, after the line that reads stdin into $input. It needs jq.</p>
+            <details className="limits-line">
+              <summary>Show the line</summary>
+              <div className="copy-command">
+                <CopyLine line={LIMITS_LINE} />
+              </div>
+            </details>
+          </>
+        )
       )}
     </div>
   )
@@ -299,7 +314,7 @@ function Removed({ accounts, workspaces, onChanged }) {
   )
 }
 
-function Accounts({ by, workspaces, onChanged, confirmedIds }) {
+function Accounts({ by, workspaces, onChanged, confirmedIds, onNewAccount }) {
   const state = useLoad(() => getJson(`/api/accounts?by=${by}`))
   if (state.status === 'loading') return <Loading label="Loading agent accounts" />
   if (state.status === 'error')
@@ -315,6 +330,17 @@ function Accounts({ by, workspaces, onChanged, confirmedIds }) {
       ? Object.entries(state.data.providers).map(([title, accounts]) => ({ title, accounts: listed(accounts) }))
       : [{ title: null, accounts: listed(state.data.accounts) }]
   ).filter((g) => g.title === null || g.accounts.length > 0)
+  if (all.every((a) => a.status === 'ignored')) {
+    return (
+      <>
+        <Empty action="New account" onAction={onNewAccount}>
+          {all.length === 0 ? 'No agent account found on this machine.' : 'No agent account in use. Removed accounts are under Removed.'} Sign in to Claude
+          Code once, or make one:
+        </Empty>
+        <Removed accounts={all} workspaces={workspaces} onChanged={onChanged} />
+      </>
+    )
+  }
   return (
     <>
       {groups.map((g) => (
@@ -416,12 +442,6 @@ export default function AgentsView({ onAccountsChanged }) {
           Could not load workspaces: {ws.message}
         </p>
       )}
-      <NewAccount
-        onCreated={() => {
-          setVersion((v) => v + 1)
-          onAccountsChanged?.()
-        }}
-      />
       {ws.status !== 'loading' && (
         <Accounts
           key={`${by}-${version}`}
@@ -433,8 +453,15 @@ export default function AgentsView({ onAccountsChanged }) {
             setVersion((v) => v + 1)
             onAccountsChanged?.()
           }}
+          onNewAccount={() => document.getElementById('new-account-name')?.focus()}
         />
       )}
+      <NewAccount
+        onCreated={() => {
+          setVersion((v) => v + 1)
+          onAccountsChanged?.()
+        }}
+      />
     </main>
   )
 }

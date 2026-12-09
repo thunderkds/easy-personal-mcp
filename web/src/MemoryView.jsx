@@ -3,6 +3,7 @@ import { getJson } from './api.js'
 import { ago, compact, fmt, percent } from './format.js'
 import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
+import Empty from './Empty.jsx'
 
 export const MAX_DRAWN = 300 // more nodes than this are counted, not drawn
 const SIZE = 640
@@ -293,7 +294,7 @@ export function busiest(projects) {
 }
 
 /** `// work` › Memory: one project's memory notes as rings. Names and links only; no note body is ever sent. */
-export default function MemoryView() {
+export default function MemoryView({ onOpenFirstRun }) {
   const [chosen, setChosen] = useState(null)
   const list = useLoad(() => getJson('/api/memory-graph'), [])
   const projects = list.status === 'ready' ? list.data.projects : []
@@ -307,7 +308,11 @@ export default function MemoryView() {
           Could not load the memory graph.
         </p>
       )}
-      {list.status === 'ready' && projects.length === 0 && <p>No memory notes found.</p>}
+      {list.status === 'ready' && projects.length === 0 && (
+        <Empty action="Open First run" onAction={onOpenFirstRun}>
+          No memory notes found. They show here for kit memory, Claude Code memory of a confirmed account and easy-memory notes; the first ingest adds your projects.
+        </Empty>
+      )}
       {list.status === 'ready' && list.data.gone > 0 && <p className="muted gone-note">{plural(list.data.gone, 'gone folder')} hidden</p>}
       {project && (
         <>

@@ -7,6 +7,7 @@ import { useNotify } from './Toast.jsx'
 import { NO_SCOPE, scopedPath } from './Scope.jsx'
 import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
+import { NoProjects } from './Empty.jsx'
 
 const load = (scope) => getJson(scopedPath('/api/board', scope))
 // What the Run button needs, read once beside the board. Any failure means no Run button: the board itself still shows.
@@ -277,7 +278,7 @@ function Board({ projects, gone, run, onStarted, onOpenSettings }) {
 }
 
 /** `onOpenAppSession(id)` opens Live on a session just started; `onOpenSettings()` is the link of the "app sessions are off" line. */
-export default function BoardView({ scope = NO_SCOPE, onOpenAppSession, onOpenSettings }) {
+export default function BoardView({ scope = NO_SCOPE, onOpenAppSession, onOpenSettings, onOpenFirstRun, onClearScope }) {
   const runState = useLoad(loadRun, [])
   const run = runState.status === 'ready' ? runState.data : null
   const state = useLoad(() => load(scope), [scope.workspace, scope.account])
@@ -291,7 +292,7 @@ export default function BoardView({ scope = NO_SCOPE, onOpenAppSession, onOpenSe
         </p>
       )}
       {state.status === 'ready' &&
-        (state.data.projects.length === 0 ? <p className="muted">No projects with usage on this machine.</p> : <Board key={`${scope.workspace}/${scope.account}`} projects={state.data.projects} gone={Number(state.data.gone) || 0} run={run} onStarted={onOpenAppSession} onOpenSettings={onOpenSettings} />)}
+        (state.data.projects.length === 0 ? <NoProjects scope={scope} onOpenFirstRun={onOpenFirstRun} onClearScope={onClearScope} /> : <Board key={`${scope.workspace}/${scope.account}`} projects={state.data.projects} gone={Number(state.data.gone) || 0} run={run} onStarted={onOpenAppSession} onOpenSettings={onOpenSettings} />)}
     </main>
   )
 }
