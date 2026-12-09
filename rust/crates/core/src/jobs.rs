@@ -762,16 +762,6 @@ pub fn list_jobs_full(
     (list, own)
 }
 
-/// [`list_jobs`] over this process's environment and the machine's local zone: what the route runs.
-pub fn list_jobs_here(now_micros: i64) -> Value {
-    list_jobs(&ProcessEnv::inherited(), now_micros, &TimeZone::system())
-}
-
-/// [`list_jobs_full`] over this process's environment and the machine's local zone.
-pub fn list_jobs_full_here(now_micros: i64) -> (Value, Vec<OwnTimer>) {
-    list_jobs_full(&ProcessEnv::inherited(), now_micros, &TimeZone::system())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

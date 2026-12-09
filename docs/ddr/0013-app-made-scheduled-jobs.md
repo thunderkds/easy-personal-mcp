@@ -48,7 +48,8 @@ Gate: (1) hard to reverse: partly (files on the owner's machine, run by systemd 
 ## Consequences
 
 - A job the app made keeps running after the app is removed. Deleting it from the app removes it. By hand: `systemctl --user disable --now easy-personal-job-<id>.timer`, then delete both files.
-- A `claude` job bills the account it names, as the agent run does. It runs without a person, so a tool that asks for permission is refused (`-p` mode).
+- A `claude` job bills the account it names. Its unit unsets the known API-key and provider variables (`UNSET`); the agent run drops every `ANTHROPIC_*` by prefix, but `UnsetEnvironment=` takes no pattern, so a new `ANTHROPIC_*` name in the user manager's environment is not unset until it is added. It runs without a person, so a tool that asks for permission is refused (`-p` mode). A prompt may not start with `-` (`claude` would read it as an option).
+- `Persistent=true`: resuming a paused job after a missed time runs it once at once (systemd's catch-up).
 - `claude` and `easy-brain` are written into the unit as the absolute paths found when the job is saved. A program that moves later breaks the job until it is saved again.
 - The page cannot edit a job whose files were changed by hand. The owner deletes or fixes it by hand.
 - The Python dashboard shows app-made jobs as plain timers (first word only).

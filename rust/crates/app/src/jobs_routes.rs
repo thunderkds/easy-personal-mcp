@@ -842,6 +842,30 @@ pub(crate) async fn preview(State(api): State<Api>, req: Request) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_claude_job_unsets_every_variable_the_agent_run_drops() {
+        use easy_personal_core::jobs_write::UNSET;
+        for name in crate::agent_run::DROPPED {
+            assert!(UNSET.contains(&name), "{name}");
+        }
+        // the agent run drops every `ANTHROPIC_*` by prefix; systemd has no pattern, so the known names are listed
+        for name in [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_PROFILE",
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_FEDERATION_RULE_ID",
+            "ANTHROPIC_ORGANIZATION_ID",
+            "ANTHROPIC_FOUNDRY_API_KEY",
+            "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+            "ANTHROPIC_AWS_API_KEY",
+            "ANTHROPIC_CUSTOM_HEADERS",
+            "ANTHROPIC_MODEL",
+        ] {
+            assert!(UNSET.contains(&name), "{name}");
+        }
+    }
     use crate::server::router;
     use axum::Router;
     use axum::body::Body;

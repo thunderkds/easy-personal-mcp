@@ -29,12 +29,27 @@ pub const MAX_CALENDAR: usize = 200;
 /// How long one run may take before systemd stops it.
 pub const RUN_LIMIT: &str = "1h";
 /// Unset for a `claude` job: another login or provider would bill something else than the chosen account (the agent
-/// run's rule, `agent_run.rs` `DROPPED`; `CLAUDE_CONFIG_DIR` is set, or unset for the default account).
-pub const UNSET: [&str; 9] = [
+/// run's `DROPPED`; `CLAUDE_CONFIG_DIR` is set, or unset for the default account). The agent run drops every
+/// `ANTHROPIC_*` by prefix; `UnsetEnvironment=` takes no pattern, so only these known names are unset.
+pub const UNSET: [&str; 23] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_PROFILE",
     "ANTHROPIC_BASE_URL",
     "ANTHROPIC_MODEL",
+    "ANTHROPIC_SMALL_FAST_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+    "ANTHROPIC_AWS_API_KEY",
+    "ANTHROPIC_BEDROCK_BASE_URL",
+    "ANTHROPIC_VERTEX_BASE_URL",
+    "ANTHROPIC_VERTEX_PROJECT_ID",
     "AWS_BEARER_TOKEN_BEDROCK",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK",
@@ -251,6 +266,10 @@ pub fn parse_spec(body: &Map<String, Value>) -> Result<Spec, &'static str> {
         }
         if words.contains('\0') {
             return Err("prompt must not hold a NUL character");
+        }
+        // `claude -p <prompt>`: a word that starts with `-` would be read as an option, never as the prompt
+        if words.trim_start().starts_with('-') {
+            return Err("prompt must not start with -");
         }
         if looks_secret(words) {
             return Err("prompt looks like it holds a secret; it is not saved");
@@ -748,6 +767,9 @@ mod tests {
             without("preset"),
             with("preset", json!("sh")),
             with("preset", json!("save-report")),
+            with("prompt", json!("--permission-mode=bypassPermissions")),
+            with("prompt", json!("-x")),
+            with("prompt", json!("  -p")),
             without("repo"),
             with("repo", json!("relative/path")),
             with("repo", json!("/a\nb")),
