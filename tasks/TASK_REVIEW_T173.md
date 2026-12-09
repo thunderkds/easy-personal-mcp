@@ -305,6 +305,7 @@ Tag `[admin]`, Risk Medium: the Supervisor decides alone, each with its reason.
 Memory: nothing new (the rig-as-script-file, reviewer-own-folder and never-run-real-tools notes already cover this run).
 
 ---
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T173.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
 
 ## Reviewer (second, on fb4b14b7)
 
@@ -428,7 +429,7 @@ Verdict: PASS
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/JobsView.test.jsx` `describe('Scheduled jobs made by the app (T173)')` (15 tests) and the changed empty-message test |
 | tests | ☑ pass | `(cd web && npm test && npm run build)` on `fb4b14b7`: `Test Files  63 passed (63)`, `Tests  2336 passed (2336)`; build ok (Supervisor three runs, and the second reviewer) |
-| verify | ☐ | |
+| verify | ☑ pass | auto-run by hook, session 448f01cc-e776-450b-b0c7-d5f227014855, commit 5b6c14ff82f26ef80c97464f86c59167b8574af9, log .claude/verify-runs/T173-5b6c14ff82f2.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T173.jsonl |
 | UI: Visual regression | ☑ pass | BEFORE/AFTER shots at 375 and 1280 (Demonstration above): only the Scheduled screen changed; the rail, top bar and side cards are the same |
 | UI: Design-system compliance | ☑ pass | `app.css` T173 rules use existing tokens only (`--color-*`, `--space-*`, `--radius-sm`, `--fs-cell`); the solid button reuses the Workflow rule |
 | UI: Responsiveness | ☑ pass | no sideways scroll on any shot at 375 and 1280; nothing under 44 px at 375 (measured by the Supervisor and both reviewers); the other-jobs table is label/value rows at 375 |
