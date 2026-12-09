@@ -700,3 +700,218 @@ Bounded to the diff. No finding.
 **FAIL** on commit `3f346ef0d900e6ce2cbf2cd04ba2c853ebac2c24`: two P1.
 (1) The Needs me click does not bring a question card on screen at 375x667 (0 px), 375x812 (its first line) and 1280x720 (16 px): `scroll-margin-top` in the cards' own scroll box leaves the box unscrolled, so T165's "brings its card into view" is broken in the new layout; the question is answerable only by scrolling the strip by hand (proven with touch taps and one `answer` call), and no test can see it.
 (2) At 375x667 the conversation log is 18 px high in every state, also with no question open, because the phone rule `:not(:empty)` is always true (*Questions 0* always renders); at 375x812 with a question it is 64 px, on a laptop window an open question gets 0-22 px. The first two reviews' P1s (box at load; 3 px cards) are fixed and the safety rules hold: Verification Command green apart from the known hidden-folder `edge_store_python_values` (ok on the main checkout), 24 of 24 red checks bite, T144-T150/T165 safety tests untouched and effective, no changed old test weakened, no code or test changed by this review. One P2 criterion-6 gap (header wraps with "Needs me: not known": Send under the fold at 375x667), two more P2 text items and four P3 are open.
+
+---
+
+# Fourth review — commit `7d693e1f75fb1a2f7cc4c200e842e77f90764ae8` (after the fix round `43c4b249`)
+
+Reviewer: fresh context (qa-expert), alone, from the repo only; tree clean at start and at end (`git status --short` empty after every red check).
+The Supervisor's four fix-round sections above are claims; every row below was run again here. Scratch: `/tmp/claude-1000/s/468204840835/scratchpad/qa4/`
+(`red.py`, `rust.sh`, `setup.py`, `start.sh`, `rig.sh`, `measure.mjs`, `links.mjs`, `fix.mjs`, `ans6.mjs`, `send3.mjs`, `states3.mjs`, `tap.mjs`, `ns.mjs`, `shots/`).
+`skills/code-review/SKILL.md` and `.claude/skills/ux-evaluate/SKILL.md` were followed by hand (this reviewer has no `Skill` tool); `skills/security-review` does not
+exist in the repo, so the security review below is by hand.
+
+## Evidence (fourth review)
+
+| Check | Command | Real result |
+|---|---|---|
+| Lane | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T171.md main...7d693e1f` | `lane: C3, 9 files, 922 lines, FITS; unpredicted: tasks/TASK_GUIDE_T171.md, web/src/BrainChat.test.jsx, web/src/BrainView.test.jsx, web/src/brain.css` |
+| No Rust change | `git diff main...HEAD --stat -- rust` | empty (diff: `PRD.md`, `README.md`, 2 task files, `web/src/{BrainChat.test,BrainView,BrainView.test}.jsx`, `ReplyBox.jsx`, `Transcript.jsx`, `brain.css`) |
+| Web tests | `cd web && npm test` | `Test Files  61 passed (61)`, `Tests  2299 passed (2299)` |
+| Web build | `cd web && npm run build` | `built in 269ms`, chunk-size warning only; `git status` clean after |
+| fmt | `cargo fmt --check` (in `rust/`, via `qa4/rust.sh`) | `fmt exit 0` |
+| clippy | `cargo clippy --workspace --all-targets -- -D warnings` | `Finished dev profile`, no warning |
+| Rust tests | `cargo test --workspace --no-fail-fast` (in the worktree, nothing else running) | `error: 1 target failed`, `workspaces_parity`: `8 passed; 1 failed`, `test edge_store_python_values ... FAILED` (the known `~/.easy-brain` worktree failure); every other target `ok` |
+| Same test, main checkout | `cargo test --manifest-path /home/hungnguyenhuu/workspace/pets/hungnguyen111/easy-personal-mcp/rust/Cargo.toml --test workspaces_parity edge_store_python_values` | `test edge_store_python_values ... ok`, `1 passed` |
+| Leak check | `env -u CLAUDE_CONFIG_DIR PATH=<main>/.venv/bin:$PATH python3 parity/leak_rust.py` (in `rust/`) | `leak check: 0 hits over 42 canaries, 1569 surfaces, 3309935 bytes` |
+
+Note: a first `cargo test --workspace` run, started while my vitest red checks ran, stood 10 minutes in one unit test of `easy_personal_rs` (a PTY test with a fake `claude`,
+`/tmp/easy-personal-rs-t090-t133-step0-*`); I stopped it and the rerun above, alone, was as listed. A load-sensitive test; not in this diff.
+
+### Red checks (one change reverted at a time, `npx vitest run src/BrainChat.test.jsx src/BrainView.test.jsx`, then `git checkout -- <file>`)
+
+| # | Change made | Result |
+|---|---|---|
+| Y1 | jump: cards area no longer scrolled to the card (`area.scrollTop += ...`) | red: 1 |
+| Y2 | jump: area no longer brought into view | red: 2 |
+| Y3 | `asks` always true | red: 1 |
+| Y4 | `brain-asks` log floor 4rem removed | red: 1 |
+| Y5 | `brain-asks` cards floor 8rem removed | red: 1 |
+| Y6 | phone `.brain-links` back to `wrap` | red: 1 (the CSS text only: see P1, the rule has no effect on the page) |
+| Y7 | area's `scroll-margin-top` removed (desktop) | red: 1 |
+| Y8 | phone `brain-asks .chat-log { min-height: 0 }` removed | red: 1 |
+| Y9 | phone `brain-asks .session-prompts { min-height: 0 }` removed | **not red** (198 passed): the rule that keeps a floor off the phone's cards is pinned by no test |
+| S1 | **safety**: TOO_SOON guard on the answer send removed | red: 1 ("a run of fast clicks on an option sends nothing") |
+| S2 | **safety**: `owner_only` question gets buttons | red: 2 (the new test and the old T149 test) |
+| S3 | **safety**: hidden answer drawn | red: 1 |
+| S4 | **safety**: hidden request text drawn | red: 1 |
+| S5 | **safety**: `ready` ignores `off` | **not red**: equivalent mutant, `BoxField` disables the field and Send when `off`, so no Enter can reach `send` |
+| S6 | **safety**: answer sent with an empty hash | red: 2 |
+| Z1 | header count a plain number | red: 6 |
+| Z2 | "brain is paused" line removed | red: 1 |
+| Z3 | answer drawn as the owner's bubble | red: 1 |
+| Z4 | rows not oldest first | red: 4 |
+| Z5 | "Questions" back to "Needs you" | red: 11 |
+| Z6 | header *Report and windows* button removed | red: 2 |
+
+All restored; `git status --short` empty. 19 of 21 bite; Y9 is a test gap, S5 an equivalent mutant. None of the 21 can see layout: the layout tests are regexes of `brain.css` (see P1).
+
+### Changed old tests (`git diff main...HEAD -- web/src/BrainView.test.jsx`, 126 lines)
+
+Read in full. Every change is a name, a place or an order the guide names: region names (`Brain: ON/OFF`, `Chat with the brain`), the Loop tile to the Windows line, the Waiting
+tile to the header's `Needs me: N+`/`not known`, "Needs you" to "Questions", "Last read" to "Read at", rows oldest first, busy text in the status line (the button is still asserted
+disabled), the long-text keyboard stop, Needs me right after `.brain-first`, and (this round) the Needs me click: the last two `scrollIntoView` calls are the card, then its area, 3 calls in
+all; the focus assertions are unchanged. T144 switch and confirm, T149 one click one item, TOO_SOON, `owner_only` with no button, refusals, hidden names and secrets, and the "one merge
+button, in easy-brain's words" test are untouched (S1-S4, S6 show they bite). One assertion is looser than before: "all files good" no longer reads `0 open questions` from a tile
+but `Needs me: 1+` from the header (the count now includes report lines); the `Questions` chip count is asserted in the T149 tests. Nothing weakened for a safety rule.
+
+## Demonstration (fourth review)
+
+Real run of the built page of `7d693e1f` (`npm run build` in the worktree; Rust `serve --no-ingest`, `--static-dir src/easy_personal/dashboard/static`; binary
+`rust/target/debug/easy-personal-rs`). Started only as `env -i PATH=<rig>/fakebin:/usr/bin:/bin HOME=<rig>/fake-home EASY_PERSONAL_HOME=<rig>/home
+EASY_PERSONAL_AGENT_ROOT=<rig>/agents`; the fake `easy-brain` handles only `request add -` and `answer` and logs its argv. The installed `easy-brain` was never run, no real
+HOME. Servers stopped by pid (none left). Headless Google Chrome through `playwright-core`. Rigs: full (5 requests, one open question), noq (the same, no question), clean
+(no question, nothing waits), quiet (no question, no waiting line, the loop counts 2: "Needs me: not known"), empty, paused, not set up.
+
+Parts at page load (no scroll, `scrollY` 0; rects top-bottom, height in brackets; "in view" = the whole box inside the window; sideways 0 at every size and rig):
+
+| Window | state | header | log | cards | box | in view |
+|---|---|---|---|---|---|---|
+| 1280x900 | question | 144-266 | 336-430 (94) | 442-716 | 728-851 | yes |
+| 1280x720 | question | 144-266 | 336-400 (64) | 412-540 (128) | 552-675 | yes |
+| **1366x650** | question | 144-266 | 336-400 (64) | 412-540 (128) | **552-675** | **no: ends 25 px under the fold** |
+| **1280x600** | question | 144-266 | 336-400 | 412-540 | **552-675** | **no: ends 75 px under** |
+| 1920x1080 | question | 144-214 | 284-519 | 531-896 | 908-1031 | yes |
+| 768x1024 | question | 173-295 | 365-521 | 533-869 | 881-1004 | yes |
+| 375x812 | question | 217-365 | 377-441 (**64**) | 449-643 (194) | 651-809 | yes |
+| 375x667 | question | 217-365 | 377-395 (**18**) | 385-499 (114) | 507-665 | yes |
+| 1280x900 / 720 | no question | 144-266 | 336-589 (253) / 336-432 (96) | 601-716 / 444-536 | 728-851 / 548-671 | yes |
+| 1366x650, 1280x600 | no question | 144-266 | 336-432 (96) | 444-466 / 444-444 | 478-601 / 456-579 | yes |
+| 375x812 | no question | 217-365 | 377-500 (123) | 508-643 | 651-809 | yes |
+| 375x667 | no question | 217-365 | 377-473 (96) | 481-499 | 507-665 | yes |
+| 375x812 | clean (Needs me: 0) | 217-365 | 377-540 (163) | 548-643 | 651-809 | yes |
+| 375x812 | **quiet ("Needs me: not known")** | **217-417 (200)** | 429-525 | 533-643 | 651-809 | yes |
+| **375x667** | **quiet ("Needs me: not known")** | **217-417 (200)** | 429-525 | 533-551 | **559-717** | **no: ends 50 px under the fold, Send not on screen** |
+| 320x640 (not a guide size) | any | 217-365/417 | | | 559-717 | no |
+
+The Supervisor's numbers for the states they listed (1280x900/720, 375x812/667 with a question, and with none) match mine to the pixel. One claim does not: "Header with
+*Needs me: not known* at 375: three rows (217-365), as with a number" is **217-417 (five rows)** here; see P1. First-review and second-review P1s (box at load; 3 px cards) hold; the
+third review's P1-1 (jump) and P1-2 (the log 18 px with no question) are fixed in substance, see the table.
+
+Needs me jump (item "Q1 · easy-kit · T400" in Needs me, and the header's *Needs me: 1+*), measured after the click (`measure.mjs`; "visible" = pixels inside the cards area, under the top bar, in the window):
+
+| Window | page scroll / cards area scrolled | card top vs bar | card visible | first option visible | focus |
+|---|---|---|---|---|---|
+| 1280x900 | 366 / 91 | 91 vs 56 | 238 px | 44 px (whole) | the card |
+| 1280x720 | 336 / 106 | 76 vs 56 | 128 px | 44 px | the card |
+| 375x812 | 313 / 126 | **136 vs 145: 9 px under the bar** | 185 px | 52 px | the card |
+| 375x667 | 249 / 126 | **136 vs 145** | 105 px (the question cut mid-sentence) | **0 px** | the card |
+| header *Needs me: 1+* at all sizes | the *Needs me* heading, 76 vs 56 at 1280; **136 vs 145 at 375** | | | | the heading |
+
+The card is on screen and focused at every size (the third review had 0 px at 375x667): the jump works. At 375x667 the strip is 105 px and the options need one scroll inside it.
+
+Other checks:
+
+| Check | 1280x900 | 375x812 / 375x667 |
+|---|---|---|
+| a typed 2-line request with `$(id)` and backticks, Enter | bubble at the log's end, box emptied, "Sent as R6"; Shift+Enter keeps `a\nb`; fake argv `["request","add","-"]` only | same, "Sent as R7" |
+| question answered at 375x667 with finger taps, the cards strip scrolled by wheel | not driven | option reachable, confirm step shown, "Send: Drop T400" reachable; one call `["answer","Q1","--hash","221d663b33be9e86","--option","2"]`; card says "Sent, the brain acts on it." |
+| a reply that holds `sk-abc123` | "Answer hidden: it looks like it holds a secret"; the string is not in the page text | same |
+| a 7,990-character reply | no element overflows, sideways 0 | same |
+| paused rig / chat not running (empty rig) | box line "The brain is paused: a request waits until you press Resume." / "The brain chat is not running: a request waits until it starts." (also in the field's description) | same |
+| empty chat | "Nothing sent yet. Type a request to the brain below, for example “Start T145 when a slot is free”..." | same |
+| not set up (no `~/.easy-brain`) | card with "To install it, run cargo install --path . --locked in the easy-brain repo, then easy-brain init. Its README has the other first steps." | same, sideways 0 |
+| header confirm step (Pause, Start chat) | no overlap of the first screen and Needs me | no overlap at 375x812, 375x667, 320x640 (the page grows); *Report and windows* shown and focuses *Last report* |
+| text size / controls under 44 px | 16px | 16px; none under 44 px (`tap.mjs`) |
+
+A check I made of the P1 below: with `@media (max-width: 767px) { main .brain-links { flex-wrap: nowrap } }` added in the page, the quiet rig at 375x667 gives header 217-365, box bottom 665, sideways 0.
+
+Images read with `Read`: `shots/full-load-1280x900.png`, `full-load-375x812.png`, `full-load-375x667.png`, `full-jump-375x667.png`, `full-jump-375x812.png`, `full-jump-1280x720.png`, `full-load-1366x650.png`,
+`noq-load-375x667.png`, `quiet-load-375x667.png`, `send-sent-375x812.png`, `ns-375x812.png`.
+
+### ux-evaluate (fourth pass)
+
+| # | User goal | State | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|---|
+| 1 | talk to the brain | type, Enter | both | pass | send-sent-375x812.png | my bubble at the log's end, "Sent as R7", box emptied; (with a question open the log is a 64 px strip) |
+| 2 | answer a question | card, confirm, sent | 1280 | pass | full-load-1280x900.png, full-jump-1280x720.png | options, "recommended", the card focused under the bar after the Needs me click |
+| 2 | answer a question | card | 375x812, 375x667 | pass (poor) | full-jump-375x812.png, full-jump-375x667.png | the card is on screen and focused after the click; at 667 only 105 px of it, the option is one scroll away; answered with one `answer` call |
+| 3 | see brain state | header | both | pass at 375x812/1280; **fail** at 375 with "Needs me: not known" | quiet-load-375x667.png | the header has five rows and the box ends under the fold (P1) |
+| 4 | nothing yet | empty chat | both | pass | noq/empty runs, text | one line and one example; the log is 96-123 px at 375 |
+| B-a | one primary action in view | default | both | pass; **fail** at 375x667 in the quiet state | quiet-load-375x667.png | Send is 50 px under the fold |
+| B-b | hierarchy | default | both | pass | full-load-1280x900.png | title, header, chat, then Needs me |
+| B-c | spacing | default | both | pass | full-load-375x812.png | one column, even gaps |
+| B-d | 44 px targets at 375 | default | 375 | pass | measured (`tap.mjs`) | none under 44 px |
+| B-e | readable | default | 375 | pass | full-load-375x812.png | 16 px, clear contrast |
+| B-f | states | empty, paused, not set up, hidden | both | pass | ns-375x812.png, runs | each says what happens and what to do; failed-read on page tests only |
+| B-g | feedback | send | both | pass | send-sent-375x812.png | "Sent as R7" |
+| B-h | phone layout | question open / quiet | 375x667 | **fail** | full-load-375x667.png, quiet-load-375x667.png | log 18 px with a question; Send clipped below the fold in the quiet state |
+| B-i | one visual language | default | both | pass | full-load-1280x900.png | one accent, one button style |
+
+ux-evaluate: 11 pass (row 2 and B-a/row 3 counted as pass at their default state), 3 fail (row 3 and B-a in the quiet state at 375x667, B-h), 0 not checked, 0 not checkable. Overall: fail.
+
+## Findings (fourth review)
+
+Scope: `web/src/BrainView.jsx`, `brain.css`, `ReplyBox.jsx` (`BoxField`), `Transcript.jsx` (`Message`), `BrainChat.test.jsx`, `BrainView.test.jsx`, `README.md`, `PRD.md`
+FR-143/FR-148; callers of `BoxField`/`Message` (Live panel, `TranscriptContract`) run green in the 61 test files. Personas: correctness, testing, maintainability, standards,
+security, ux-evaluate, over-engineering, adversarial (more than 50 changed lines). No performance, migration or api persona (no query, schema or route change).
+
+### Criteria, one by one
+
+| # | Result | Evidence |
+|---|---|---|
+| 1 chat in the T151-T153 frame, no second copy | met | `ChatLog`, `Message`, `Markdown`, `BoxField` reused (Z3, Z4); the log is 96 px or more with no question at 375x667 and 1280x720; with a question open it is 18-94 px (see P2-2) |
+| 2 one click one item, confirm, refusals, `owner_only` no button; a question found from Needs me and answered at 375 | met | S1, S2, S6 red; rig: confirm, one `answer` call with hash and option at 375x667; the Needs me click puts the card on screen and focused at 375x812, 375x667, 1280x900, 1280x720 (poor at 667, P2-2) |
+| 3 merge stays "after review and verify", no shortcut | met | the one `merge` button is easy-brain's own option words (test); no new button |
+| 4 header holds switch, chat Start/Stop, Needs me count, link to windows and last report | met (all four are in the header at 1280 and 375) | `Report and windows` focuses *Last report* at 375 |
+| 5 typed text survives a refresh and an error | met | page test; the box is a separate state |
+| 6 375 and 1280: no sideways scroll, message box always visible | met at 1280x900, 1280x720, 1920x1080, 768x1024, 375x812, 375x667 in the guide's states; **not met at 375x667 with "Needs me: not known" (Send 50 px under the fold, P1)** and not at 1366x650 / 1280x600 with a question open (25 / 75 px under, P2-1). Sideways 0 everywhere | load table |
+
+UX scan rows: UX-21 (Z5), UX-07 (rig: the install step shows), UX-14 (parts in one framing), UX-22 (`.brain-restarts tbody th` nowrap, tested), UX-25 (the read time as on Changes; T177's shared helper still does not exist, T177 must fold both): met.
+Edge cases of the guide: brain off and chat not running say what happens to a message (rig, Z2); a hidden question or reply (S2-S4, rig); a 7,990-character reply at 375, no overflow (rig); pin-test pre-flight, `LivePanel` and `TranscriptContract` green in the 61 test files.
+
+### P0 — Must fix
+None.
+
+### P1 — Should fix
+| File | Finding | Confidence | Action |
+|---|---|---|---|
+| `web/src/brain.css` phone block (`.brain-links { flex-wrap: nowrap; margin-left: 0; }`), `BrainChat.test.jsx` "a phone header keeps its ways in one row", this file's third fix round, criterion 6, ux-evaluate B-a and B-h | **The third review's P2-1 fix has no effect on the page, and the fix round says it works.** The rule `.brain-links { flex-wrap: nowrap }` loses to `.actions { flex-wrap: wrap }` of `app.css` (same specificity, loaded later; the same trap the first fix round met with `.brain-status`). The computed `flex-wrap` of `.brain-links` at 375 is `wrap` (`links.mjs`). With a longer count word (`Needs me: not known`, which the page shows whenever the loop counts waiting items that have no question file and no report line) the two links do not fit in one row: the header is **217-417 (five rows), not "three rows (217-365)" as the fix round states**, and at **375x667 the box ends at 717, 50 px under the fold: the Send button is not on screen** (`quiet-load-375x667.png`). Criterion 6 says "message box always visible"; ux-evaluate B-a (primary action in view at 375) and B-h (no clipped controls) fail, which the skill rates P1. The test passes because it only reads the CSS text (Y6 goes red on the text, not on any layout). With `main .brain-links { flex-wrap: nowrap }` inside the phone block the same rig gives header 217-365 and box bottom 665 in a 667 window, sideways 0 | 100 | Raise the rule's specificity (`main .brain-links`, or `.brain-status .brain-links`) and re-measure the quiet rig at 375x667 and 375x812; replace the claim in the fix round with the real numbers; keep one rig-style number check in this file for the quiet state (a regex of the CSS cannot see a cascade loss: add a computed-style check outside `npm test` or in this file's table) |
+
+### P2 — Recommended
+| File | Finding | Confidence | Action |
+|---|---|---|---|
+| `web/src/brain.css` (`.brain-chat.brain-asks .chat-log { min-height: 4rem }`, `.session-prompts { min-height: 8rem }`), criterion 6 | With a question open, the floors (header 122 + log 64 + cards 128 + box 123 + gaps) need 675 px under the top bar: at **1366x650** (a common laptop window) the box ends 25 px under the fold and at 1280x600 75 px. Without a question the box is in view at both. This is the price of the P1-2 fix of the third review. The guide names no height; 1280x720 and up hold | 100 | Lower the floors on short windows (`@media (max-height: 700px)`), or accept and have the owner word criterion 6 for windows of 720 px and more; record which |
+| `web/src/brain.css` phone block (`.brain-asks`), criterion 1, B-h | With a question open at 375x667 the log is **18 px** (the conversation cannot be read; at 375x812: 64 px) and the cards strip 114 px; after a Needs me click 105 px of the card show, the question cut mid-sentence, the first option 0 px (52 px at 812). The question is answerable (proved with taps: scroll the strip, confirm, one `answer` call), and "a question goes first" is the Supervisor's stated design and on its "Still seen" list; I do not call it a fail by itself, but it is the poorest state of the page | 100 | Let the cards fold to their heading plus a button when the strip is under about 150 px, or let the page scroll instead of the strip at 667; add a rig-style number to this file |
+| `web/src/BrainChat.test.jsx` (criterion 6 and the phone tests), testing | Every layout test is a regex of `brain.css`. The P1 above (an inert rule) and Y9 (a rule whose removal changes nothing tested) are what that allows. The rig numbers in this file are the only layout evidence, and one of them is wrong | 100 | One test or script that loads the built page in a browser (Playwright, outside `npm test` if needed) and asserts the box is in the window at 375x667 and 375x812 in the full and quiet states |
+
+### P3 — Optional
+| File | Finding | Confidence | Action |
+|---|---|---|---|
+| `web/src/BrainView.jsx` 767 | The doc of `waitsForMe` says "the tile counts it as open"; the tiles are gone | 100 | Say "the header's count" |
+| `web/src/brain.css` (`scroll-margin-top: 8.5rem` on the phone) | The top bar is 145 px at 375 and the margin 136 px: a focused card or heading stands 9 px under the bar (`card top 136 vs bar 145`). From T165, not from this ticket | 100 | `9.1rem` (or measure the bar) when the phone rules are next touched |
+| `tasks/TASK_GUIDE_T171.md` Approach 2 | "Needs me ... with its count in its heading": the count is in the header's button only (criterion 4 is met by that) | 75 | Reword the Approach line |
+| `web/src/BrainView.jsx` `NotSetUp` | The install line (`cargo install --path . --locked`, `easy-brain init`) cannot be checked from this repo; the guide says it comes from easy-brain's README | 50 | Supervisor to confirm once against the other repo |
+| Chat with no question | The *Questions 0* card with its two-line note takes 95-135 px of the chat (the rig, `noq`), though the same note stands in Needs me | 75 | Show the card in the chat only when a question is open or something is not known |
+| `web/src/BrainChat.test.jsx` Y9, S5 | The phone's "no floor for the cards" rule is pinned by no test (Y9); `ready` ignoring `off` is untested but safe (S5, `BoxField` disables) | 75 | Add the Y9 assertion with the P1 fix |
+
+### Needs validation
+None.
+
+### Security review (by hand; no `skills/security-review` file exists)
+
+Bounded to the diff. No finding.
+- No change in `rust/`: no new route, command or argument. A request is `easy-brain request add -` on standard input: with `$(id)` and backticks in the text the fake log shows only `["request","add","-"]`; an answer is `["answer","Q1","--hash","221d663b33be9e86","--option","2"]` after the confirm step (also driven with taps at 375x667).
+- One click, one item: confirm step, TOO_SOON guard, hash bound to the item (S1, S6 red), `owner_only` and hidden questions with no button (S2), the only `merge` button is an easy-brain option's own words. `NeedsYou` and the answer code are unchanged in this diff.
+- The secret check stays server-side: a reply holding `sk-abc123` is hidden whole and the string is not in the page text (S3, S4, rig).
+- The brain's answer is drawn by `Markdown.jsx` (fixed React elements). `grep` over `BrainView.jsx`, `Markdown.jsx`, `Transcript.jsx`, `ChatFrame.jsx` for `localStorage`, `sessionStorage`, `console.`, `innerHTML`, `dangerously`, `href`, `target=`, `eval(`, `window.open`, `document.write` finds only a comment saying nothing goes to `localStorage` or the console. The owner's text stays characters as typed (test, Z3).
+- `jump` and `NeedsMe.go` use fixed ids, never page data; the new `closest('.session-prompts')` and `scrollTop` change only scrolling. The token in the address stays (tested). No new dependency. DDR-0012 holds: files only, no terminal typing, no gate lifted.
+
+## Verdict (fourth review)
+
+**FAIL** on commit `7d693e1f75fb1a2f7cc4c200e842e77f90764ae8`: one P1. The phone header's one-row fix for "Needs me: not known" is inert (`.brain-links { flex-wrap: nowrap }` loses to `app.css`'s `.actions`), so with that count the
+header is five rows and at 375x667 the Send button is 50 px under the fold (criterion 6, B-a, B-h), and the fix round's "three rows (217-365)" is not what the page does (217-417); a one-selector change
+(`main .brain-links`) was shown in the browser to give 217-365 and a box in view. The third review's two P1s hold as fixed: the Needs me click puts the card on screen, focused, at 375x667, 375x812, 1280x720 and 1280x900
+(the card was 0 px at 375x667), and with no question the log is 96 px or more at 375x667 (it was 18). Verification Command green apart from the known hidden-folder `edge_store_python_values` (ok on the main checkout) and
+`npm test` 2299 passed; leak check 0 hits; 19 of 21 red checks bite (Y9 a gap, S5 an equivalent mutant); the T144-T150/T165 safety rules hold in tests and on the rig; no changed old test is weakened; no code or test was changed by this review.
+Three P2 (box under the fold at 1366x650 with a question open; the log 18 px and the card a 105 px strip at 375x667 with a question open; layout tests that are CSS regexes) and six P3 are open.
