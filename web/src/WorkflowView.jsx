@@ -107,8 +107,9 @@ const ROW = 112 // the height of one row
 const CARD = { w: 200, h: 68 } // the title wraps to two lines (T121 F13)
 const START = { w: CARD.w, h: 64 }
 const END = { w: 8, h: 8 } // the end of the trailing edge a last gate sits on
-const PILL = { w: 124, h: 52 } // a gate pill shows up to three lines of the gate's text (T121 N6)
-const PILL_CHARS = 34
+const PILL = { w: 124, h: 52 } // a gate pill shows up to three lines of the gate's text (T121 N6); a longer one is clamped, its panel shows it whole
+const PILL_ROOM = 8 // between a gate pill and the cards above and below it (T180 UX-26)
+const ROW_GATE = CARD.h + PILL.h + 2 * PILL_ROOM // the height of a row whose edge to the next row carries a gate: the pill fits in the gap
 const BEND = 28 // how far an edge pushes out of a port before it turns
 const PANEL_GAP = 4 // between a node and its panel
 const FALLBACK_WIDTH = 700 // the canvas width when it cannot be measured (tests, no layout)
@@ -116,12 +117,6 @@ const FALLBACK_WIDTH = 700 // the canvas width when it cannot be measured (tests
 /** How many nodes fit in one row of a canvas `width` px wide (at least one). */
 export const columnsFor = (width) => Math.max(1, Math.floor((width - 2 * PAD + GAP) / (CARD.w + GAP)))
 
-/** The start of a gate's text that two lines of a pill hold, cut at a word. */
-function shortText(text) {
-  if (text.length <= PILL_CHARS) return text
-  const cut = text.slice(0, PILL_CHARS + 1)
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 1)).trimEnd()}…`
-}
 /** The icon tile of a step card: on an own flow its position (the editor keeps ids through a reorder), else its id when short ("3", "1.5"), else the first letter of its name. */
 const monogram = (step, own, at) => (own ? String(at + 1) : step.id.length <= 3 ? step.id : step.name.charAt(0).toUpperCase())
 
@@ -177,14 +172,16 @@ function Line({ flow, placed, working, live, panel, panelId }) {
   })
   for (let i = 0; i < nodes.length - 1; i++) nodes[i + 1].gates = nodes[i].gatesAfter ?? nodes[i + 1].gates
   const cols = Math.min(columnsFor(width), nodes.length)
+  let top = 0 // of the current row; the gap above a row is wider when the edge into it carries a gate (T180 UX-26)
   nodes.forEach((node, i) => {
     node.row = Math.floor(i / cols)
+    if (i > 0 && i % cols === 0) top += node.gates.length > 0 ? ROW_GATE : ROW
     node.x = PAD + (i % cols) * (CARD.w + GAP)
-    node.cy = node.row * ROW + ROW / 2
+    node.cy = top + ROW / 2
     node.y = node.cy - node.h / 2
   })
   const graphW = 2 * PAD + cols * CARD.w + (cols - 1) * GAP
-  const graphH = (nodes.at(-1).row + 1) * ROW
+  const graphH = top + ROW
   const edges = nodes.slice(1).map((node, i) => ({ from: nodes[i], to: node, active: i === 0 ? here.some((r) => r.step) : node.active }))
   const box = (node) => ({ left: node.x, top: node.y, width: node.w, height: node.h })
   const start = nodes[0]
@@ -211,7 +208,7 @@ function Line({ flow, placed, working, live, panel, panelId }) {
             aria-controls={panel.open === key ? panelId : undefined}
             {...panel.bind(key)}
           >
-            <span aria-hidden="true">{many ?? shortText(all[0].text)}</span>
+            <span aria-hidden="true">{many ?? all[0].text}</span>
           </button>
         )
       })
@@ -485,7 +482,7 @@ export default function WorkflowView() {
   return (
     <main className="workflow">
       <h1>Workflow</h1>
-      <p className="muted">Pick a flow. A highlighted step has an agent working now; hover it to see who.</p>
+      <p className="muted">Pick a flow. A highlighted step has an agent working now; tap or hover it to see who.</p>
       {liveLine && <p className="muted">{liveLine}</p>}
       {map.status === 'loading' && <Loading label="Loading workflow" />}
       {map.status === 'error' && (
