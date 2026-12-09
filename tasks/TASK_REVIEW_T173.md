@@ -303,3 +303,121 @@ Tag `[admin]`, Risk Medium: the Supervisor decides alone, each with its reason.
 | 6 | The reviewer did `code-review`/`security-review` by hand (qa-expert has no Skill tool); the Supervisor also ran both Skills | RULE | Stage 4 needs the Skill calls in the trace |
 
 Memory: nothing new (the rig-as-script-file, reviewer-own-folder and never-run-real-tools notes already cover this run).
+
+---
+
+## Reviewer (second, on fb4b14b7)
+
+Reviewer: fresh context, Sonnet 5.5, 2026-12-09, from the repo only, on `fb4b14b7` (`main...fb4b14b7`; focus `c37001d1..fb4b14b7`, checked against the whole
+diff). No `Skill` tool in this context: `skills/code-review/SKILL.md`, `skills/code-review/references/security-reviewer.md` and `skills/ux-evaluate/SKILL.md`
+were read and followed by hand (personas: correctness, testing, maintainability, standards, over-engineering, security, ux-evaluate; no performance, migration or api
+persona: no query, schema or route in either diff). Only this file was changed. Safety rule kept: the app was started only by a copy of `tasks/T173_real_run.sh` in my
+own folder (`/tmp/claude-1000/s/132083067259/scratchpad/reviewer2/rig2.sh`, `drive2.mjs`, DevTools port 9345, `TMPDIR` inside that folder), `env -i`, throwaway `HOME`,
+`XDG_CONFIG_HOME`, `EASY_PERSONAL_HOME`, empty agent root, fake `systemctl`/`journalctl`/`claude`/`easy-brain`/`crontab` first on `PATH`. The real `systemctl --user`,
+`easy-brain` and `claude` were never run. No hook or gate refused a command. No process of mine is left running.
+
+### Scope of the fixes (`c37001d1..fb4b14b7`)
+
+Code: `web/src/JobEditor.jsx` (+4 lines: `folderName`, each Repo option reads `<folder> (<path>)`), `web/src/JobsView.test.jsx` (the option name and one `toHaveDisplayValue`
+assertion). Docs: `tasks/TASK_GUIDE_T173.md` AC 2 and AC 6, this file's fix/demonstration/auto sections. Nothing in `rust/`, `src/`, `skills/`, `.claude/`, `PROJECT_KANBAN.md`.
+The option's `value` is still the full path (`value={r}`), so the POST body is unchanged; only the shown text changed.
+
+### Verification output
+
+`(cd web && npm test && npm run build)`, run by me:
+
+```
+ Test Files  63 passed (63)
+      Tests  2336 passed (2336)
+✓ built in 282ms
+(!) Some chunks are larger than 500 kB after minification.   <- the usual warning
+```
+
+`git status --short` empty after it. `npx vitest run src/JobsView.test.jsx` three times in a row: `Tests  22 passed (22)` each time.
+`python3 scripts/lane_check.py tasks/TASK_GUIDE_T173.md main...fb4b14b7`: `lane: C2, 7 files, 1113 lines, EXCEEDS (lines 1113 > 500); unpredicted: tasks/T173_drive.mjs,
+tasks/T173_real_run.sh, tasks/TASK_GUIDE_T173.md, web/src/JobEditor.jsx, web/src/JobsView.test.jsx, web/src/app.css` (warn-only; same cause as the first review: test file, new form, rig).
+Entry point `web/src/JobsView.jsx` present. Stale-reference sweep: "No agent jobs found" only in this file, the guide's UX table and the one negative test assertion. Not re-run by me: the
+Supervisor's "red first" run of the new assertion on the old `JobEditor.jsx` (the assertion `toHaveDisplayValue('r1 (/home/me/r1)')` cannot pass on the old option text, so the claim is plausible).
+
+### Reviewer's real run (copy of the Supervisor's rig, two repos, the second with a long path)
+
+The rig's workspace holds two repos: `<tmp>/fake-home/repo` and `<tmp>/fake-home/workspace/pets/some-owner/a-rather-long-repository-name`; the driver picks the last option. Output (same at 1280 and 375 unless said):
+
+```
+next runs: Thursday, December 10 at 08:00 AM | Friday, December 11 at 08:00 AM | Saturday, December 12 at 08:00 AM
+repo select: display=a-rather-long-repository-name (<tmp>/fake-home/workspace/pets/some-owner/a-rather-long-repository-name)
+  options=Choose a repo ;; repo (<tmp>/fake-home/repo) ;; a-rather-long-repository-name (<tmp>/.../a-rather-long-repository-name)   select width 327 (1280) / 309 (375)
+custom refused: schedule is not a calendar systemd can read          focus after save: Edit: Morning check
+output: ...host claude[1]: done / (hidden: looks like a secret) / A line that looked like a secret is hidden.
+after pause: focus Resume: Morning check; status Morning check is paused.   after run now: Morning check started.
+after delete: focus New job; status Morning check is deleted.           under 44px at 375: none (form), none (list)
+sideways scroll: false on every shot at both widths          calls: list-timers, show-environment, daemon-reload, enable --now, journalctl -n 50, disable --now, start --no-block, daemon-reload (fakes only)
+== unit files left: timers.target.wants (empty)
+```
+
+Screenshots (scratch, all in `/tmp/claude-1000/s/132083067259/scratchpad/reviewer2/shots/`), read: `form-375.png`, `form-1280.png`, `list-375.png`, `empty-375.png`; the others were produced and
+their sideways-scroll flag checked.
+
+### ux-evaluate (read by hand, own screenshots at 375 and 1280; focus: the changed Repo select)
+
+| # | User story | Flow / state | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|---|
+| 1 | make a job | New job, pick a repo | 375 / 1280 | pass | `shots/form-375.png`, `form-1280.png` | the closed select reads `a-rather-long-repository-name (/t` at 375 and `a-rather-long-repository-name (/tmp` at 1280: the repo name is in view, only the path tail is clipped; before the fix the same select showed `/tmp/claude-1000/...` with no name |
+| 2 | understand jobs | empty | 375 | pass | `shots/empty-375.png` | two-line text with the 08:00 example, New job under it, in the first screen |
+| 3 | check a job | a card | 375 | pass | `shots/list-375.png` | card What/When/Next/Last/result, actions in one wrap, the cron job as label/value rows, nothing cut |
+| 4 | phone | rows become cards | 375 | pass | `shots/list-375.png` | no sideways scroll on any shot (scrollWidth = width) |
+| B-a | baseline | form | 375 / 1280 | pass | `form-*` | Save job is the only filled button, at the form's end, in the first 1200 px at 1280 and reached at the end of the 375 page; New job in view on `empty-375` |
+| B-b | baseline | form | 375 / 1280 | pass | `form-*` | title, New job, Name, What to run, When, Next runs, Save |
+| B-c | baseline | form | 375 / 1280 | pass | `form-*` | fieldsets, hints, two-column grid at 1280 and one column at 375 |
+| B-d | baseline | form, list | 375 | pass | rig line "under 44px at 375: none" | measured by getBoundingClientRect on buttons, selects, inputs, textarea, radio labels (at 1280 the buttons are 32 px high, not required) |
+| B-e | baseline | form | 375 | pass | `form-375.png` | body, labels, hints and next runs read clearly on the dark page |
+| B-f | baseline | empty, error, success | 375 / 1280 | pass | `empty-375`, `form-bad-*`, `list-375` | empty text with New job, the Custom error by the field, "Job saved." |
+| B-g | baseline | after an action | 375 / 1280 | pass | `list-375`, rig lines | status line after save, pause, run now, delete |
+| B-h | baseline | 375 | 375 | pass | `form-375.png` | radios stack, one column, no clipped control; the Repo select's closed text is cut at the path tail, a native select whose open list wraps the full option |
+| B-i | baseline | default | 375 / 1280 | pass | `form-*`, `list-375` | one green accent, one button style, Delete in the danger colour |
+
+ux-evaluate: 14 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass.
+
+### Is each first-review P2 fixed?
+
+| First-review finding | Fixed? | Evidence |
+|---|---|---|
+| P2 1: the Repo select clips the repo name (`JobEditor.jsx` 179-186) | Yes | `JobEditor.jsx:84` `folderName`, `:186` option text `<folder> (<path>)`, `value={r}` unchanged; test asserts the option name `r2 (/home/me/r2)` and the display value `r1 (/home/me/r1)`; my own screenshots at both widths show the name first with a long path (see ux row 1). A residual case is P3 2 below |
+| P2 2: guide AC 2 / AC 6 say "T166's control" but the code ships a radio group | Yes | `TASK_GUIDE_T173.md` AC 2 now says "a radio group of T172's presets (amended 2026-12-09 at review: the owner's D2 = A ...; the free input is the Prompt field)", AC 6 "T166's control where a field is a list; this form has none". D2 = A is at `TASK_GUIDE_T172.md:34` (presets only, free text only as a preset's prompt). The amendment is the Supervisor's, recorded in the guide and in Auto decision 1; the owner is told in the close-out |
+
+### Findings
+
+#### P0 — Must Fix
+None.
+
+#### P1 — Should Fix
+None.
+
+#### P2 — Recommended
+None.
+
+#### P3 — Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/JobEditor.jsx` / `web/src/JobsView.jsx` | 84 / 19 | Failure scenario: none at run time. The fix adds a `folderName` that is the same one-liner as the one already in `JobsView.jsx:19` (this task) and in `FlowEditor.jsx:19`, `SettingsView.jsx:15`; `SessionPanel.jsx:371` already exports one (`ChangesView.jsx`, `TermWindow.jsx` import it). A change to the rule (for example a trailing slash or a Windows path) would have to be made in several places, and the card text and the option text could drift apart. | 100 | Import `folderName` from `SessionPanel.jsx` in both files, or leave and say it is accepted (the repo already tolerates copies) |
+| `web/src/JobEditor.jsx` | 186 | Failure scenario: two workspace repos with the same folder name under different parents (`~/work/app`, `~/oss/app`) both read `app (/home/<user>/...` in the closed select at 375 (about 36 characters fit, `form-375.png`), so the part that tells them apart is cut; the open list shows the full text, and the job card then shows only `app`. Narrower than the first review's P2 1 (the name is now in view), not a regression. | 75 (long temp path seen; real paths inferred) | Accept, or show the full path in a hint under the select once a repo is chosen |
+
+Still open from the first review, unchanged by these fixes and left to the owner by the Supervisor (not recounted here): stale card after a failed re-read, an unconfirmed saved
+account shows as Default account, no live region for Next runs, `fieldOf` exported unused and `getDiff` for a non-diff GET, and the listed test gaps.
+
+#### Needs validation
+None.
+
+#### Security review (by hand, `security-reviewer.md`, whole diff, fix delta in focus)
+
+Boundary and flow unchanged from the first review: a page in the owner's browser (token + Host/Origin guard of T172, untouched) to routes that write unit files and run `systemctl`.
+The fix delta adds no route, no guard change, no new input and no new sink: the Repo option text is built from paths the server listed (`/api/workspaces`) and rendered as a React
+text node; `value` stays the raw path, so the request body does not change (the rig's create at both widths got through with the same body shape and the fake `systemctl` was called with
+the job's own unit name only). A repo path with markup or a leading `-` is shown as text and, as before, validated by the server. Result: no lead, no finding, no hardening note beyond P3 above.
+
+### Whole-diff re-check against the first review
+
+The first review's rejected security leads (text injection, selector injection through `job.id`, secret in prompt or output, one-click Run now, client-built body) hold: none of
+those files changed in the fix commit. The first review's Supervisor-choice table still holds; the one letter-of-guide difference (radio group) is now written into the guide.
+
+Verdict: PASS
