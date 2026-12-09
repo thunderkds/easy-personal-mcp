@@ -119,7 +119,7 @@ No HTML report rendered (as T178: no recent task keeps one in `reports/`). 0 P0,
 Startup reads: `PROJECT_SPEC.md`, `tasks/TASK_GUIDE_T179.md`, `tasks/TASK_REVIEW_T179.md`, `.claude/skills/code-review/SKILL.md`, `.claude/skills/ux-evaluate/SKILL.md` (`agents/qa-expert.md` and `.claude/agents/qa-expert.md` do not exist in this repo; the role text came from the spawn prompt).
 Fresh context, from the repo only. The Supervisor's sections above were read as claims and re-checked; none was copied. Risk Low: no security-review.
 
-### Evidence
+## Evidence (Review 1, Reviewer: T179, on `ebb8bb35`)
 
 | Check | Command (real) | Result |
 |---|---|---|
