@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { getJson, sendJson } from './api.js'
+import PickList from './PickList.jsx'
 import { useLoad } from './useLoad.js'
 
 // The owner's own flows (T109, FR-119, FR-120): the form of New flow, Edit and Copy to my flows. The server is the validator: a refused write shows its one line and the form stays.
@@ -13,9 +14,11 @@ const SIGNALS = [
 const NAME_MAX = 64
 
 const list = (v) => (Array.isArray(v) ? v : [])
-const joined = (v) => list(v).join(', ')
-const items = (text) => text.split(',').map((t) => t.trim()).filter(Boolean)
+const strings = (v) => list(v).filter((x) => typeof x === 'string')
 const folderName = (path) => path.split('/').filter(Boolean).pop() ?? path
+
+/** T166: the values every flow (built-in and own) holds in one list field of its steps, once each, sorted: the field's options. */
+const known = (flows, get) => [...new Set(flows.flatMap((f) => list(f.steps).flatMap((s) => strings(get(s)))))].sort((a, b) => a.localeCompare(b))
 
 /** An id no flow holds, made from the name: lower case, `-` between words, then `-2`, `-3`, ... */
 function newId(name, flows) {
@@ -40,9 +43,9 @@ function copyName(name, flows) {
 const stepDraft = (step) => ({
   id: step.id,
   name: step.name ?? '',
-  parts: joined(step.parts),
-  agents: joined(step.agents),
-  signals: Object.fromEntries(SIGNALS.map(([kind]) => [kind, joined(step.signals?.[kind])])),
+  parts: strings(step.parts),
+  agents: strings(step.agents),
+  signals: Object.fromEntries(SIGNALS.map(([kind]) => [kind, strings(step.signals?.[kind])])),
 })
 
 function firstDraft(mode, flow, flows) {
@@ -61,9 +64,9 @@ const toFlow = (id, draft) => ({
   steps: draft.steps.map((s) => ({
     id: s.id,
     name: s.name.trim(),
-    parts: items(s.parts),
-    agents: items(s.agents),
-    signals: Object.fromEntries(SIGNALS.map(([kind]) => [kind, items(s.signals[kind])])),
+    parts: s.parts,
+    agents: s.agents,
+    signals: s.signals,
   })),
   gates: draft.gates.map((g) => ({ after: g.after, before: g.before || null, text: g.text.trim() })),
 })
@@ -115,6 +118,11 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
   const [error, setError] = useState(null)
   const gateKey = useRef(draft.gates.length)
   const stored = useLoad(loadRepos, [])
+  const [options] = useState(() => ({
+    parts: known(flows, (s) => s.parts),
+    agents: known(flows, (s) => s.agents),
+    ...Object.fromEntries(SIGNALS.map(([kind]) => [`signal-${kind}`, known(flows, (s) => s.signals?.[kind])])),
+  }))
   const repos = [...new Set([...assigned, ...(stored.data ?? [])])].sort((a, b) => a.localeCompare(b))
 
   useEffect(() => {
@@ -199,7 +207,7 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
         <input id={`${uid}-name`} data-focus="flow-name" value={draft.name} autoComplete="off" aria-describedby={`${uid}-name-hint`} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         <span id={`${uid}-name-hint`} className="hint">Names and parts: letters, digits, spaces and : . _ - ·, up to 64 characters.</span>
       </Field>
-      <p className="hint">Separate list entries with commas. Signals say what belongs to a step: letters, digits and : . _ - only.</p>
+      <p className="hint">Pick a known value from a list field or type a new one; Enter or a comma adds it. Signals say what belongs to a step: letters, digits and : . _ - only.</p>
       {draft.steps.map((step, i) => {
         const at = `${uid}-step-${step.id}`
         const input = (key, label, value, change, extra = {}) => (
@@ -207,18 +215,23 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
             <input id={`${at}-${key}`} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setStep(step.id, (s) => change(s, e.target.value))} {...extra} />
           </Field>
         )
+        const pickList = (key, label, values, change) => (
+          <Field key={key} id={`${at}-${key}`} label={label}>
+            <PickList id={`${at}-${key}`} values={values} options={options[key]} onChange={(next) => setStep(step.id, (s) => change(s, next))} />
+          </Field>
+        )
         return (
           <fieldset key={step.id} className="flow-part">
             <legend>{`Step ${i + 1}`}</legend>
             <div className="form-grid">
               {input('name', 'Step name', step.name, (_, name) => ({ name }), { 'data-focus': `step:${step.id}` })}
-              {input('parts', 'Parts', step.parts, (_, parts) => ({ parts }))}
-              {input('agents', 'Agents', step.agents, (_, agents) => ({ agents }))}
+              {pickList('parts', 'Parts', step.parts, (_, parts) => ({ parts }))}
+              {pickList('agents', 'Agents', step.agents, (_, agents) => ({ agents }))}
             </div>
             <fieldset className="group">
               <legend>Signals</legend>
               <div className="form-grid">
-                {SIGNALS.map(([kind, label]) => input(`signal-${kind}`, label, step.signals[kind], (s, v) => ({ signals: { ...s.signals, [kind]: v } })))}
+                {SIGNALS.map(([kind, label]) => pickList(`signal-${kind}`, label, step.signals[kind], (s, v) => ({ signals: { ...s.signals, [kind]: v } })))}
               </div>
             </fieldset>
             <div className="actions">

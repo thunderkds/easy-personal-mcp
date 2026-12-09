@@ -39,10 +39,20 @@ const edit = () => {
   click('Edit')
 }
 const type = (el, value) => fireEvent.change(el, { target: { value } })
+// T166: a list field is a pick-or-type control; typed text becomes chips on Enter (the old helper typed `a, b` into a plain text box)
+const add = (el, value) => {
+  type(el, value)
+  fireEvent.keyDown(el, { key: 'Enter' })
+}
 const group = (name) => screen.getByRole('group', { name })
 const field = (groupName, label) => within(group(groupName)).getByLabelText(label)
 const writes = (f) => f.calls.filter((c) => c.init.method).map((c) => [c.init.method, c.url, c.init.body ? JSON.parse(c.init.body) : undefined])
 const repo = async (name) => within(group('Repositories')).findByRole('checkbox', { name: new RegExp(`^${name}( |$)`) })
+const chipsOf = (groupName, label) => within(field(groupName, label).closest('.picklist')).queryAllByRole('listitem').map((li) => li.querySelector('.chip-text').textContent)
+const optionsOf = (groupName, label) => {
+  fireEvent.click(field(groupName, label))
+  return within(field(groupName, label).closest('.picklist')).queryAllByRole('option').map((o) => o.textContent)
+}
 const picked = () => within(screen.getByRole('group', { name: 'Flow' })).getByRole('button', { pressed: true })
 const signals = { stages: [], skills: [], agents: [], tools: [], commands: [] }
 
@@ -60,9 +70,10 @@ describe('New flow (AC 5)', () => {
     expect(screen.getByLabelText('Flow name')).toHaveFocus()
     type(screen.getByLabelText('Flow name'), '  My process ')
     type(field('Step 1', 'Step name'), 'Look')
-    type(field('Step 1', 'Parts'), 'Read, Ask ,, ')
-    type(field('Step 1', 'Agents'), 'Explore')
-    for (const [label, value] of [['Stages', '3'], ['Skills', 'tdd, verify'], ['Sub-agent types', 'qa-expert'], ['Tools', 'Read,Grep'], ['Commands', 'cargo']]) type(field('Step 1', label), value)
+    add(field('Step 1', 'Parts'), 'Read, Ask ,, ')
+    add(field('Step 1', 'Agents'), 'Explore')
+    for (const [label, value] of [['Stages', '3'], ['Skills', 'tdd, verify'], ['Sub-agent types', 'qa-expert'], ['Tools', 'Read,Grep'], ['Commands', 'cargo']]) add(field('Step 1', label), value)
+    expect(chipsOf('Step 1', 'Parts')).toEqual(['Read', 'Ask'])
     click('Add step')
     expect(field('Step 2', 'Step name')).toHaveFocus()
     type(field('Step 2', 'Step name'), 'Do')
@@ -224,6 +235,56 @@ describe('New flow (AC 5)', () => {
   })
 })
 
+describe('Pick-or-type list fields (T166)', () => {
+  it('offers the values every flow holds for that field, sorted, without the chosen ones; no new request', async () => {
+    const f = await renderView()
+    const before = f.calls.length
+    edit()
+    await repo('company')
+    expect(optionsOf('Step 1', 'Agents')).toEqual(['backend-developer', 'common-infrastructure', 'frontend-developer', 'Plan', 'qa-expert', 'Supervisor'])
+    expect(optionsOf('Step 2', 'Tools')).toEqual(['Edit', 'EnterPlanMode', 'ExitPlanMode', 'Glob', 'Grep', 'MultiEdit', 'NotebookEdit', 'Read', 'TodoWrite', 'WebFetch', 'WebSearch', 'Write'])
+    expect(optionsOf('Step 1', 'Parts')).toEqual(['Agent team', 'Direction', 'Environment', 'Grilling', 'Requirements'])
+    expect(f.calls.slice(before).map((c) => c.url)).toEqual(['/api/workspaces'])
+  })
+
+  it('is the same control in New flow, Edit and Copy to my flows', async () => {
+    await renderView()
+    click('New flow')
+    expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
+    click('Cancel')
+    edit()
+    expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
+    click('Cancel')
+    click('Plain prompts (no kit)')
+    click('Copy to my flows')
+    expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
+    expect(chipsOf('Step 1', 'Tools')).toEqual(['Read', 'Grep', 'Glob', 'WebSearch', 'WebFetch'])
+  })
+
+  it('saves the chips in their order, and an unchanged edit sends the same body as before', async () => {
+    const f = await renderView()
+    edit()
+    click('Save flow')
+    await waitFor(() => expect(screen.queryByLabelText('Flow name')).toBeNull())
+    expect(writes(f)[0]).toEqual(['PUT', '/api/kit/flows/my-flow', ownFlow])
+    edit()
+    fireEvent.click(within(group('Step 1')).getAllByRole('button', { name: 'Remove Read' })[0])
+    add(field('Step 1', 'Parts'), 'Read')
+    click('Save flow')
+    await waitFor(() => expect(screen.queryByLabelText('Flow name')).toBeNull())
+    expect(writes(f)[1][2].steps[0].parts).toEqual(['Ask', 'Read'])
+  })
+
+  it("keeps the chips when the server refuses a value, and shows its one line", async () => {
+    await renderView({ refuse: () => ({ status: 400, body: { error: 'flow my-flow: step 1: a signal is not valid' } }) })
+    edit()
+    add(field('Step 1', 'Commands'), '/x')
+    click('Save flow')
+    expect(await screen.findByRole('alert')).toHaveTextContent('flow my-flow: step 1: a signal is not valid')
+    expect(chipsOf('Step 1', 'Commands')).toEqual(['/x'])
+  })
+})
+
 describe('Edit, Delete and Copy to my flows (AC 6)', () => {
   it('shows Edit and Delete on an own flow, Copy to my flows on a built-in', async () => {
     await renderView()
@@ -242,8 +303,9 @@ describe('Edit, Delete and Copy to my flows (AC 6)', () => {
     click('Edit')
     expect(screen.getByRole('heading', { level: 2, name: 'Edit flow' })).toBeInTheDocument()
     expect(screen.getByLabelText('Flow name')).toHaveValue('My flow')
-    expect(field('Step 1', 'Parts')).toHaveValue('Read, Ask')
-    expect(field('Step 1', 'Tools')).toHaveValue('Read, Grep')
+    expect(chipsOf('Step 1', 'Parts')).toEqual(['Read', 'Ask'])
+    expect(chipsOf('Step 1', 'Tools')).toEqual(['Read', 'Grep'])
+    expect(field('Step 1', 'Parts')).toHaveValue('')
     expect(field('Gate 1', 'Text')).toHaveValue('Agree first, then do')
     expect(await repo('company')).toBeChecked()
     fireEvent.click(await repo('company'))

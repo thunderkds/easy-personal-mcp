@@ -19,10 +19,10 @@
 - [ ] **T169** — Workflow 4 — clear, consistent flow actions and an empty state for own flows | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T169.md` (2026-12-08); Depends on T168; owner request 2026-12-08 via the brain, (a) workflow: actions and empty state; added by the Supervisor
 - [ ] **T168** — Workflow 3 — guided New flow and Copy: start choice, direction, help and examples | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T168.md` (2026-12-08); Depends on T166; owner request 2026-12-08 via the brain, (a) workflow: guided New/Copy; added by the Supervisor
 - [ ] **T167** — Workflow 2 — the names the app already knows as options in the flow editor | Supervisor | C2 | Risk: Medium | P2 | guide `tasks/TASK_GUIDE_T167.md` (2026-12-08); Depends on T166; owner request 2026-12-08 via the brain, (a) workflow: seen names from the store; added by the Supervisor
-- [ ] **T166** — Workflow 1 — pick-or-type list control for the flow editor fields | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T166.md` (2026-12-08); Depends on none; owner request 2026-12-08 via the brain, (a) workflow: pick-or-type control; added by the Supervisor
 - [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | no guide yet; Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
+- [ ] **T166** — Workflow 1 — pick-or-type list control for the flow editor fields | Supervisor | C2 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T166.md` (2026-12-08); Depends on none; owner request 2026-12-08 via the brain, (a) workflow: pick-or-type control; added by the Supervisor | started 2026-12-09 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T166`, branch `T166` from `main` (`ec1ce0cd`)
 
 ### Ready for Review
 
