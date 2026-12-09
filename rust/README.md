@@ -1356,7 +1356,7 @@ The top bar's **Note** button opens a small box on every page. *Save* (or Enter;
 - **Run.** In your home folder (so a note does not take this app's folder as its repo), with this app's environment as it is: easy-note picks its own notes folder. A process group of its own, at most 10 s, then the whole group is killed. One run at a time (409). Its output goes to `/dev/null` and is never read.
 - **Answer.** `{"saved": true}` only on exit code 0 in time. Another exit code or a program that cannot start: 502, "The note was not saved". The time limit: 504, "It is not known whether the note was saved". The text is in no log, store or answer.
 
-## Repo add-ons (T175, FR-159)
+## Repo add-ons (T175, FR-160)
 
 On the **Workspaces** page, each card with repos has a closed **Add-ons** part. Opened, it lists per repo two optional MCP servers, easy-ui and easy-memory, with one line each and their state. *Turn on* or *Turn off* shows the exact command and asks to confirm.
 
