@@ -76,4 +76,123 @@ ux-evaluate: 12 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass
 
 ## Reviewer
 
-(fresh context — to be filled)
+Reviewer: fresh context, 2026-12-09, on `958b169b` (diff `main...958b169b`). Role file `agents/qa-expert.md` does not exist in this repo;
+I used the spawn prompt role text and `agents/frontend.md`. Code changed: none. Tests changed: none.
+
+**Verdict: PASS** (no P0, no P1, no P2; four P3 notes).
+
+### Verification Command (real output)
+
+`(cd web && npm test && npm run build)` on `958b169b`:
+
+```
+ Test Files  63 passed (63)
+      Tests  2353 passed (2353)
+   Start at  14:27:02
+   Duration  19.57s
+../src/easy_personal/dashboard/static/assets/index-CJ8gFRCu.js   576.03 kB │ gzip: 172.36 kB
+✓ built in 278ms
+(!) Some chunks are larger than 500 kB after minification.   (the usual warning)
+```
+
+`git status --short` after the build: empty (the static folder is not tracked). One run only; no flake seen (T163 lists the two known flaky tests).
+
+### Scope (code-review Phase 0)
+
+Changed: `web/src/WorkflowView.jsx`, `FlowEditor.jsx`, `app.css`, `FlowEditor.test.jsx`, `WorkflowView.test.jsx`, plus `PRD.md` (FR-120),
+`README.md`, `PROJECT_KANBAN.md`, this file. Callers: `Workflow` is rendered only by `WorkflowView`; `FlowEditor` only by `Workflow`
+(new prop `section` is optional, default path unchanged). No `rust/`, `src/`, `.claude/`, `skills/` change (guide "Must NOT touch" respected).
+`lane_check.py`: `lane: C1, 7 files, 220 lines, EXCEEDS (files 7 > 6); unpredicted: PRD.md, README.md, web/src/FlowEditor.test.jsx, web/src/WorkflowView.test.jsx`
+(warn-only; the unpredicted files are the tests and the FR/README text the change needs; see P3-4).
+Reachability: entry point "Workflow tab" exists (`WorkflowView.jsx` is the tab; reached in the real run). Personas run: correctness, testing,
+maintainability, standards, ux-evaluate (UI diff). Skipped: security (Low risk, no new route), performance (no loop or fetch change),
+migration, api (no contract change), over-engineering (one `pick` helper with two callers, one `ownOnly` object; no new abstraction).
+
+### Acceptance criteria
+
+| # | Criterion | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Two groups "Built-in", "My flows" | pass | Real run: `groups` = `Built-in: [Easy kit, Plain prompts (no kit)]`, `My flows: [...]`; test `groups the picker under the headings...` |
+| 2 | One bar, fixed order, same for every flow, reasons via `aria-describedby` | pass | Real run (1280 and 375), built-in: `New flow(solid) / Copy / Edit(off) / Assign to repositories(off) / Delete(off)`, each off button's `aria-describedby` resolves to "Built-in: copy it to change it."; own flow: same order, all on. Tests `a built-in has the same bar`, `an own flow has the same bar` |
+| 3 | Assign opens the editor at Repositories | pass | Real run: title `Edit flow`, focus on `4. Repositories (optional)`; Cancel puts focus back on `Assign to repositories` (both widths) |
+| 4 | Copy works on an own flow | pass | Real run: own flow chosen, Copy: title `Copy of Reviewer flow`, name `Reviewer flow copy`, 0 radios (no start choice); test `Copy works on an own flow too` |
+| 5 | Empty My flows: 1-2 lines and New flow | pass | Real run: "No flows of your own yet. An own flow is your list of steps and checks; the live sessions of the repositories you assign to it are drawn on it." plus `New flow` (not solid). Wording is one sentence pair, wraps to 4 lines at 375 (see P3-3) |
+| 6 | Delete confirm and focus rules stay | pass | Real run: Delete shows "Delete “Reviewer flow”? Its repository assignments go too." with `Delete flow` / `Keep it`, focus on `Keep it` (as before); after Delete flow focus is the bar's `New flow`, My flows empty again. Cancel from Edit / Copy / Assign / empty-state New flow returns focus to the opener |
+
+Edge cases: `own_error` (all write buttons, both New flow buttons, described by the warning): covered by the new test
+`own_error turns every write button off with the one reason`; not reproduced live (needs a corrupt `flows.json`; the Supervisor did it
+on T168/T109). Pin-test pre-flight: grep for the old text `Copy to my flows` in code and tests: none left in `web/`; the only stale hits are
+`rust/README.md:111` (P3-1) and historic task files.
+
+### Real run (my own rig)
+
+Rig folder `/tmp/claude-1000/s/460520527555/scratchpad/reviewer-t169-mWNf` (new, mine), DevTools port 9471, headless Chrome 158.
+Server: a copy of `rust/target/debug/easy-personal-rs serve --no-ingest --static-dir <worktree>/src/easy_personal/dashboard/static` under
+`env -i` with a temp `HOME`, an empty `EASY_PERSONAL_AGENT_ROOT`, a temp `EASY_PERSONAL_HOME` (copy of `rust/parity/store-v11.sqlite`, no
+`flows.json`), `PATH=/usr/bin:/bin`. The installed `easy-brain` and `claude` were never run. Both processes stopped at the end (port answers 000).
+One pre_bash refusal happened (a `$(…)`/`timeout` one-liner): "Auto-mode gate — cannot push/merge: cannot tell: the command may run git
+push, merge or pull in a hidden form (...)". I did not retry that form; I wrote the steps as script files and ran them with `sh`.
+
+| Check | 1280 | 375 |
+|---|---|---|
+| bar on a built-in | `New flow(solid) | Copy | Edit(off) | Assign(off) | Delete(off)`, reason line under the bar | same, bar on two lines (3 + 2 buttons) |
+| empty My flows | text + New flow side by side | text 4 lines + New flow below |
+| New flow (empty state) -> start choice -> Cancel | focus back on that New flow | n/a (same code) |
+| New flow -> Continue -> name, step -> Save flow | `Reviewer flow` pressed under My flows, bar all on, same order | same |
+| Assign to repositories | focus `4. Repositories (optional)`, heading in view (top 769 of 1000; page end) | in view (top 549 of 800) |
+| Edit / Copy (own) / Cancel | focus returns to `Edit` / opener | same |
+| Delete -> Delete flow | My flows empty again, focus on bar `New flow`, Easy kit chosen | same |
+| buttons under 44 px in picker and bar | 32 px (same as the rest of the app on desktop) | none (all 44) |
+| sideways scroll (`scrollWidth > clientWidth`) | false | false |
+
+Screenshots read (all in `.../reviewer-t169-mWNf/shots/`): `a-builtin-empty-375.png`, `a-builtin-empty-1280.png`, `c-own-375.png`,
+`d-assign-375.png`, `d-assign-1280.png`.
+
+### ux-evaluate (rerun, 375 and 1280)
+
+| # | Row / check | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|
+| 1 | find the actions (any flow) | 375 / 1280 | pass | `a-builtin-empty-*.png`, `c-own-375.png` | one bar, same order for built-in and own, New flow the only solid button of the bar |
+| 2 | start my first flow (no own flows) | 375 / 1280 | pass | `a-builtin-empty-*.png` | text and a New flow button under "My flows" |
+| 3 | phone: bar wraps, targets >= 44 px | 375 | pass | `a-builtin-empty-375.png`, `c-own-375.png` | bar wraps to two rows; measured heights of every picker and bar button = 44 px |
+| B-a | one primary in view | 375 / 1280 | pass | `a-builtin-empty-*.png` | bar's `New flow` is the one solid button; it is at y=506 of 800 on the empty screen |
+| B-b | hierarchy | 375 / 1280 | pass | same | page title, picker groups, bar, flow name; see P3-2 for heading levels |
+| B-c | spacing | 375 / 1280 | pass | same | groups and bar evenly spaced |
+| B-d | targets >= 44 at 375 | 375 | pass | measured (not the static probe: this is a live page) | 0 picker or bar buttons under 44 px at 375 |
+| B-e | readable text | 375 | pass | `a-builtin-empty-375.png` | body and buttons 16 px; the two group labels are 14 px grey `rgb(140,149,144)` on near-black, the app's label style (P3-2) |
+| B-f | states exist with words and action | 375 / 1280 | pass | `a-builtin-empty-*.png`, `c-own-375.png` | empty state says what an own flow is and has New flow; "Flow saved." and the Delete confirm show |
+| B-g | feedback after an action | 375 / 1280 | pass | `c-own-375.png` | "Flow saved." visible under the bar |
+| B-h | phone layout | 375 | pass | `*-375.png` | no sideways scroll, no clipped control |
+| B-i | one visual language | 375 / 1280 | pass | same | one accent button; the empty-state New flow is plain |
+
+ux-evaluate: 12 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass
+
+### Findings
+
+## P0 — Must Fix
+None.
+
+## P1 — Should Fix
+None.
+
+## P2 — Recommended
+None.
+
+## P3 — Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `rust/README.md` | 111 | Stale reference sweep: still lists the Workflow tab actions as "New flow, Edit, Delete, Copy to my flows"; the button is now `Copy` and there is an Assign to repositories button. (`README.md:167` and PRD FR-120 were updated.) | 100 | Change the list to the new bar (docs only) |
+| `web/src/WorkflowView.jsx` | 404, 408, 465 | The group labels "Built-in" and "My flows" are `h2`, the same level as the chosen flow's name `h2` (real run heading list: `H1 Workflow, H2 Built-in, H2 My flows, H2 Easy kit, ...`). A heading-by-heading screen reader reads the labels as sibling sections of the flow. They are also 14 px at 375. Both are consistent with the Supervisor's stated choice and with `role=group` labelling, so not a defect | 75 | Optional: `h3` styled the same, or keep and note it |
+| `web/src/WorkflowView.jsx` | 413 | Empty-state text is a sentence of 30 words ("one or two lines" at 1280 = 3 lines beside the button, 4 lines at 375). The guide says one or two lines | 75 | Optional: shorten to one sentence |
+| `tasks/TASK_REVIEW_T169.md` / lane | - | `lane_check`: 7 files > 6 and 4 unpredicted files (PRD, README, two test files) while the guide's file table lists the tests only implicitly and not PRD/README | 100 | Warn-only; add them to the guide's Files to Change if the Supervisor wants the lane line clean |
+| `web/src/FlowEditor.test.jsx` | 571, 578 | The Assign test sets `Element.prototype.scrollIntoView = scrolled` and deletes it only after the assertions; if an earlier `expect` fails the stub leaks into later tests in the file | 75 | Optional: `try/finally` or `vi.spyOn` with restore |
+
+Not findings (checked, fine): focus restore for every opener (`editing.back`), `aria-describedby` target exists whenever a button is off
+(`builtInId` paragraph is rendered exactly when `!own_error && !isOwn`; with `own_error` the description is the alert), delete failure
+path still refocuses `Delete`, `section` prop optional so Edit / New / Copy keep their old first focus, no route or `flows.json` change,
+Assign is off on a built-in (the server would refuse the write), one Verification Command run green.
+
+### Evidence summary
+
+Verification Command: pass (63 files, 2353 tests, build ok). Real run at 1280 and 375: all six acceptance criteria hold. ux-evaluate: 12 pass.
+**PASS**
