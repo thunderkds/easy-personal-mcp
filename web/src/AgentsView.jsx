@@ -334,7 +334,8 @@ function Accounts({ by, workspaces, onChanged, confirmedIds, onNewAccount }) {
     return (
       <>
         <Empty action="New account" onAction={onNewAccount}>
-          No agent account found on this machine. Sign in to Claude Code once, or make one:
+          {all.length === 0 ? 'No agent account found on this machine.' : 'No agent account in use. Removed accounts are under Removed.'} Sign in to Claude
+          Code once, or make one:
         </Empty>
         <Removed accounts={all} workspaces={workspaces} onChanged={onChanged} />
       </>

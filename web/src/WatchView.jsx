@@ -233,14 +233,14 @@ function Row({ task, line }) {
   )
 }
 
-function Effectiveness({ data, onOpenWorkspaces }) {
+function Effectiveness({ data, onOpenFirstRun }) {
   const { tasks, unattributed } = data
   const empty = tasks.length === 0 && unattributed.tokens === 0
   return (
     <>
       {empty ? (
-        <Empty action="Open Workspaces" onAction={onOpenWorkspaces}>
-          No tasks yet. Tasks show once sessions work on board tasks in a workspace repo.
+        <Empty action="Open First run" onAction={onOpenFirstRun}>
+          No tasks yet. A task shows once a session runs on a branch whose name holds a task id (like T123) and the ingest has read it.
         </Empty>
       ) : (
         <div className="table-wrap table-frame">
@@ -277,7 +277,7 @@ function Effectiveness({ data, onOpenWorkspaces }) {
 }
 
 /** The Watch view (FR-100): 24 h machine status, 24 h plan limits per account and effectiveness per task. Read-only. */
-export default function WatchView({ onOpenAgents, onOpenWorkspaces }) {
+export default function WatchView({ onOpenAgents, onOpenFirstRun }) {
   const machine = useWatched('/api/machine')
   const limits = useWatched('/api/limits/history')
   const effectiveness = useWatched('/api/effectiveness')
@@ -293,7 +293,7 @@ export default function WatchView({ onOpenAgents, onOpenWorkspaces }) {
         {(data) => <Limits data={data} now={now} onOpenAgents={onOpenAgents} />}
       </Part>
       <Part id="watch-effectiveness" title="Effectiveness" label="effectiveness" read={effectiveness}>
-        {(data) => <Effectiveness data={data} onOpenWorkspaces={onOpenWorkspaces} />}
+        {(data) => <Effectiveness data={data} onOpenFirstRun={onOpenFirstRun} />}
       </Part>
     </main>
   )
