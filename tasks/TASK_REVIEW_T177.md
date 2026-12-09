@@ -171,11 +171,11 @@ Fresh-context reviewer (qa-expert), 2026-12-09, tip `eff50624b1ff79c8fe529e9dabd
 | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T177.md main...eff50624` | `lane: C2, 24 files, 332 lines, EXCEEDS (files 24 > 14); unpredicted: PRD.md, README.md` (warn only; the doc edits are the Supervisor's stale-name fix) |
 | `git diff main...eff50624 --name-only` against the must-not-touch list | none of `rust/`, `src/`, `BrainView.jsx`, `brain.css`, `JobsView.jsx`, `FlowEditor.jsx`, `.claude/settings*.json`, `.claude/hooks/`, `skills/` changed |
 | `ps` after the rig | my two servers stopped by PID; one other `easy-personal-rs serve` (started 14:50, not mine) left alone |
-| tests | ☑ pass | `(cd web && npm test && npm run build)` on `eff50624`: `Test Files  64 passed (64)`, `Tests  2361 passed (2361)` (reviewer runs 2, 3; Supervisor 3 of 5 runs on `a55871ac` code); one-off failures in untouched files (T163 class), build exit 0 |
+| tests | ☑ pass | merge commit `c54950da`, `(cd web && npx vitest run && npm run build)`: `Test Files  64 passed (64)`, `Tests  2368 passed (2368)` (Supervisor 1 run, reviewer 2 runs), build exit 0, no tracked change after build. Earlier on `eff50624`: `Tests  2361 passed (2361)` |
 | UI: Visual regression | ☑ pass | BEFORE/AFTER at 375 and 1280 (Supervisor `t177rig/before`, `after`; reviewer `rv177b/before*`, `after*`): only the named labels changed; layout the same except the scope line on two rows at 1280 |
 | UI: Design-system compliance | ☑ pass | no new colour or token: `overflow-wrap` on `.topbar-scope`; "Partly set up" uses the existing `chip-none` class |
 | UI: Responsiveness | ☑ pass | `scrollWidth` 375 on all 15 tabs at 375 (reviewer), nothing cut at 1280; older 44 px fails identical on main are P3-3 |
-| verify | ☑ pass | auto-run by hook, session b5f11be2-42e6-4a79-8e79-a55755e4d224, commit fa0d21c5b156be1b809a840c92005f268a941fd1, log .claude/verify-runs/T177-fa0d21c5b156.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 5: no test run in memory/event-trace/T177.jsonl |
+| verify | ☐ | to run on merge commit `c54950da` (earlier pass on `fa0d21c5`, log .claude/verify-runs/T177-fa0d21c5b156.log) |
 
 ### Red checks (one code file back to `main`, matching tests, restored with `git checkout eff50624 -- <file>`)
 
