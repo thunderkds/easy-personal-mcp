@@ -122,7 +122,7 @@ Acceptance: one name for the waiting list and one place for the on/off state in 
 **Pattern reference**: the Live chat frame (T151–T153), `RequestBox`/`NeedsYou` in `BrainView.jsx`.
 **Vital slice (D1 = A)**:
 
-1. **Header** (one card, `brain-status`): the Pause/Resume switch with its state, the chat state with Start/Stop and *Open the brain chat*, the loop line (from the old Loop tile), a *Windows and last report* link, and "Read at" with Refresh (the same words as Changes; T177 moves both to its helper). The three tiles go: their facts stand once, in the header (UX-21).
+1. **Header** (one card, `brain-status`): the Pause/Resume switch with its state, the chat state with Start/Stop and *Open the brain chat*, the loop line (from the old Loop tile), a *Report and windows* link (T171 review: short enough for one phone row with Needs me), and "Read at" with Refresh (the same words as Changes; T177 moves both to its helper). The three tiles go: their facts stand once, in the header (UX-21).
 2. **Needs me** (T165) stays the one waiting list, with its count in its heading, right under the header. The cards of open questions are called **Questions**, not "Needs you" (UX-21).
 3. **The chat** (`section.card.chat-panel.brain-chat`): `ChatLog` with a `session-log` (role log): each request, oldest first, is the owner's bubble (`Message` kind `user`), a line with its id, state and time and why it waits, then the brain's answer as `Message` kind `assistant` (drawn by `Markdown.jsx`). The question cards stand in `session-prompts` above the box, with every rule of T149. The box is `BoxField` (shared with Live; it gets an optional `label`, default "Message to Claude", so this one is "Request to the brain"), in `composer > message-box`. The panel is as high as the window under the header at 1280 px and 375 px, only the log scrolls.
 4. **Below the chat**: Last report, Windows, Last 10 restarts (Window column gets its room, UX-22), Registered repos, each in its card.
@@ -146,6 +146,7 @@ No change in `rust/`.
 | `web/src/ReplyBox.jsx` | `BoxField` takes an optional `label` (default unchanged) |
 | `web/src/Transcript.jsx` | `Message` takes an optional `label` (default unchanged) |
 | `README.md` | the Brain tab's sentence |
+| `PRD.md` | FR-143 and FR-148: the page's order and the request chat |
 | `rust/crates/app/src/brain_routes.rs`, `rust/crates/core/src/brain.rs` | only if D1 needs more of the request files (e.g. more than 20) |
 
 ## Files Must NOT Touch

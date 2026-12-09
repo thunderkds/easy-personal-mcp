@@ -134,7 +134,7 @@ describe('criterion 4: one header with the controls', () => {
     expect(within(head).getByText('Chat: not running')).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Start chat' })).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Needs me: 2' })).toBeInTheDocument()
-    expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual(['Pause', 'Start chat', 'Needs me: 2', 'Windows and last report'])
+    expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual(['Pause', 'Start chat', 'Needs me: 2', 'Report and windows'])
     expect(screen.getByRole('region', { name: 'Windows' })).toHaveTextContent('Loop running · last turn 3 min ago') // the loop beside the windows it runs
     expect(screen.queryByRole('region', { name: 'Loop' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull()
@@ -148,7 +148,7 @@ describe('criterion 4: one header with the controls', () => {
 
   it.each([
     ['Needs me: 0', 'Needs me'],
-    ['Windows and last report', 'Last report'],
+    ['Report and windows', 'Last report'],
   ])('%s brings its part into view and gives it the focus', async (name, heading) => {
     Element.prototype.scrollIntoView = vi.fn()
     await show()
@@ -184,16 +184,25 @@ describe('criterion 6: 375 px and 1280 px', () => {
   })
 
   it('the first screen is exactly the window under the top bar, the chat takes what the header leaves, and only its log scrolls', () => {
-    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*height: calc\(100dvh - var\(--header-height\)/)
-    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{ height: calc\(100dvh - 8\.5rem/) // the phone's top bar has two lines
+    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*min-height: calc\(100dvh - var\(--header-height\)/)
+    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{ min-height: calc\(100dvh - 8\.5rem - var\(--space-4\) - var\(--space-3\)\)/) // the phone's top bar has two lines, the page its padding
+    expect(css).not.toMatch(/\.brain-first:has\(\.brain-chat\) \{[^}]*[^-]height: calc/) // a fixed height made a narrow phone run over Needs me (rig, 320 px)
     expect(css).toMatch(/\.brain-chat \{[^}]*flex: 1 1 0;[^}]*min-height: [^;]*rem/)
     expect(css).not.toMatch(/\.brain-chat \{[^}]*height: calc/) // its height is what the header leaves, never a second guess of it
     expect(css).toMatch(/\.brain-chat \.session-log \{[^}]*flex: 1 1 0;[^}]*min-height: [^;]*;[^}]*max-height: none;[^}]*overflow-y: auto/)
     expect(css).not.toMatch(/\.brain-chat \.composer \{[^}]*position: sticky/) // a box over the log hid its newest text (rig, T171)
   })
 
-  it('on a phone the question cards leave the log a third of the chat at least', () => {
-    expect(css).toMatch(/@media \(max-width: 767px\) \{[^@]*\.brain-chat \.session-prompts \{ max-height: 33%; \}/)
+  it('on a phone an open question goes first, as in Live: its cards get room and the log gives it up', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 767px) { /* the top bar has two lines'))
+    expect(phone).toMatch(/\.brain-chat:has\(\.session-prompts:not\(:empty\)\) \.chat-log \{ min-height: 0; \}/)
+    expect(phone).toMatch(/\.brain-chat \.session-prompts \{ max-height: 45%; \}/)
+    expect(phone).toMatch(/main \.brain-chat \{[^}]*padding: 0;[^}]*border: 0;/) // no frame: its room goes to the cards
+    expect(phone).not.toMatch(/\.brain-far \{ display: none/) // the way to the report and windows stays on a phone
+  })
+
+  it('a confirm step in the header lets the first screen grow, never run over what comes after it', () => {
+    expect(css).toMatch(/\.brain-first:has\(\.brain-status \.brain-confirm\) \{ height: auto; \}/)
   })
 })
 

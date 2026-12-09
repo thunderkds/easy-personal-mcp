@@ -1250,7 +1250,6 @@ function jump(id) {
   to?.focus({ preventScroll: true })
 }
 
-/** The whole chat into view, its box with the focus (T171): the box is in view whenever the chat is. */
 /**
  * The header (T171): one row with the state of the brain once and its switch, the chat with Start/Stop and Open, the Needs me count and the way
  * to windows and the last report. Their rules are T144's and T150's. It is short, so the chat under it fills the rest of the first screen.
@@ -1262,8 +1261,8 @@ function Status({ data, repos, reread, onOpen }) {
       <Chat data={data} reread={reread} onOpen={onOpen} />
       <div className="actions brain-links">
         <button type="button" onClick={() => jump('brain-me')}>{`Needs me: ${waitingCount(data, repos)}`}</button>
-        <button type="button" className="brain-far" onClick={() => jump('brain-report')}>
-          Windows and last report
+        <button type="button" onClick={() => jump('brain-report')}>
+          Report and windows
         </button>
       </div>
     </section>
