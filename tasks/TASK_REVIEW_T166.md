@@ -59,4 +59,97 @@ Rig: scratchpad `ux/run.sh` + `ux/shoot.mjs` (not committed).
 
 ## Reviewer
 
-> Filled by the fresh reviewer.
+Reviewer: fresh context, commit `ba7047d1`, 2026-12-09. `Skill({ skill: "code-review" })` was not used as a tool: I read `skills/code-review/SKILL.md` and `skills/ux-evaluate/SKILL.md` and followed them by hand (always-on reviewers: correctness, testing, maintainability, standards; over-engineering; ux-evaluate; security-review not run, Risk Low and no auth/input-to-shell path; the server stays the validator). Lane check: `lane: C2, 5 files, 405 lines, FITS; unpredicted: web/src/FlowEditor.test.jsx` (the guide lists that file by bare name, so this is a path-format miss, not an unpredicted file). Entry point `FlowEditor` is present in the diff (reachable). Startup-reads check: not applicable (the Supervisor wrote the change, DDR-0011).
+
+### Verification Command (run by me, in the worktree, on `ba7047d1`)
+
+```
+(cd web && npm test && npm run build)
+ Test Files  62 passed (62)
+      Tests  2295 passed (2295)
+../src/easy_personal/dashboard/static/assets/index-Czz7yclw.js   555.78 kB | gzip: 165.93 kB
+✓ built in 216ms
+```
+The build printed only the usual chunk-size warning. `git status --short` empty after it. (The `Not implemented: Window's focus() method` lines are jsdom notices from `PickList.focus()`, not failures.)
+
+### Real run (my own rig, not the Supervisor's)
+
+`rust/target/debug/easy-personal-rs serve --no-ingest --static-dir <this worktree>/src/easy_personal/dashboard/static` started with `env -i`, a temp `HOME`, an empty `EASY_PERSONAL_AGENT_ROOT`, a temp `EASY_PERSONAL_HOME` holding a copy of `rust/parity/store-v11.sqlite`, `PATH=/usr/bin:/bin`. Headless Chrome over CDP with real key and mouse events (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`). The installed `easy-brain` was never run; the two temp folders and both processes were removed afterwards. Workflow > Easy kit > Copy to my flows.
+- 1280: `scrollWidth 1265` (innerWidth 1280); options 36 px; chip remove button 26x28. Keys: ArrowDown, ArrowDown, Enter picked `common-infrastructure` (the 2nd option; `Supervisor` already chosen so not offered); typed `my-agent` + Enter added a chip; ArrowDown, Escape closed the list (`aria-expanded` false) and the form stayed open; Backspace removed the last chip and the focus stayed in the input; typing `p1, p2,` added both.
+- 375: `scrollWidth 375`; chip remove button 44x44; options 44 px; the open list lies over the fields below it, not clipped (screenshot read: `open-375.png`).
+- Typed `zzz-pending` in Agents, no Enter, real mouse click on the sticky Save flow: the editor closed and Edit then showed chips `Supervisor`, `zzz-pending` (blur-adds-text works with a real click, which no page test covers).
+- Edit, typed `bad value!`, Enter, Save: alert `flow easy-kit-copy: step 1: agents has an entry that is not valid`; the form stayed open with chips `Supervisor`, `zzz-pending`, `bad value!` kept (criterion 6).
+
+### ux-evaluate (375 and 1280, my screenshots `kbd-1280.png`, `open-375.png`, `copy-1280.png`)
+
+| Row / check | Verdict | Reason |
+|---|---|---|
+| pick a known value | pass | Real Down, Down, Enter on the built page picked the 2nd known agent; the list shows known agents, chosen ones left out; the active option is highlighted with the accent |
+| add a new value | pass | `my-agent` + Enter became a chip (real Chrome) |
+| remove a value | pass | Backspace removed the last chip, focus stayed in the input; remove button is named `Remove <value>` (page tests) |
+| phone: chips wrap, no sideways scroll, targets >= 44px | pass | `scrollWidth 375` = viewport; chip button 44x44, option 44 px high |
+| UX-29 values cut at 1280 | fixed | `common-infrastructure` and long values show whole in chips (screenshot read) |
+| B-a ... B-i (baseline) | pass | primary action (Save flow, sticky) unchanged and not covered by the open list; one accent, existing tokens and radius; focus ring visible on the input; no new colour |
+
+### Findings
+
+#### P0 - Must Fix
+None.
+
+#### P1 - Should Fix
+None.
+
+#### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `PRD.md` | 222 | FR-120 still says the editor edits "name, parts, agents, signals as comma-separated lists". After this change they are pick-or-type chip lists (Enter or comma adds). Failure: the requirement text a later reader or reviewer checks the editor against is wrong. Stale-reference sweep hit outside the guide's Files to Change | 90 | Reword FR-120 (Supervisor's call; PRD is not in this task's file list) |
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/PickList.jsx` | 100 (`key={v}`), 37-40 (`remove`) | Duplicates are only prevented on add. A hand-edited `flows.json` with `"parts": ["Read","Read"]` passes `validate` (no duplicate check in `rust/crates/core/src/workflow.rs`) and `stepDraft` keeps both. Failure: Edit shows two chips with the same React key (console warning, unstable list), and the first x click removes both (`values.filter(v => v !== value)`). Before, `join` showed them as text. Rare, no data written wrongly except the lost twin | 75 | De-duplicate in `strings()` (`FlowEditor.jsx:17`) so the form never holds a duplicate |
+| `web/src/PickList.jsx` | 22-26, 37-40 | No live region: a screen-reader user who picks or removes a value hears nothing except the focus staying put; the chip list is not announced. The guide's criterion 5 (ARIA combobox pattern) is met as written, so this is an improvement, not a miss | 75 | Optional: a visually hidden `aria-live="polite"` line ("Added x", "Removed x") |
+| `web/src/FlowEditor.jsx` | 17, 46-48 | `strings()` silently drops non-string stored values, so an Edit then Save would delete them. The server (`flows.json` read through `validate`) only holds strings, so this cannot happen from a valid file; recorded because the Supervisor asked the reviewer to check the choice | 75 | None needed; the choice is sound |
+
+Observations below the gate (not counted): a mousedown on the list's own scrollbar might blur the input in some browsers and so add the half-typed text as a chip and close the list (Chrome headless was not tried with a scrolled list; confidence 25). The options are read once at form open, as the Supervisor says; typing a value in step 1 does not offer it in step 2 until the form is reopened (a stated choice, not a defect).
+
+P0 0, P1 0, P2 1, P3 3 (one of them a "no action").
+
+### Supervisor's choices (asked to check), result
+
+| Choice | Result |
+|---|---|
+| Known values taken once at open from `flows` | ok; `FlowEditor.test.jsx` "no new request" asserts only `/api/workspaces` is fetched after opening Edit |
+| Blur adds the text; option click keeps focus | ok, also proved with a real mouse click on Save (above) |
+| Enter not prevented when nothing to add | ok; `lets Enter submit the form when there is nothing to add` passes (`fireEvent.keyDown` returned true) |
+| Escape closes an open list only | ok in jsdom and real Chrome |
+| Listbox kept in DOM, `hidden` | ok; `aria-controls` names an element; `aria-expanded` false when no options show |
+| `toFlow` sends chip arrays as they are | ok; unchanged Edit PUT body equals `ownFlow` (test `saves the chips in their order ...`) |
+
+### Acceptance Criteria evidence
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1 | One shared component replaces the comma text box of the seven fields, same in 3 modes | pass | `PickList.jsx` used by `pickList()` in `FlowEditor.jsx` for `parts`, `agents` and the five `signal-*` keys; test `is the same control in New flow, Edit and Copy to my flows` counts 7 comboboxes per mode; npm test 2295 passed |
+| 2 | Options: union over every flow, sorted, minus chosen; no new request | pass | `known()` (`FlowEditor.jsx:21`); test `offers the values every flow holds ...` checks exact sorted Agents, Tools, Parts lists and that only `/api/workspaces` is requested; real run listed the known agents without `Supervisor` once chosen |
+| 3 | Typing filters; Enter or comma adds; paste `a, b, c` adds three; no duplicate | pass | `PickList.test.jsx` `filters the options while typing`, `adds typed text on Enter or a comma, three from a paste, and each value once`; real Chrome: `p1, p2,` added two chips and a repeat was not added twice |
+| 4 | Chip with `Remove <value>` button; Backspace in an empty input removes the last | pass | test `removes a chip with its named button and keeps the focus`; real Chrome: Backspace removed `my-agent`, focus stayed in input |
+| 5 | ARIA combobox: `role`, `aria-expanded`, `aria-controls`, `aria-activedescendant`; Up/Down, Enter, Escape (not closing the form); label tied | pass | test `is an ARIA combobox tied to its label ...` (`input.labels` length 1) and the keyboard test (outer `onKeyDown` never sees Escape); real Chrome: Escape closed the list, `.flow-editor` still present |
+| 6 | Refused value: server's one line on Save, form keeps everything | pass | test `keeps the chips when the server refuses a value ...`; real server: `flow easy-kit-copy: step 1: agents has an entry that is not valid`, chips kept |
+| 7 | Saved body same shape as `toFlow`: string arrays in chip order | pass | `toFlow` (`FlowEditor.jsx:~64`) sends `s.parts`, `s.agents`, `s.signals` arrays; test `saves the chips in their order ...` (unchanged Edit PUT equals `ownFlow`; remove then re-add `Read` gives `['Ask','Read']`) |
+| UX-29 | Long values whole, wrap in the chip | pass | `.chip-text { overflow-wrap: anywhere }`, `.chip { max-width: 100% }`; `copy-1280` screenshot shows `common-infrastructure` whole |
+| EC | Stages and Commands same control; IME; focus stays after add/remove; 375 wrap | pass | seven comboboxes incl. Stages and Commands; test `does not add during IME composition`; focus asserted after pick and remove; `scrollWidth 375` |
+
+| SC # | Given | Expect | Result |
+|---|---|---|---|
+| 1 | flows with agents a, b, own c | options a b c, after picking a: b c | pass (`offers only the values not chosen yet`, and the editor test) |
+| 2 | `ne` Enter; `x, y` paste; `a` twice | chips ne, x, y, a once | pass (`adds typed text ...`) |
+| 3 | Down, Down, Enter, Escape, Backspace | 2nd option picked, list closed, form open, last chip gone | pass (jsdom test and real Chrome) |
+| 4 | Edit of own flow, nothing changed, Save | PUT body equals today's | pass (`writes(f)[0]` equals `['PUT', '/api/kit/flows/my-flow', ownFlow]`) |
+| 5 | existing `FlowEditor.test.jsx`, `WorkflowView.test.jsx` pass; helpers changed on purpose | pass | `npm test` 62 files, 2295 tests passed. Helpers changed: `add()` (text then Enter) replaces `type()` for list fields; the Edit test reads `chipsOf` instead of the input value `'Read, Ask'`; `WorkflowView.test.jsx` untouched. Confirmed by `git diff main...ba7047d1 -- web/src/FlowEditor.test.jsx` |
+
+Test review (testing-reviewer): the new tests assert exact lists and bodies, not only presence, and cover the negative cases (duplicate, IME, empty Enter, server refusal). One gap: no page test for "text left in the input is kept when Save is clicked" at the FlowEditor level (only `PickList` blur is tested); I proved it by hand in real Chrome, so it is a P3-level gap, not a finding.
+
+Files outside the guide: none changed (`rust/`, `src/`, `.claude/`, `skills/` untouched; `PROJECT_KANBAN.md` is the board row move).
+
+Verdict: PASS
