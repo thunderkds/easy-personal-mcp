@@ -80,6 +80,9 @@ const loadChoices = () =>
     accounts: (Array.isArray(a.accounts) ? a.accounts : []).filter((x) => x.provider === 'claude' && x.status === 'confirmed'),
   }))
 
+/** A repo's folder name, shown before its path: a closed select cuts the end, so the name stays in view (review P2). */
+const folderName = (path) => path.split('/').filter(Boolean).pop() ?? path
+
 /** The ids of a field's hint and error, for `aria-describedby`. */
 const described = (...ids) => ids.filter(Boolean).join(' ') || undefined
 
@@ -180,7 +183,7 @@ export default function JobEditor({ job, onSaved, onCancel }) {
                 <option value="">Choose a repo</option>
                 {repos.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {`${folderName(r)} (${r})`}
                   </option>
                 ))}
               </select>

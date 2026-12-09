@@ -58,11 +58,11 @@ Acceptance: covered by this guide's rows-become-cards at 375 and its empty state
 | # | Criterion (testable) | Traces to |
 |---|---|---|
 | 1 | Empty state: "Scheduled jobs run a command for you at set times, e.g. a daily summary of yesterday's sessions at 08:00." and a primary New job button | owner |
-| 2 | New/Edit form: Name; What to run = T166's control over T172's presets, with the preset's own fields (repo, account, prompt); When = radio presets (Hourly, Daily at, Weekdays at, Weekly on … at, Custom) with time/day inputs; a "Next runs" preview of the next 3 runs in plain words, from the server | owner |
+| 2 | New/Edit form: Name; What to run = a radio group of T172's presets (amended 2026-12-09 at review: the owner's D2 = A allows only presets, so T166's pick-or-type control would offer typing a command the server always refuses; the free input is the Prompt field), with the preset's own fields (repo, account, prompt); When = radio presets (Hourly, Daily at, Weekdays at, Weekly on … at, Custom) with time/day inputs; a "Next runs" preview of the next 3 runs in plain words, from the server | owner |
 | 3 | Each own job row: name, what, when (plain words), next run, last run, last result (✓/✗ with code), "Output" link opening the last lines; actions Edit, Pause/Resume, Run now, Delete (confirmed); foreign jobs show "Made outside this app" and no actions | owner |
 | 4 | Errors: field errors next to the field and one summary, as T168; a server refusal shown as its one line | owner, consistency |
 | 5 | Keyboard and screen reader: radio groups with legends, actions with names that include the job name, focus after each action as `WorkflowView` does | brain |
-| 6 | The same form layout, hint style and button order as the workflow editor | brain: consistent |
+| 6 | The same form layout, hint style and button order as the workflow editor (T166's control where a field is a list; this form has none) | brain: consistent |
 
 ## Evaluation & Acceptance
 

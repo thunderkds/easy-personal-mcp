@@ -251,3 +251,55 @@ No security finding; no hardening note beyond the P3 above.
 | 5 | real run with fake systemd tools | create, pause, run now, delete work at 375/1280 | pass: my run of `tasks/T173_real_run.sh` (create, Output, pause, run now, delete) and my own rig (create, edit by PUT, dup name, delete), both widths, calls only on fakes, no unit files left |
 
 Verdict: PASS
+
+---
+
+## Supervisor's code-review and security-review (Skill calls, on `bbbed085`)
+
+- `code-review`: lane `C2, 6 files, 1105 lines, EXCEEDS (lines 1105 > 500)`, about half of it tests and the real-run rig; "unpredicted"
+  is mostly the guide naming files bare (`JobEditor.jsx`, `app.css`, tests). Entry point `web/src/JobsView.jsx` in the diff. Stale-reference
+  sweep: "No agent jobs found." left only in the guide's UX-07 quote and a negative test. P0 0, P1 0, P2 0, P3 4 (all also in the
+  reviewer's list: `fieldOf` exported unused; the phone table's `display: block` may drop table semantics in some screen readers; no live
+  region for the preview; a failed reload after a landed write shows only the reload error).
+- `security-review` on `main...bbbed085`: no finding (React text only, ids through `encodeURIComponent`, the server builds the command
+  from its allow-list, token handling unchanged, output lines already hidden by the server).
+
+## Supervisor's fixes after the first review
+
+- P2 1 (Repo select cut): new assertion in `makes a Daily at 08:00 job` (`toHaveDisplayValue('r1 (/home/me/r1)')`, option
+  `r2 (/home/me/r2)`), run red first (`Tests  1 failed | 21 passed (22)`), then each option reads `<folder> (<path>)` (`JobEditor.jsx`).
+  `npm test` `Tests  2336 passed (2336)` three runs; `npm run build` `✓ built in 260ms`.
+- P2 2 (AC 2 / AC 6 wording): `tasks/TASK_GUIDE_T173.md` AC 2 now says a radio group of the presets, with the reason (D2 = A); AC 6 says
+  T166's control applies where a field is a list (this form has none).
+- Left open for the owner (P3): stale card after a failed reload; an unconfirmed saved account shows as Default account until Save is
+  refused; no live region for Next runs; `fieldOf` export and `getDiff` for a non-diff GET; the listed test gaps; the job card shows the
+  repo's folder name only.
+
+## Demonstration
+
+- **BEFORE** (`main` `cec2d4db`, built into the scratchpad, same rig with the fake `crontab` line, `before-375.png` / `before-1280.png`):
+  "Agent jobs" is one six-column table; at 375 it is squeezed, "Next" is cut and scrolls sideways inside the frame (UX-18); with no job
+  it said "No agent jobs found." (UX-07). No way to make, pause, run or delete a job.
+- **AFTER** (`03d079f3` and later, `empty-*`, `form-*`, `list-*`, `output-*`, `paused-*`, `confirm-*`, `deleted-*`): an empty state with
+  an example and New job; a form with presets, schedule kinds and the next 3 runs from the server; each own job a card with What, When,
+  Next/Last run, result, Output, Edit, Pause/Resume, Run now, Delete (confirmed); jobs made elsewhere read-only, rows at 375.
+- **DELTA**: the screen goes from read-only to managing the app's own jobs through T172's eight routes; UX-18 and UX-07 fixed.
+- **WITNESS**: 15 new page tests; the Supervisor's and the reviewer's real runs at 375 and 1280 with the fake systemd tools (calls logged:
+  `daemon-reload`, `enable --now`, `disable --now`, `start --no-block`, `journalctl -n 50`; no unit file left after Delete).
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Medium: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | What to run is a radio group, not T166's control; guide AC 2 / AC 6 amended at review | RULE | the owner's D2 = A (2026-12-09) allows only presets; a typeable command would always be refused |
+| 2 | Own jobs as cards, others in the old table with label/value rows under 40rem | SIMPLER OPTION | seven facts and five actions per job; the old table's column test stays as it is |
+| 3 | Run now on one click with `confirmed: true`; only Delete asks first | RULE | guide SC 4 and T172's route body |
+| 4 | Fix review P2 1 (repo name first) and P2 2 (guide wording) now, with a new reviewer | RULE | small, in scope; any code change after a review needs a new review |
+| 5 | Leave the review's P3s open for the owner | SAFER OPTION | none breaks a criterion; each is new scope or a rare path |
+| 6 | The reviewer did `code-review`/`security-review` by hand (qa-expert has no Skill tool); the Supervisor also ran both Skills | RULE | Stage 4 needs the Skill calls in the trace |
+
+Memory: nothing new (the rig-as-script-file, reviewer-own-folder and never-run-real-tools notes already cover this run).

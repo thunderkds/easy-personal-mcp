@@ -254,8 +254,9 @@ describe('Scheduled jobs made by the app (T173)', () => {
     fireEvent.change(form.getByLabelText('Name'), { target: { value: 'Morning check' } })
     expect(form.getByRole('group', { name: 'What to run' })).toBeInTheDocument()
     fireEvent.click(form.getByRole('radio', { name: /Ask Claude/ }))
-    await form.findByRole('option', { name: '/home/me/r2' })
+    await form.findByRole('option', { name: 'r2 (/home/me/r2)' })
     fireEvent.change(form.getByLabelText('Repo'), { target: { value: '/home/me/r1' } })
+    expect(form.getByLabelText('Repo')).toHaveDisplayValue('r1 (/home/me/r1)') // review P2: the repo name first, so a cut path still shows it
     expect(form.getAllByRole('option').map((o) => o.textContent)).not.toContain('old')
     fireEvent.change(form.getByLabelText('Prompt'), { target: { value: 'look at the board' } })
     expect(form.getByRole('group', { name: 'When' })).toBeInTheDocument()
