@@ -6,9 +6,9 @@ const split = (text) => text.split(/[,\n]/).map((t) => t.trim()).filter(Boolean)
 /**
  * T166: a list field you can pick from or type into (WAI-ARIA combobox with a listbox). `values` are the chosen entries, shown as chips in order;
  * `options` the known values, offered when not chosen yet. Enter or a comma adds the typed text, a paste adds every entry, leaving the field adds what is left.
- * `id` goes on the input, so the caller's `<label htmlFor>` names it.
+ * `id` goes on the input, so the caller's `<label htmlFor>` names it; `describedBy` (T168) is its `aria-describedby`, the caller's hint.
  */
-export default function PickList({ id, values, options, onChange }) {
+export default function PickList({ id, describedBy, values, options, onChange }) {
   const uid = useId()
   const input = useRef(null)
   const [text, setText] = useState('')
@@ -113,6 +113,7 @@ export default function PickList({ id, values, options, onChange }) {
         aria-expanded={expanded}
         aria-controls={listId}
         aria-autocomplete="list"
+        aria-describedby={describedBy}
         aria-activedescendant={expanded && at >= 0 ? `${listId}-${at}` : undefined}
         value={text}
         autoComplete="off"

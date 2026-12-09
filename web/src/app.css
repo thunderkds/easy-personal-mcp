@@ -257,7 +257,7 @@ main button.sort { min-height: 0; padding: 0; border: 0; }
 form.new-account { display: flex; flex-direction: column; gap: var(--space-3); } /* T132 */
 .hint { display: block; color: var(--color-muted); font-size: var(--fs-note); }
 .field-error { display: block; color: var(--color-red); font-size: var(--fs-note); }
-.field input[aria-invalid='true'] { border-color: var(--color-red); }
+.field :is(input, select)[aria-invalid='true'] { border-color: var(--color-red); }
 .color-row { display: flex; align-items: center; gap: var(--space-2); }
 .color-row input:not([type='color']) { flex: 1; min-width: 0; }
 .color-row input[type='color'] { flex: none; width: 2.5rem; padding: 2px; cursor: pointer; }
@@ -638,6 +638,15 @@ main.workflow .periods button { min-width: 0; white-space: normal; overflow-wrap
 .flow-editor .flow-save { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--color-divider); background: var(--color-bg); }
 .flow-editor :is(input, select, button) { scroll-margin-bottom: 8rem; }
 .flow-editor .flow-save button { scroll-margin-bottom: 0; }
+/* T168: the start choice, the intro, the error summary and the Signals fold of a step */
+.flow-editor .flow-start label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.flow-editor .flow-start input[type='radio'] { flex: none; accent-color: var(--color-accent); }
+.flow-editor .flow-intro { color: var(--color-secondary); }
+.flow-editor .flow-problems { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-red); border-radius: var(--radius-sm); }
+.flow-editor .flow-problems ul { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-4); }
+.flow-editor .flow-problems a { color: var(--color-red); }
+.flow-editor details.signals > summary { cursor: pointer; color: var(--color-muted); font-family: var(--font-mono); font-size: var(--fs-label); }
+.flow-editor details.signals[open] > summary { margin-bottom: var(--space-2); }
 /* T166: pick-or-type list fields: chosen values as chips above the input, known values in a list under it */
 .picklist { position: relative; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .picklist .chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
