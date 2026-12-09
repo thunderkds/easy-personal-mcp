@@ -1,4 +1,4 @@
-/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148; T149, FR-149; T150, FR-150; T165). Tokens only. Shares .card, .kpi-*, .chip, .table-frame and .table-wrap with app.css. */
+/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148; T149, FR-149; T150, FR-150; T165). T171: a chat. Tokens only. Shares .card, .chip, .table-frame and .table-wrap with app.css. */
 main.brain { max-width: none; }
 .brain-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .brain-read { display: flex; flex: 1 1 20rem; justify-content: flex-end; align-items: center; gap: var(--space-3); min-width: 0; }
@@ -13,8 +13,50 @@ main.brain { max-width: none; }
 .brain-confirm { display: flex; flex-direction: column; gap: var(--space-3); }
 .brain-confirm h2, .brain-confirm p { margin: 0; overflow-wrap: anywhere; }
 .brain-said { overflow-wrap: anywhere; }
-.brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: calc(var(--header-height) + var(--space-5)); } /* they take the focus: not under the top bar */
-.brain .kpi-value { font-size: var(--fs-h2); }
+.brain-chat .session-prompts, .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: calc(var(--header-height) + var(--space-5)); } /* they take the focus: not under the top bar */
+/* The first screen (T171, criterion 6): the title row, the header and the chat are exactly the window under the top bar, so the box is in view
+   at load; the chat takes what the header leaves (a confirm step in the header makes it shorter) and only its log scrolls */
+.brain-first { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.brain-first:has(.brain-chat) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--header-height) - var(--space-7) - var(--space-7)); } /* a minimum, never a fixed height: when the parts need more, it grows instead of running over Needs me */
+.brain-first > .brain-head { flex: none; }
+/* The header (T171): one wrapping row: the state of the brain once and its switch, the chat, the ways to the other parts (UX-14, UX-21) */
+main .brain-status { flex: none; flex-flow: row wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-4); }
+main .brain-status > .brain-confirm { flex: 1 1 100%; }
+.brain-status .brain-control .muted { flex: 1 1 12rem; font-size: var(--fs-note); }
+.brain-links { flex-wrap: wrap; gap: var(--space-2); margin-left: auto; }
+.brain-links button { min-height: 44px; }
+/* The chat (T171): the parts of Live's chat frame (T151-T153); the cards stand above the box. Never a sticky box: over the log, it hid the
+   newest text (rig) */
+.brain-chat { display: flex; flex-direction: column; gap: var(--space-3); flex: 1 1 0; min-height: 18rem; }
+.brain-chat > h2 { flex: none; margin: 0; }
+.brain-chat .chat-log { flex: 1 1 0; min-height: 6rem; } /* the floor of the log: the cards above the box shrink first */
+.brain-chat .session-log { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; }
+.brain-chat .session-prompts { flex: 0 1 auto; max-height: 50%; overflow-y: auto; }
+.brain-chat .session-prompts > * { flex: none; }
+/* a question waits (`brain-asks`): the cards get a floor and the log keeps a smaller one; with none, "Questions 0" shrinks first */
+.brain-chat.brain-asks .chat-log { min-height: 4rem; }
+.brain-chat.brain-asks .session-prompts { min-height: 8rem; }
+.brain-chat .composer { flex: none; }
+.brain-chat .brain-request { gap: var(--space-1); padding-block: 0; border-top: 0; }
+.brain-chat .brain-request-head { justify-content: flex-end; font-size: var(--fs-label); }
+.brain-chat .brain-request-wait { align-self: flex-end; margin: 0; font-size: var(--fs-note); }
+@media (max-width: 767px) { /* the top bar has two lines here (see scroll-margin-top below); every part gives its room to the chat */
+  .brain-first:has(.brain-chat) { min-height: calc(100dvh - 8.5rem - var(--space-4) - var(--space-3)); gap: var(--space-3); }
+  .brain-first > .brain-head { flex-wrap: nowrap; }
+  .brain-first > .brain-head .brain-read { flex: 0 1 auto; }
+  main .brain-status { gap: var(--space-2) var(--space-3); padding: 0; border: 0; }
+  main .brain-links { flex-wrap: nowrap; margin-left: 0; } /* `main`: a plain `.brain-links` loses to app.css's `.actions { flex-wrap: wrap }` */
+  .brain-links button { white-space: normal; } /* "Needs me: not known" wraps inside its button: the row stays one */
+  main .brain-chat { gap: var(--space-2); padding: 0; border: 0; } /* no frame: its room goes to the log and the cards */
+  .brain-chat > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the log's own name says it */
+  .brain-chat .session-log { padding: var(--space-2); }
+  .brain-chat .session-prompts { max-height: 45%; }
+  .brain-chat.brain-asks .chat-log { min-height: 0; } /* an open question goes first, as in Live */
+  .brain-chat.brain-asks .session-prompts { min-height: 0; } /* the log's room is the cards' already; a floor here would push the box down */
+}
+.brain-turns { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; }
+/* UX-22: a window name is one line beside its restart time; on a phone the stacked rows wrap it */
+.brain-restarts tbody th { white-space: nowrap; }
 /* Needs me (T165): one button per item, the whole text wrapped; its target shows the ring also after a mouse click */
 .brain-me p { margin: 0; overflow-wrap: anywhere; }
 .brain-me ul { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0; padding: 0; list-style: none; max-width: 80ch; }
@@ -22,16 +64,10 @@ main.brain { max-width: none; }
 .brain-me button { min-height: 44px; max-width: 100%; padding-block: var(--space-2); text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .brain-question:focus, .brain-block li:focus, .brain h2[tabindex]:focus { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .brain-report { max-width: 80ch; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.brain-box { display: flex; flex-direction: column; gap: var(--space-2); max-width: 80ch; }
 .brain-box p, .brain-request p { margin: 0; overflow-wrap: anywhere; }
-.brain-box textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.brain-box .actions { align-items: center; }
-.brain-box button { min-height: 44px; }
-.brain-requests { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; max-width: 80ch; }
 .brain-request { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding-block: var(--space-3); border-top: 1px solid var(--color-border); }
 .brain-request-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
 .brain-request-wait { color: var(--color-amber); }
-.brain-request-text { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .brain-request-answer { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-3); border-left: 1px solid var(--color-control); }
 .brain-needs h2 { display: flex; align-items: center; gap: var(--space-2); }
 .brain-needs p { margin: 0; overflow-wrap: anywhere; }
@@ -66,6 +102,6 @@ main.brain { max-width: none; }
   .brain .table-frame tbody tr + tr { border-top: 1px solid var(--color-border); }
   .brain .table-frame tbody th, .brain .table-frame tbody td, .brain .table-frame tbody td:last-child { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-3); align-items: center; justify-items: start; min-width: 0; padding-block: var(--space-1); border: 0; white-space: normal; }
   .brain .table-frame tbody td:last-child:empty { display: none; } /* a window with no action */
-  .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: 8.5rem; } /* the top bar has two lines here */
+  .brain-chat .session-prompts, .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: 8.5rem; } /* the top bar has two lines here */
   .brain .table-frame tbody [data-label]::before { content: attr(data-label); color: var(--color-muted); font-family: var(--font-sans); font-weight: 400; }
 }

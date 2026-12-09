@@ -1,12 +1,16 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { addBrainRequest, answerBrainQuestion, getJson, runBrainChat, runBrainWindow, turnBrain } from './api.js'
+import { ChatLog } from './ChatFrame.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
+import { BoxField, Count } from './ReplyBox.jsx'
+import { Message } from './Transcript.jsx'
 import './brain.css'
 
 const REFRESH_MS = 30_000
 const READ_LIMIT_MS = 20_000 // a read with no answer by then has failed, and the next one can go (T170 P2)
 const AHEAD_MS = 60_000 // as in the core: a time further ahead than this is a wrong clock, never "just now"
+const NEAR_END = 48 // px: as in Transcript.jsx, a log this close to its end follows it
 
 // Why a file gives no data: [short, for a tile; sentence, for a card].
 const NO_DATA = {
@@ -75,40 +79,12 @@ function when(at) {
   return `${ahead ? "ahead of this computer's clock" : ago(at)} (${localTime(at)})`
 }
 
-function Tile({ name, value, note, tone }) {
-  return (
-    <section className="kpi" aria-label={name}>
-      <p className="kpi-name">{name}</p>
-      <p className={tone ? `kpi-value tone-${tone}` : 'kpi-value'}>{value}</p>
-      {note && <p className="kpi-note">{note}</p>}
-    </section>
-  )
-}
-
-function loopTile({ status, at, stopped, running }) {
-  if (status !== 'ok') return { value: why(status)[0], note: 'loop.json' }
+/** The loop in one line, for the header (T171: it was a tile). */
+function loopLine({ status, at, stopped, running }) {
+  if (status !== 'ok') return `Loop: ${why(status)[1]('loop.json')}`
   const windows = running === null ? '' : ` · ${running} running ${running === 1 ? 'window' : 'windows'}`
-  const note = `Last turn ${when(at)}${windows}`
-  if (stopped === null) return { value: 'Loop unknown', tone: 'amber', note }
-  return stopped ? { value: 'Loop stopped', tone: 'amber', note } : { value: 'Loop running', tone: 'accent', note }
-}
-
-function Tiles({ config, loop, questions }) {
-  return (
-    <div className="kpi-strip">
-      {config.status === 'ok' ? (
-        <Tile name="Brain" value={config.state === 'on' ? 'On' : 'Off'} tone={config.state === 'on' ? 'accent' : 'amber'} />
-      ) : (
-        <Tile name="Brain" value={why(config.status)[0]} note="config.json" />
-      )}
-      <Tile name="Loop" {...loopTile(loop)} />
-      {questions.status === 'ok' ? (
-        <Tile name="Waiting for you" value={questions.open} tone={questions.open > 0 ? 'amber' : undefined} note={questions.open === 1 ? 'open question' : 'open questions'} />
-      ) : (
-        <Tile name="Waiting for you" value={why(questions.status)[0]} note="questions/" />
-      )}
-    </div>
-  )
+  const word = stopped === null ? 'Loop unknown' : stopped ? 'Loop stopped' : 'Loop running'
+  return `${word} · last turn ${when(at)}${windows}`
 }
 
 const NO_PROGRAM = 'easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin.'
@@ -308,8 +284,6 @@ function Chat({ data, reread, onOpen }) {
 }
 
 const MAX_CHARS = 8000 // the server's limit, in characters
-const COUNT_FROM = 7000
-const count = (n) => `${n.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`
 const REQUEST_STATE = { sent: ['sent', 'chip'], taken: ['picked up', 'chip chip-ok'], done: ['done', 'chip'] }
 
 /** Why no request can be sent, or null. A missing folder: an easy-brain without the command, or an updated one that has not run yet. */
@@ -327,28 +301,18 @@ function waits(state, config, loop) {
   return reasons.join(' ')
 }
 
-/** The length of a typed text, near the limit and past it. */
-function Length({ chars }) {
-  if (chars < COUNT_FROM) return null
-  if (chars <= MAX_CHARS) return <p className="muted">{count(chars)}</p>
-  return (
-    <p role="alert" className="field-error">
-      Too long to send: {count(chars)}
-    </p>
-  )
+/** What happens to a request sent now, when it will not be picked up at once (T171): the brain is paused, or no brain chat runs. */
+function ahead({ config, chat_runs: runs }) {
+  if (config.status === 'ok' && config.state === 'off') return 'The brain is paused: a request waits until you press Resume.'
+  if (runs === false) return 'The brain chat is not running: a request waits until it starts.'
+  return null
 }
 
-/** A request's text or answer: text only, a long one in a box that the keyboard can scroll. */
-function RequestText({ name, value }) {
-  const long = value.length > 600 || value.split('\n').length > 8
-  return (
-    <div className="brain-request-text" {...(long && { role: 'region', 'aria-label': name, tabIndex: 0 })}>
-      {value}
-    </div>
-  )
-}
-
-function RequestRow({ item, config, loop }) {
+/**
+ * One request in the chat (T171, D1 A): its line (id, state, time, why it waits), the owner's text as a bubble, then easy-brain's answer as the
+ * brain's reply, drawn by Markdown.jsx. Both are text from files: never HTML.
+ */
+function RequestTurn({ item, config, loop }) {
   const { id, status, at, state, text, answer } = item
   if (status !== 'ok') {
     return (
@@ -368,31 +332,22 @@ function RequestRow({ item, config, loop }) {
         <span className="muted">{when(at)}</span>
       </div>
       {reason && <p className="brain-request-wait">{reason}</p>}
-      {text.hidden ? <p className="muted">Text hidden: it looks like it holds a secret. It was sent as typed.</p> : <RequestText name={`Text of ${id}`} value={text} />}
-      {answer !== null && (
-        <div className="brain-request-answer">
-          {answer.hidden ? (
-            <p className="muted">Answer hidden: it looks like it holds a secret</p>
-          ) : (
-            <>
-              <p className="muted">Answer:</p>
-              <RequestText name={`Answer of ${id}`} value={answer} />
-            </>
-          )}
-        </div>
-      )}
+      <ol className="brain-turns">
+        {text.hidden ? <li className="muted">Text hidden: it looks like it holds a secret. It was sent as typed.</li> : <Message kind="user" text={text} />}
+        {answer !== null && (answer.hidden ? <li className="muted">Answer hidden: it looks like it holds a secret</li> : <Message kind="assistant" label="Answer:" text={answer} />)}
+      </ol>
     </li>
   )
 }
 
-/** Enter sends, Shift+Enter makes a new line; an Enter that ends an input method composition does not send (as in Live's composer). */
-const isSend = (e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229
+const HINT = 'Enter sends, Shift+Enter adds a line. The brain chat takes it as your own words.'
 
 /**
- * The request box (T148, FR-148): one call that runs `easy-brain request add -`. The text is held in this state only, and leaves the box when the
- * server found the request in easy-brain's own files. `reread` then shows it from there, also after a failure.
+ * The request box (T148, FR-148; T171: the shared field and round Send of Live, BoxField): one call that runs `easy-brain request add -`. The text
+ * is held in this state only, and leaves the box when the server found the request in easy-brain's own files. `reread` then shows it from there,
+ * also after a failure. `off`: why nothing can be sent; `later`: what happens to a request sent now, when it waits.
  */
-function RequestBox({ off, reread }) {
+function RequestBox({ off, later, reread }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState('')
@@ -421,72 +376,93 @@ function RequestBox({ off, reread }) {
     setBusy(false)
     reread()
   }
+  const line = off ?? later
   return (
-    <div className="brain-box">
-      <label className="field" htmlFor={id}>
-        Request to the brain
-        <textarea
-          id={id}
-          rows={3}
-          value={text}
-          disabled={Boolean(off)}
-          aria-describedby={`${id}-note`}
-          onChange={(e) => {
-            setText(e.target.value)
-            setSent('')
-          }}
-          onKeyDown={(e) => {
-            if (isSend(e)) {
-              e.preventDefault()
-              send()
-            }
-          }}
-        />
-      </label>
-      <p id={`${id}-note`} className="muted">
-        {off ?? 'Enter sends, Shift+Enter adds a line. The brain chat takes it as your own words.'}
-      </p>
-      <Length chars={chars} />
-      {error && (
-        <p role="alert" className="field-error">
-          {error}
+    <div className="message-box brain-box">
+      <BoxField
+        id={`${id}-text`}
+        hintId={`${id}-note`}
+        hint={off ?? (later ? `${later} ${HINT}` : HINT)}
+        label="Request to the brain"
+        text={text}
+        onText={(value) => {
+          setText(value)
+          setSent('')
+        }}
+        onSend={send}
+        off={Boolean(off)}
+        sendOff={busy || chars > MAX_CHARS}
+      >
+        {line && (
+          <p className="muted box-line" aria-hidden="true">
+            {line}
+          </p>
+        )}
+        <Count count={chars} />
+        {error && (
+          <p role="alert" className="field-error">
+            {error}
+          </p>
+        )}
+        <p role="status" className="muted box-line">
+          {busy ? 'Sending…' : sent}
         </p>
-      )}
-      <div className="actions">
-        <button type="button" className="primary" disabled={!ready} onClick={send}>
-          {busy ? 'Sending…' : 'Send'}
-        </button>
-        <span role="status" className="muted">
-          {sent}
-        </span>
-      </div>
+      </BoxField>
     </div>
   )
 }
 
-function Requests({ data, reread }) {
-  const { requests, config, loop } = data
+/**
+ * The chat with the brain (T171, owner decision D1 A, DDR-0012 files only): the requests, oldest first, as the conversation; the open questions as
+ * cards above the box (T149's rules, unchanged); the request box at the bottom. Nothing new is read or stored: it is what `GET /api/brain` gives.
+ */
+function BrainChat({ data, reread }) {
+  const { requests, config, loop, questions } = data
+  const list = requests.status === 'ok' ? [...requests.list].reverse() : []
+  const asks = questions.status === 'ok' && (questions.list ?? []).some(waitsForMe) // only then do the cards come first
+  const log = useRef(null)
+  const atEnd = useRef(true) // the chat opens at its end, the newest request; one the owner scrolled up stays where it is
+  useLayoutEffect(() => {
+    if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [requests])
   return (
-    <section className="card" aria-labelledby="brain-requests">
-      <h2 id="brain-requests">Requests</h2>
-      <RequestBox off={noBox(data)} reread={reread} />
-      {requests.status === 'ok' && requests.list.length === 0 && <p className="muted">Nothing sent yet. A request stands here with its state and the brain&apos;s answer.</p>}
-      {requests.status === 'ok' && requests.list.length > 0 && (
-        <ul className="brain-requests">
-          {requests.list.map((item) => (
-            <RequestRow key={item.id} item={item} config={config} loop={loop} />
+    <section className={asks ? 'card chat-panel brain-chat brain-asks' : 'card chat-panel brain-chat'} aria-labelledby="brain-chat">
+      <h2 id="brain-chat">Chat with the brain</h2>
+      <ChatLog>
+        <ol
+          ref={log}
+          role="log"
+          aria-label="Conversation with the brain"
+          className="session-log"
+          tabIndex={0}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END
+          }}
+        >
+          {requests.total > requests.list?.length && <li className="footnote">{`The newest ${requests.list.length} of ${requests.total} are shown.`}</li>}
+          {requests.status === 'ok' && list.length === 0 && (
+            <li className="muted">Nothing sent yet. Type a request to the brain below, for example &ldquo;Start T145 when a slot is free&rdquo;. It stands here with its state and the brain&apos;s answer.</li>
+          )}
+          {list.map((item) => (
+            <RequestTurn key={item.id} item={item} config={config} loop={loop} />
           ))}
-        </ul>
-      )}
-      {requests.total > requests.list?.length && <p className="footnote">{`The newest ${requests.list.length} of ${requests.total} are shown.`}</p>}
+        </ol>
+      </ChatLog>
+      <div className="session-prompts">
+        <NeedsYou data={data} reread={reread} />
+      </div>
+      <div className="composer">
+        <RequestBox off={noBox(data)} later={ahead(data)} reread={reread} />
+      </div>
     </section>
   )
 }
 
 /** One card: its file's data, or why there is none. */
-function Card({ id, title, part, file, children }) {
+function Card({ id, title, part, file, className, children }) {
   return (
-    <section className="card" aria-labelledby={id}>
+    <section className={className ? `card ${className}` : 'card'} aria-labelledby={id}>
       <h2 id={id} tabIndex={-1}>
         {title}
       </h2>
@@ -619,7 +595,7 @@ function Confirm({ id, option, permission, draft, busy, onDraft, onSend, onCance
           <p className="muted">
             The brain chat takes it as your own words.{permission && ' It never presses a key in the window.'}
           </p>
-          <Length chars={chars} />
+          <Count count={chars} />
         </>
       )}
       <div className="actions">
@@ -788,7 +764,7 @@ const isOpen = (item) => !item.hidden && item.state === 'open'
 
 /** The target of a question card, for the Needs me list. */
 const questionId = (id) => `brain-q-${id}`
-/** Open, or hidden as a secret (its state is not shown; the tile counts it as open). */
+/** Open, or hidden as a secret (its state is not shown; the header's Needs me count counts it as open). */
 const waitsForMe = (q) => q.hidden || q.state === 'open'
 const short = (name) => (name?.hidden ? 'hidden' : name)
 
@@ -835,21 +811,13 @@ function waitingItems({ questions, checkpoint }, repos) {
   return items
 }
 
-/**
- * Needs me (T165): first on the page, one item for each open question and each line of the last report that waits for the owner with no
- * question. A click or Enter brings its card or line into view and gives it the focus; answers stay in *Needs you*. It reads nothing itself.
- */
-function NeedsMe({ data, repos }) {
-  const { questions, checkpoint, loop } = data
-  const [gone, setGone] = useState(null)
-  useEffect(() => setGone(null), [data]) // the next read ends the note
-  const items = waitingItems(data, repos)
+/** All that is not known about what waits, as in *Questions*: "Nothing waits" only when none of it is said. `items`: what `waitingItems` gave. */
+function notKnown({ questions, checkpoint, loop }, items) {
   const ok = questions.status === 'ok'
   const more = ok ? questions.open - (questions.list ?? []).filter(waitsForMe).length : 0
   const counted = loop.status === 'ok' ? loop.waiting ?? 0 : 0
   const answered = ok ? (questions.list ?? []).filter((q) => q.state === 'answered').length : 0 // the loop can count these until easy-brain closes them, as in `Unasked`
-  // all that is not known, as in *Needs you*: "Nothing waits" only when none of it is said
-  const unknown = [
+  return [
     !ok && why(questions.status)[1]('questions/'),
     ok && questions.unread > 0 && `${questions.unread} question ${questions.unread === 1 ? 'file' : 'files'} cannot be read.`,
     more > 0 && `${more} more open ${more === 1 ? 'question is' : 'questions are'} not listed here.`,
@@ -858,17 +826,44 @@ function NeedsMe({ data, repos }) {
     checkpoint.status !== 'ok' && why(checkpoint.status)[1]('checkpoint.json'),
     checkpoint.status === 'ok' && checkpoint.report?.cut && 'Only the first 4,000 characters of the last report were read.',
   ].filter(Boolean)
+}
+
+/** The Needs me count in words, for the header: "2", "2+" when more may wait, "not known" when nothing is listed and that is not sure. */
+function waitingCount(data, repos) {
+  const items = waitingItems(data, repos)
+  const unsure = notKnown(data, items).length > 0
+  if (!unsure) return `${items.length}`
+  return items.length > 0 ? `${items.length}+` : 'not known'
+}
+
+/**
+ * Needs me (T165; T171: right after the first screen, its count in the header): one item for each open question and each line of the last report
+ * that waits for the owner with no question. A click or Enter brings its card or line into view and gives it the focus; answers stay in
+ * *Questions*. It reads nothing itself.
+ */
+function NeedsMe({ data, repos }) {
+  const [gone, setGone] = useState(null)
+  useEffect(() => setGone(null), [data]) // the next read ends the note
+  const items = waitingItems(data, repos)
+  const unknown = notKnown(data, items)
   const go = (item) => {
     const found = document.getElementById(item.target)
     const there = found && (item.line === undefined || found.textContent === item.line) ? found : null
     setGone(there ? null : `${item.text} is gone from the page.`)
     const to = there ?? document.getElementById(item.home)
     to?.scrollIntoView({ block: 'start' }) // never smooth: nothing moves for a reader who asks for less motion
+    const area = to?.closest('.session-prompts') // a card in the chat: its own area scrolls to it, the page to the area (T171)
+    if (area) {
+      area.scrollTop += to.getBoundingClientRect().top - area.getBoundingClientRect().top
+      area.scrollIntoView({ block: 'nearest' })
+    }
     to?.focus({ preventScroll: true })
   }
   return (
     <section className="card brain-me" aria-labelledby="brain-me">
-      <h2 id="brain-me">Needs me</h2>
+      <h2 id="brain-me" tabIndex={-1}>
+        Needs me
+      </h2>
       {gone && <p role="status">{gone}</p>}
       {unknown.map((line) => (
         <p key={line} className="muted">
@@ -984,7 +979,7 @@ function NeedsYou({ data, reread }) {
   return (
     <section className="card brain-needs" aria-labelledby="brain-needs">
       <h2 id="brain-needs" tabIndex={-1}>
-        Needs you{' '}
+        Questions{' '}
         {questions.status === 'ok' && <span className="chip">{questions.open}</span>}
       </h2>
       {note && !list.some((q) => q.id === note.id) && said}
@@ -1177,6 +1172,7 @@ function Windows({ data, reread }) {
   return (
     <section className="card" aria-labelledby="brain-windows">
       <h2 id="brain-windows">Windows</h2>
+      <p className="muted brain-loop">{loopLine(data.loop)}</p>
       {said && (
         <p ref={line} tabIndex={-1} role={said.bad ? 'alert' : 'status'} className={said.bad ? 'brain-said field-error' : 'brain-said'}>
           {said.text}
@@ -1253,31 +1249,52 @@ function Repos({ repos, repos_total: total }) {
   )
 }
 
-function Page({ data, reread, onOpenSession }) {
-  const { folder, config, loop, checkpoint, restarts, questions } = data
-  if (folder === 'missing') {
-    return (
-      <section className="card">
-        <h2>easy-brain is not set up</h2>
-        <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its loop has run.</p>
-      </section>
-    )
-  }
-  if (folder !== 'ok') return <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>
+/** A part of the page into view, with the focus: never a link, so the token in the address stays. */
+function jump(id) {
+  const to = document.getElementById(id)
+  to?.scrollIntoView({ block: 'start' }) // never smooth: nothing moves for a reader who asks for less motion
+  to?.focus({ preventScroll: true })
+}
+
+/**
+ * The header (T171): one row with the state of the brain once and its switch, the chat with Start/Stop and Open, the Needs me count and the way
+ * to windows and the last report. Their rules are T144's and T150's. It is short, so the chat under it fills the rest of the first screen.
+ */
+function Status({ data, repos, reread, onOpen }) {
+  return (
+    <section className="card brain-status" aria-label="Brain">
+      <Switch data={data} reread={reread} />
+      <Chat data={data} reread={reread} onOpen={onOpen} />
+      <div className="actions brain-links">
+        <button type="button" onClick={() => jump('brain-me')}>{`Needs me: ${waitingCount(data, repos)}`}</button>
+        <button type="button" onClick={() => jump('brain-report')}>
+          Report and windows
+        </button>
+      </div>
+    </section>
+  )
+}
+
+/**
+ * The page (T171): the first screen is the title row `head`, the header and the chat, exactly the window under the top bar, so the box is in
+ * view at load (criterion 6); Needs me, the last report, the windows, the restarts and the repos come after it.
+ */
+function Page({ data, head, reread, onOpenSession }) {
+  const { folder, config, checkpoint, restarts } = data
+  if (folder !== 'ok') return <First head={head}>{folder === 'missing' ? <NotSetUp /> : <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>}</First>
   const repos = (config.repos ?? []).filter((name) => !name.hidden)
   return (
     <>
+      <First head={head}>
+        <Status data={data} repos={repos} reread={reread} onOpen={onOpenSession} />
+        <BrainChat data={data} reread={reread} />
+      </First>
       <NeedsMe data={data} repos={repos} />
-      <Tiles config={config} loop={loop} questions={questions} />
-      <Switch data={data} reread={reread} />
-      <Chat data={data} reread={reread} onOpen={onOpenSession} />
-      <Requests data={data} reread={reread} />
-      <NeedsYou data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={repos} />
       </Card>
       <Windows data={data} reread={reread} />
-      <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl">
+      <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl" className="brain-restarts">
         <Restarts {...restarts} />
       </Card>
       <Card id="brain-repos" title="Registered repos" part={config} file="config.json">
@@ -1287,37 +1304,67 @@ function Page({ data, reread, onOpenSession }) {
   )
 }
 
+/** The first screen: the title row and what stands under it. */
+const First = ({ head, children }) => (
+  <div className="brain-first">
+    {head}
+    {children}
+  </div>
+)
+
+/** easy-brain is not installed: what to do (UX-07). */
+function NotSetUp() {
+  return (
+    <section className="card">
+      <h2>easy-brain is not set up</h2>
+      <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its loop has run.</p>
+      <p>
+        To install it, run <code>cargo install --path . --locked</code> in the easy-brain repo, then <code>easy-brain init</code>. Its README has the other first steps.
+      </p>
+    </section>
+  )
+}
+
 /**
  * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, the Needs me list at the top (T165), its on/off switch (T144, FR-144), the way to the brain
- * chat (T145, FR-145), the request box (T148, FR-148), the approval box (T149, FR-149), and a start and a stop of the chat and of one window (T150, FR-150). `onOpenSession(id)` opens Live on that session. It keeps nothing.
+ * chat (T145, FR-145), the request box (T148, FR-148), the approval box (T149, FR-149), and a start and a stop of the chat and of one window (T150, FR-150).
+ * T171: the header holds the controls, and the requests, questions and box are a chat in the look of Live. `onOpenSession(id)` opens Live on that session. It keeps nothing.
  */
 export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()
+  const head = (
+    <div className="brain-head">
+      <h1>Brain</h1>
+      <div className="brain-read">
+        <div className="brain-when">
+          {readAt && <span className="muted">{`Read at ${new Date(readAt).toLocaleTimeString()}`}</span>}
+          {/* in the head, under the time: a failed read never moves the page (T170 P1) */}
+          {status === 'error' && data && (
+            <span role="alert" className="field-error" title={`Could not load the brain: ${message}`}>
+              {`Could not load the brain: ${message}. Below is the last good answer.`}
+            </span>
+          )}
+        </div>
+        <button type="button" onClick={refresh}>
+          Refresh
+        </button>
+      </div>
+    </div>
+  )
   return (
     <main className="brain">
-      <div className="brain-head">
-        <h1>Brain</h1>
-        <div className="brain-read">
-          <div className="brain-when">
-            {readAt && <span className="muted">Last read {localTime(readAt)}</span>}
-            {/* in the head, under the time: a failed read never moves the page (T170 P1) */}
-            {status === 'error' && data && (
-              <span role="alert" className="field-error" title={`Could not load the brain: ${message}`}>
-                {`Could not load the brain: ${message}. Below is the last good answer.`}
-              </span>
-            )}
-          </div>
-          <button type="button" onClick={refresh}>
-            Refresh
-          </button>
-        </div>
-      </div>
-      {status === 'error' && !data && (
-        <p role="alert" className="error">
-          Could not load the brain: {message}
-        </p>
+      {data ? (
+        <Page data={data} head={head} reread={reread} onOpenSession={onOpenSession} />
+      ) : (
+        <First head={head}>
+          {status === 'error' && (
+            <p role="alert" className="error">
+              Could not load the brain: {message}
+            </p>
+          )}
+          {status === 'loading' && <Loading label="Loading the brain" />}
+        </First>
       )}
-      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} reread={reread} onOpenSession={onOpenSession} />}
     </main>
   )
 }

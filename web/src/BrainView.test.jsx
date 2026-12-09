@@ -70,13 +70,13 @@ describe('all files good', () => {
   it('asks /api/brain with the token and shows every part', async () => {
     const f = stub()
     render(<BrainView />)
-    expect(await region('Brain')).toHaveTextContent('On')
+    expect(await region('Brain')).toHaveTextContent('Brain: ON')
     expect(f).toHaveBeenCalledWith('/api/brain', { headers: { 'X-Dashboard-Token': 'secret-token' } })
-    const loop = await region('Loop')
+    const loop = await region('Windows') // T171: the Loop tile is a line of the Windows card, the Waiting tile the header's count
     expect(loop).toHaveTextContent('Loop running')
-    expect(loop).toHaveTextContent('Last turn 3 min ago')
+    expect(loop).toHaveTextContent('last turn 3 min ago')
     expect(loop).toHaveTextContent('2 running windows')
-    expect(await region('Waiting for you')).toHaveTextContent('0open questions')
+    expect(await region('Brain')).toHaveTextContent('Needs me: 1+')
     expect(await region('Last report')).toHaveTextContent('Written 45 min ago')
     const windows = await region('Windows')
     expect(windows).toHaveTextContent('As of 45 min ago')
@@ -214,22 +214,22 @@ describe('states of the brain', () => {
   it('says "Loop stopped" in words with the last time', async () => {
     const at = minutesAgo(25)
     await show(brain({ loop: { status: 'ok', at, stopped: true, running: null, waiting: 0 } }))
-    const loop = await region('Loop')
+    const loop = document.querySelector('.brain-loop') // T171: the Loop tile is a line of the header
     expect(loop).toHaveTextContent('Loop stopped')
-    expect(loop).toHaveTextContent(`Last turn 25 min ago (${localTime(at)})`)
+    expect(loop).toHaveTextContent(`last turn 25 min ago (${localTime(at)})`)
     expect(loop).not.toHaveTextContent('running')
   })
 
   it('shows the switch off', async () => {
     await show(brain({ config: { status: 'ok', state: 'off', repos: [], repos_total: 0 } }))
-    expect(await region('Brain')).toHaveTextContent('Off')
+    expect(await region('Brain')).toHaveTextContent('Brain: OFF')
     expect(await region('Registered repos')).toHaveTextContent('No repo is registered.')
   })
 
   it('never reads a time ahead of the clock as fresh', async () => {
     const at = minutesAgo(-90)
     await show(brain({ loop: { status: 'ok', at, stopped: null, running: 1, waiting: 0 } }))
-    const loop = await region('Loop')
+    const loop = document.querySelector('.brain-loop')
     expect(loop).toHaveTextContent('Loop unknown')
     expect(loop).toHaveTextContent("ahead of this computer's clock")
     expect(loop).not.toHaveTextContent('just now')
@@ -273,16 +273,17 @@ describe('files with no data', () => {
     await show(brain({ checkpoint: { status } }))
     expect(await region('Last report')).toHaveTextContent(`${text}: `)
     expect(await region('Windows')).toHaveTextContent('checkpoint.json')
-    expect(await region('Loop')).toHaveTextContent('Loop running')
+    expect(await region('Windows')).toHaveTextContent('Loop running') // T171: the loop line stands in the Windows card
     expect(await region('Last 10 restarts')).toHaveTextContent('kit/T1')
     expect(await region('Registered repos')).toHaveTextContent('easy-kit')
   })
 
-  it('the tiles say it too', async () => {
+  it('the header says it too', async () => {
     await show(brain({ config: { status: 'unsupported' }, loop: { status: 'unreadable' }, questions: { status: 'unreadable' } }))
     expect(await region('Brain')).toHaveTextContent('Not supported')
-    expect(await region('Loop')).toHaveTextContent('Cannot be read')
-    expect(await region('Waiting for you')).toHaveTextContent('Cannot be read')
+    expect(document.querySelector('.brain-loop')).toHaveTextContent('Loop: Cannot be read')
+    expect(within(await region('Brain')).getByRole('button', { name: 'Needs me: 1+' })).toBeInTheDocument() // the report's waiting line; more may wait
+    expect(await region('Needs me')).toHaveTextContent('Cannot be read: questions/')
     expect(await region('Last report')).toHaveTextContent('started T1')
   })
 })
@@ -333,7 +334,7 @@ describe('reads', () => {
     f.mockResolvedValue(reply(brain({ config: { status: 'ok', state: 'off', repos: [], repos_total: 0 } })))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
     expect(f).toHaveBeenCalledTimes(2)
-    expect(await region('Brain')).toHaveTextContent('Off')
+    expect(await region('Brain')).toHaveTextContent('Brain: OFF')
     await tick(29_000)
     expect(f).toHaveBeenCalledTimes(2)
     await tick(1_000)
@@ -346,16 +347,16 @@ describe('reads', () => {
     const [first, second] = [Date.parse('2026-12-03T03:00:00Z'), Date.parse('2026-12-03T03:00:07Z')]
     now.mockReturnValue(first)
     render(<BrainView />)
-    expect(await screen.findByText(`Last read ${localTime(first)}`)).toBeInTheDocument()
+    expect(await screen.findByText(`Read at ${new Date(first).toLocaleTimeString()}`)).toBeInTheDocument()
     now.mockReturnValue(second)
     const press = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
     await press()
-    expect(screen.getByText(`Last read ${localTime(second)}`)).toBeInTheDocument()
+    expect(screen.getByText(`Read at ${new Date(second).toLocaleTimeString()}`)).toBeInTheDocument()
     now.mockReturnValue(second + 60_000)
     f.mockResolvedValue({ ok: false, status: 500 })
     await press()
     expect(screen.getByRole('alert')).toBeInTheDocument()
-    expect(screen.getByText(`Last read ${localTime(second)}`)).toBeInTheDocument()
+    expect(screen.getByText(`Read at ${new Date(second).toLocaleTimeString()}`)).toBeInTheDocument()
   })
 
   it('a failed read says so and keeps the last good answer', async () => {
@@ -365,7 +366,7 @@ describe('reads', () => {
     f.mockResolvedValue({ ok: false, status: 500 })
     await tick(30_000)
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the brain: /api/brain failed with status 500. Below is the last good answer.')
-    expect(await region('Brain')).toHaveTextContent('On')
+    expect(await region('Brain')).toHaveTextContent('Brain: ON')
   })
 
   it('a failed read adds nothing between the head and the page: its line stands in the head, and goes with the next good read (T170 P1)', async () => {
@@ -391,7 +392,7 @@ describe('reads', () => {
     const f = stub()
     render(<BrainView />)
     await act(async () => {})
-    expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('On')
+    expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('Brain: ON')
     f.mockImplementation(() => new Promise(() => {})) // the server takes the request and never answers
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
     expect(f).toHaveBeenCalledTimes(2)
@@ -402,7 +403,7 @@ describe('reads', () => {
     f.mockResolvedValue(reply(brain({ config: { status: 'ok', state: 'off', repos: [], repos_total: 0 } })))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
     expect(f).toHaveBeenCalledTimes(3)
-    expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('Off')
+    expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('Brain: OFF')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })
@@ -450,8 +451,8 @@ describe('the on/off switch (T144, FR-144)', () => {
   }
 
   it.each([
-    ['on', 'Pause', 'Pause', false, 'Off'],
-    ['off', 'Resume', 'Resume', true, 'On'],
+    ['on', 'Pause', 'Pause', false, 'Brain: OFF'],
+    ['off', 'Resume', 'Resume', true, 'Brain: ON'],
   ])('from %s: asks once, sends one confirmed call and shows the state that was read again', async (from, first, confirm, on, shown) => {
     const server = serve(({ on }) => {
       server.state = on ? 'on' : 'off'
@@ -482,7 +483,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     await click('Cancel')
     expect(server.posts()).toHaveLength(0)
     expect(screen.queryByRole('group')).toBeNull()
-    expect(await region('Brain')).toHaveTextContent('On')
+    expect(await region('Brain')).toHaveTextContent('Brain: ON')
     expect(button('Pause')).toHaveFocus()
   })
 
@@ -492,7 +493,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     await click('Pause')
     await click('Pause')
     expect(screen.getByRole('alert')).toHaveTextContent('Could not pause the brain: easy-brain ran, but its state did not change')
-    expect(await region('Brain')).toHaveTextContent('On')
+    expect(await region('Brain')).toHaveTextContent('Brain: ON')
     // the next try starts clean; this time the run was stopped after it had changed the state
     server.post = () => {
       server.state = 'off'
@@ -502,7 +503,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     await click('Pause')
     expect(screen.getByRole('alert')).toHaveTextContent('did not finish in time')
-    expect(await region('Brain')).toHaveTextContent('Off')
+    expect(await region('Brain')).toHaveTextContent('Brain: OFF')
     expect(button('Resume')).toBeEnabled()
   })
 
@@ -518,7 +519,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     expect(server.posts()).toHaveLength(1)
     server.state = 'off'
     await act(async () => end(reply({ state: 'off' })))
-    expect(await region('Brain')).toHaveTextContent('Off')
+    expect(await region('Brain')).toHaveTextContent('Brain: OFF')
   })
 
   it('an older read that ends after the switch never puts the old state back', async () => {
@@ -535,7 +536,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     await click('Pause')
     await click('Pause')
     await act(async () => late(reply(brain({ config: config('on') }))))
-    expect(await region('Brain')).toHaveTextContent('Off')
+    expect(await region('Brain')).toHaveTextContent('Brain: OFF')
   })
 
   it.each([
@@ -618,13 +619,13 @@ describe('the request box (T148, FR-148)', () => {
     return reply({ id })
   })
 
-  it('stands between the tiles and the report, with one sentence while nothing was sent', async () => {
+  it('stands between the header and the report, with one sentence while nothing was sent', async () => {
     await show()
-    const card = await region('Requests')
-    expect((await region('Waiting for you')).compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    expect(card.compareDocumentPosition(needs())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    const card = await region('Chat with the brain') // T171: the requests are the chat
+    expect((await region('Brain')).compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(card.compareDocumentPosition(await region('Last report'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(card).toHaveTextContent('Nothing sent yet')
-    expect(within(card).queryByRole('list')).toBeNull()
+    expect(card.querySelectorAll('.brain-request')).toHaveLength(0)
     expect(button()).toBeDisabled()
   })
 
@@ -670,7 +671,7 @@ describe('the request box (T148, FR-148)', () => {
     await enter()
     expect(server.posts()).toHaveLength(1)
     expect(button()).toBeDisabled()
-    expect(button()).toHaveTextContent('Sending…')
+    expect(screen.getByRole('status')).toHaveTextContent('Sending…') // T171: the round Send shows an arrow only
     type('a new one')
     await act(async () => end(reply({ id: 'R1' })))
     expect(box()).toHaveValue('a new one')
@@ -736,9 +737,9 @@ describe('the request box (T148, FR-148)', () => {
       item({ id: 'R8', state: 'taken' }),
       item({ id: 'R7', state: 'done', answer: 'T40 is <i>started</i>' }),
     ) }))
-    expect(rows()[0]).toMatch(/^R9sent.*<b>x<\/b> &amp;$/)
+    expect(rows()[2]).toMatch(/^R9sent.*<b>x<\/b> &amp;$/) // T171: oldest first, as a chat
     expect(rows()[1]).toMatch(/^R8picked up/)
-    expect(rows()[2]).toMatch(/^R7done.*Start T40Answer: ?T40 is <i>started<\/i>$/)
+    expect(rows()[0]).toMatch(/^R7done.*Start T40Answer: ?T40 is <i>started<\/i>$/)
     expect(document.querySelector('.brain-request b, .brain-request i')).toBeNull()
   })
 
@@ -766,26 +767,26 @@ describe('the request box (T148, FR-148)', () => {
   it('says it for a hidden text and a hidden answer; the rest of the row shows', async () => {
     const hidden = { hidden: true }
     await show(brain({ requests: listed(item({ text: hidden, state: 'done', answer: 'fine' }), item({ id: 'R6', state: 'done', answer: hidden })) }))
-    expect(rows()[0]).toMatch(/^R7done2 min ago/)
-    expect(rows()[0]).toContain(`Text hidden: ${SECRET}. It was sent as typed.`)
-    expect(rows()[0]).toContain('fine')
-    expect(rows()[1]).toContain('Start T40')
-    expect(rows()[1]).toContain(`Answer hidden: ${SECRET}`)
+    expect(rows()[1]).toMatch(/^R7done2 min ago/) // T171: oldest first
+    expect(rows()[1]).toContain(`Text hidden: ${SECRET}. It was sent as typed.`)
+    expect(rows()[1]).toContain('fine')
+    expect(rows()[0]).toContain('Start T40')
+    expect(rows()[0]).toContain(`Answer hidden: ${SECRET}`)
   })
 
   it('a bad file says so in its own row', async () => {
     await show(brain({ requests: { status: 'ok', total: 25, list: [{ id: 'R9', status: 'unreadable' }, { id: 'R8', status: 'unsupported' }, item()] } }))
-    expect(rows()[0]).toContain('Cannot be read: requests/R9.json')
+    expect(rows()[2]).toContain('Cannot be read: requests/R9.json') // T171: oldest first
     expect(rows()[1]).toContain('Not supported: requests/R8.json')
-    expect(rows()[2]).toContain('Start T40')
-    expect(await region('Requests')).toHaveTextContent('The newest 3 of 25 are shown.')
+    expect(rows()[0]).toContain('Start T40')
+    expect(await region('Chat with the brain')).toHaveTextContent('The newest 3 of 25 are shown.')
   })
 
-  it('a long text can be scrolled with the keyboard, a short one is no stop', async () => {
+  it('a long text is read in the log, which the keyboard scrolls; no box in a bubble is a stop', async () => {
     await show(brain({ requests: listed(item({ text: 'x '.repeat(4_000) }), item({ id: 'R6' })) }))
-    const long = screen.getByRole('region', { name: 'Text of R7' })
-    expect(long).toHaveAttribute('tabindex', '0')
-    expect(screen.queryByRole('region', { name: 'Text of R6' })).toBeNull()
+    const log = screen.getByRole('log', { name: 'Conversation with the brain' }) // T171: as in Live, the log scrolls, not each text
+    expect(log).toHaveAttribute('tabindex', '0')
+    expect(log.querySelectorAll('[tabindex]')).toHaveLength(0)
   })
 
   it.each([
@@ -797,7 +798,7 @@ describe('the request box (T148, FR-148)', () => {
     expect(box()).toBeDisabled()
     expect(button()).toBeDisabled()
     expect(box()).toHaveAccessibleDescription(expect.stringContaining(reason))
-    expect((await region('Requests')).textContent.includes('Nothing sent yet')).toBe(over.requests === undefined)
+    expect((await region('Chat with the brain')).textContent.includes('Nothing sent yet')).toBe(over.requests === undefined)
   })
 })
 
@@ -843,9 +844,9 @@ describe('the approval box (T149, FR-149)', () => {
     it('stand between the requests and the report, in the order of the server, and are counted', async () => {
       await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' }), item({ id: 'Q10' }), item({ id: 'Q2' })]) }))
       expect(cards()).toEqual(['Q7', 'Q8', 'Q10', 'Q2'])
-      expect(screen.getByRole('heading', { name: 'Needs you 3' })).toBeInTheDocument()
-      expect(await region('Waiting for you')).toHaveTextContent('3')
-      expect((await region('Requests')).compareDocumentPosition(needs())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(screen.getByRole('heading', { name: 'Questions 3' })).toBeInTheDocument() // T171 (UX-21): one name, Needs me, for the waiting list
+      expect(within(await region('Brain')).getByRole('button', { name: 'Needs me: 4' })).toBeInTheDocument() // the 3 open cards and the report's waiting line
+      expect(screen.getByRole('log', { name: 'Conversation with the brain' }).compareDocumentPosition(needs())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
       expect(needs().compareDocumentPosition(await region('Last report'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     })
 
@@ -902,7 +903,7 @@ describe('the approval box (T149, FR-149)', () => {
       expect(card()).toHaveTextContent('Answer it in the brain chat')
       expect(card()).toHaveTextContent('Name hidden')
       expect(names(card())).toEqual([])
-      expect(await region('Waiting for you')).toHaveTextContent('1')
+      expect(within(await region('Brain')).getByRole('button', { name: 'Needs me: 2+' })).toBeInTheDocument() // T171: the tile's count is in the header: the card, the report's line, and the loop counts more
     })
 
     it('says how many are not shown and how many cannot be read', async () => {
@@ -915,11 +916,12 @@ describe('the approval box (T149, FR-149)', () => {
     it.each([
       ['missing', 'No data'],
       ['unreadable', 'Cannot be read'],
-    ])('a folder that is %s says so, in the box and the tile', async (status, text) => {
+    ])('a folder that is %s says so, in the box and the header', async (status, text) => {
       await show(brain({ questions: { status } }))
       expect(needs()).toHaveTextContent(text)
       expect(needs()).not.toHaveTextContent('Nothing waits')
-      expect(await region('Waiting for you')).toHaveTextContent(text)
+      expect(await region('Needs me')).toHaveTextContent(text) // T171: no tile; the header's count says more may wait
+      expect(within(await region('Brain')).getByRole('button', { name: 'Needs me: 1+' })).toBeInTheDocument()
     })
 
     it('with no program the buttons are off, with the reason', async () => {
@@ -932,10 +934,10 @@ describe('the approval box (T149, FR-149)', () => {
 
   describe('no open question', () => {
     const NOTHING = 'Nothing waits for you.'
-    const NAMES = /^Needs you 0The last report names/
+    const NAMES = /^Questions 0The last report names/
     it('says that nothing waits only when the last report names nothing either', async () => {
       await show(withReport({ text: 'a: x' }))
-      expect(needs()).toHaveTextContent(`Needs you 0${NOTHING}`)
+      expect(needs()).toHaveTextContent(`Questions 0${NOTHING}`)
     })
 
     it.each([
@@ -955,7 +957,7 @@ describe('the approval box (T149, FR-149)', () => {
       ['the report is hidden', withReport({ text: null, hidden: true })],
     ])('never says it when %s', async (_, over) => {
       await show(brain(over))
-      expect(needs()).toHaveTextContent('Needs you 0No open question.')
+      expect(needs()).toHaveTextContent('Questions 0No open question.')
     })
 
     it('the report can name more than the questions here', async () => {
@@ -1217,11 +1219,11 @@ describe('the approval box (T149, FR-149)', () => {
     /** Questions `list` and a report of `lines` (or of `text` when `lines` is null) for repos a, b and c. */
     const answer = (list, report) => ({ ...withReport({ lines: null, ...report }, { repos: ['a', 'b', 'c'] }), questions: listed(list) })
 
-    it('stands first, above the tiles, with one item per open or hidden question in the order of the cards', async () => {
+    it('stands first after the chat, with one item per open or hidden question in the order of the cards', async () => {
       const hidden = { id: 'Q4', repo: 'kit', ticket: { hidden: true }, since: minutesAgo(5), hidden: true }
       await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' }), item({ id: 'Q9', ticket: null }), hidden]) }))
-      expect(document.querySelector('main.brain section')).toBe(me())
-      expect(me().compareDocumentPosition(await region('Brain'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(document.querySelector('main.brain > .brain-first').nextElementSibling).toBe(me()) // T171: right after the first screen (title, header, chat)
+      expect((await region('Chat with the brain')).compareDocumentPosition(me())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
       expect(items()).toEqual(['Q7 · kit · T1', 'Q9 · kit', 'Q4 · kit · hidden · question hidden', MCP])
       expect(me()).not.toHaveTextContent('Merge T1?')
       expect(me().querySelector('b')).toBeNull()
@@ -1266,13 +1268,13 @@ describe('the approval box (T149, FR-149)', () => {
       await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: ['c: waiting for the owner: key?'] }))
       await act(async () => fireEvent.click(within(me()).getByRole('button', { name: 'Q1 · a · T5' })))
       expect(card('Q1')).toHaveFocus()
-      expect(scrolled.mock.contexts.at(-1)).toBe(card('Q1'))
+      expect(scrolled.mock.contexts.slice(-2)).toEqual([card('Q1'), card('Q1').closest('.session-prompts')]) // T171: a card in the chat, then its area into view
       const go = within(me()).getByRole('button', { name: 'c: waiting for the owner: key?' })
       go.focus()
       await act(async () => fireEvent.keyDown(go, { key: 'Enter' }))
       expect(line('waiting for the owner: key?')).toHaveFocus()
       expect(scrolled.mock.contexts.at(-1)).toBe(line('waiting for the owner: key?'))
-      expect(scrolled).toHaveBeenCalledTimes(2)
+      expect(scrolled).toHaveBeenCalledTimes(3)
     })
 
     it('says when the target is gone at the click, and gives the focus to its heading', async () => {
@@ -1283,7 +1285,7 @@ describe('the approval box (T149, FR-149)', () => {
       await act(async () => fireEvent.click(go))
       found.mockRestore()
       expect(within(me()).getByRole('status')).toHaveTextContent('Q1 · a · T5 is gone from the page.')
-      expect(screen.getByRole('heading', { name: /^Needs you/ })).toHaveFocus()
+      expect(screen.getByRole('heading', { name: /^Questions/ })).toHaveFocus()
       await act(async () => stub(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: [] }))) // a new answer, as each real read gives
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
       expect(within(me()).queryByRole('status')).toBeNull() // the next read ends the note

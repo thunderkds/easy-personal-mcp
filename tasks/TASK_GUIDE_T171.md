@@ -8,7 +8,7 @@
 
 > Track: extended — C3 (a rework of a whole page, shared chat frame). Tag: `[ticket]`.
 > Risk Medium: the request and approval controls move; their safety rules must hold exactly.
-> **Open decision D1 below must be answered by the owner before Stage 3.**
+> **D1 answered by the owner 2026-12-09: A, requests as chat.** Stage 3 may start.
 
 ---
 
@@ -37,9 +37,11 @@ The owner, 2026-12-08, via the brain: "let recheck and update for the chatbot li
 
 The guide is finished for the chosen option before Stage 3; the criteria below hold for all three.
 
+**Answer (owner, 2026-12-09, via the brain):** "A, requests as chat (the guide's recommendation): your messages are requests, the brain's replies are each request's answer, questions show as cards; keep the DDR-0012 files-only rule." No route, no server change and no new store: the page shows what `GET /api/brain` already gives (the newest 20 requests), and a message is sent by the existing `POST` that runs `easy-brain request add -`.
+
 ### Requirement Fidelity Gate
 - [x] Restated intent matches the owner's words
-- [ ] D1 answered by the owner
+- [x] D1 answered by the owner (A, 2026-12-09)
 
 ---
 
@@ -82,7 +84,11 @@ Acceptance: one name for the waiting list and one place for the on/off state in 
 
 ### Success Criteria
 
-> Completed after D1. At least: the existing T144–T150/T165 safety tests pass unchanged; a page test per criterion; `ux-evaluate` screenshots compared with the live-chat mock-up.
+> Completed after D1 (A).
+
+- The safety tests of T144–T150/T165 pass with their assertions unchanged: the switch, start and stop, one click one item, the confirm step, the TOO_SOON guard, owner_only with no button, refusals, hidden names. A test changes only where this ticket changes a **name or a place** on purpose (the second waiting-list name "Needs you", the On and Waiting tiles, "Last read", the request list's place and inner scroll box): each such change is listed in `tasks/TASK_REVIEW_T171.md`.
+- One new page test per criterion 1–6 and per UX row.
+- `ux-evaluate` screenshots at 375 px and 1280 px, compared with the live-chat mock-up.
 
 ### Verification Command
 
@@ -114,7 +120,15 @@ Acceptance: one name for the waiting list and one place for the on/off state in 
 ## Approach
 
 **Pattern reference**: the Live chat frame (T151–T153), `RequestBox`/`NeedsYou` in `BrainView.jsx`.
-**Vital slice**: decided after D1.
+**Vital slice (D1 = A)**:
+
+1. **Header** (one card, `brain-status`): the Pause/Resume switch with its state, the chat state with Start/Stop and *Open the brain chat*, the loop line (from the old Loop tile), a *Report and windows* link (T171 review: short enough for one phone row with Needs me), and "Read at" with Refresh (the same words as Changes; T177 moves both to its helper). The three tiles go: their facts stand once, in the header (UX-21).
+2. **Needs me** (T165) stays the one waiting list, with its count in its heading, right under the header. The cards of open questions are called **Questions**, not "Needs you" (UX-21).
+3. **The chat** (`section.card.chat-panel.brain-chat`): `ChatLog` with a `session-log` (role log): each request, oldest first, is the owner's bubble (`Message` kind `user`), a line with its id, state and time and why it waits, then the brain's answer as `Message` kind `assistant` (drawn by `Markdown.jsx`). The question cards stand in `session-prompts` above the box, with every rule of T149. The box is `BoxField` (shared with Live; it gets an optional `label`, default "Message to Claude", so this one is "Request to the brain"), in `composer > message-box`. The panel is as high as the window under the header at 1280 px and 375 px, only the log scrolls.
+4. **Below the chat**: Last report, Windows, Last 10 restarts (Window column gets its room, UX-22), Registered repos, each in its card.
+5. **Not set up** names the install step from easy-brain's README (UX-07).
+
+No change in `rust/`.
 **Cut list**: thinking, streaming, images, light mode (as in the live-chat plan).
 
 ## Edge Case Checklist
@@ -128,7 +142,11 @@ Acceptance: one name for the waiting list and one place for the on/off state in 
 
 | File | Change |
 |---|---|
-| `web/src/BrainView.jsx` (split into `BrainChat.jsx`), `brain.css`, tests | the chat |
+| `web/src/BrainView.jsx`, `brain.css`, `BrainView.test.jsx` | the chat, header, names |
+| `web/src/ReplyBox.jsx` | `BoxField` takes an optional `label` (default unchanged) |
+| `web/src/Transcript.jsx` | `Message` takes an optional `label` (default unchanged) |
+| `README.md` | the Brain tab's sentence |
+| `PRD.md` | FR-143 and FR-148: the page's order and the request chat |
 | `rust/crates/app/src/brain_routes.rs`, `rust/crates/core/src/brain.rs` | only if D1 needs more of the request files (e.g. more than 20) |
 
 ## Files Must NOT Touch
@@ -144,7 +162,7 @@ Tests first, red. Real run with a temp `HOME`, fake easy-brain first on `PATH`, 
 
 ## Completion Checklist
 
-- [ ] D1 answered and the guide completed
+- [x] D1 answered and the guide completed
 - [ ] Implementation done, test first
 - [ ] `code-review` and `security-review` run
 - [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T171.md`
