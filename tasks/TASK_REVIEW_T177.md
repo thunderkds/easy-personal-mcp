@@ -175,7 +175,7 @@ Fresh-context reviewer (qa-expert), 2026-12-09, tip `eff50624b1ff79c8fe529e9dabd
 | UI: Visual regression | ☑ pass | BEFORE/AFTER at 375 and 1280 (Supervisor `t177rig/before`, `after`; reviewer `rv177b/before*`, `after*`): only the named labels changed; layout the same except the scope line on two rows at 1280 |
 | UI: Design-system compliance | ☑ pass | no new colour or token: `overflow-wrap` on `.topbar-scope`; "Partly set up" uses the existing `chip-none` class |
 | UI: Responsiveness | ☑ pass | `scrollWidth` 375 on all 15 tabs at 375 (reviewer), nothing cut at 1280; older 44 px fails identical on main are P3-3 |
-| verify | ☐ | to run on merge commit `c54950da` (earlier pass on `fa0d21c5`, log .claude/verify-runs/T177-fa0d21c5b156.log) |
+| verify | ☑ pass | auto-run by hook, session 02940c87-e8de-4eea-b616-aa5929dda42d, commit 3120effffcdfd0c529411293c1ce75e184fbe0f4, log .claude/verify-runs/T177-3120effffcdf.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 5: no test run in memory/event-trace/T177.jsonl |
 
 ### Red checks (one code file back to `main`, matching tests, restored with `git checkout eff50624 -- <file>`)
 
