@@ -29,10 +29,10 @@ export function duration(startUtc, endUtc) {
 
 export const localTime = (utc) => new Date(utc).toLocaleString()
 
-/** Cost cell text: abstained models are named, never shown as $0. */
+/** Cost cell text: models with no known price are named, never shown as $0. */
 export function costText(cost) {
-  const missing = cost.abstained_models.length ? `abstained: ${cost.abstained_models.join(', ')}` : ''
-  if (cost.usd === null) return missing || 'abstained'
+  const missing = abstainedText(cost)
+  if (cost.usd === null) return missing || 'price not known'
   const usd = `$${cost.usd.toFixed(2)}`
   return missing ? `${usd} + ${missing}` : usd
 }
@@ -40,8 +40,14 @@ export function costText(cost) {
 /** The dollar figure alone, or "no total" when there is none; abstained models are listed by `abstainedText`. */
 export const costFigure = (cost) => (cost.usd === null ? 'no total' : `$${cost.usd.toFixed(2)}`)
 
-/** "abstained: a, b" for the muted line under a cost figure; '' when no model abstained. */
-export const abstainedText = (cost) => (cost.abstained_models.length ? `abstained: ${cost.abstained_models.join(', ')}` : '')
+/** "price not known for a, b" for the muted line under a cost figure; '' when every model has a price. */
+export const abstainedText = (cost) => (cost.abstained_models.length ? `price not known for ${cost.abstained_models.join(', ')}` : '')
+
+/** The one read-time label (T177 UX-25): "Read at" and the local time. */
+export const readAtText = (ms) => `Read at ${new Date(ms).toLocaleTimeString()}`
+
+/** The one wording for plan limits with nothing to show, in the rail and on Watch (T177 UX-05). */
+export const NO_LIMITS = 'No plan limits yet.'
 
 /** "just now", "5 min ago", "2 h ago", "3 d ago"; "never" when there is no time. `now` is injectable for tests. */
 export function ago(utc, now = Date.now()) {

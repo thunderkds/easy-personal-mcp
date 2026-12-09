@@ -104,7 +104,9 @@ export default function UnassignedRepos({ unassigned, workspaces, onAdded }) {
           Could not load repos not in a workspace: {unassigned.message}
         </p>
       )}
-      {unassigned.status === 'ready' && unassigned.repos.length === 0 && <p className="muted">Every repo with usage is in a workspace.</p>}
+      {unassigned.status === 'ready' && unassigned.repos.length === 0 && (
+        <p className="muted">{workspaces.some((w) => w.repos.length > 0) ? 'Every repo with usage is in a workspace.' : 'No repos with usage yet.'}</p>
+      )}
       {unassigned.status === 'ready' && unassigned.repos.length > 0 && (
         <ul className="unassigned">
           {unassigned.repos.map((r) => (
