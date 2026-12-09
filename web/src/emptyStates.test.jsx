@@ -138,6 +138,14 @@ describe('UX-09 and UX-31: Agents', () => {
     expect(document.activeElement).toBe(screen.getByLabelText('New account name'))
   })
 
+  it('every account removed: says none is in use, not that none was found', async () => {
+    stubAccounts([{ id: 9, provider: 'claude', label: 'Claude old', folder: '/home/u/.claude-old', status: 'ignored', workspaces: [], status_line: statusLine() }])
+    render(<AgentsView />)
+    const line = await screen.findByText(/^No agent account in use\. Removed accounts are under Removed\./)
+    expect(within(line).getByRole('button', { name: 'New account' })).toBeInTheDocument()
+    expect(screen.queryByText(/^No agent account found/)).toBeNull()
+  })
+
   it('found accounts come first, the New account form after them', async () => {
     render(<AgentsView />)
     const list = await screen.findByRole('region', { name: 'Agent accounts' })

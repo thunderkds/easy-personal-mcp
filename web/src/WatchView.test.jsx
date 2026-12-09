@@ -280,12 +280,13 @@ describe('effectiveness table (AC1)', () => {
 
   it('says there are no tasks when there is nothing to show', async () => {
     stub({ '/api/effectiveness': { ...effectiveness, tasks: [], unattributed: { ...effectiveness.unattributed, tokens: 0, sessions: 0, good_results: 0, tokens_per_good_result: null } } })
-    const onOpenWorkspaces = vi.fn()
-    render(<WatchView onOpenWorkspaces={onOpenWorkspaces} />)
+    const onOpenFirstRun = vi.fn()
+    render(<WatchView onOpenFirstRun={onOpenFirstRun} />)
     const line = await screen.findByText(/^No tasks yet\./)
     expect(line).toHaveClass('muted', 'empty-state') // T178 UX-07: what to do next, with a link
-    fireEvent.click(within(line).getByRole('button', { name: 'Open Workspaces' }))
-    expect(onOpenWorkspaces).toHaveBeenCalledTimes(1)
+    expect(line).toHaveTextContent('a branch whose name holds a task id') // a task is a branch with an id (effectiveness.rs), not a workspace
+    fireEvent.click(within(line).getByRole('button', { name: 'Open First run' }))
+    expect(onOpenFirstRun).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('table')).toBeNull()
   })
 
