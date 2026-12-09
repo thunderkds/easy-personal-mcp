@@ -250,7 +250,7 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 | 6 | Fix the code-review P1 (Watch tasks wording) and P2 (Agents all removed) before the fresh reviewer | RULE | any code change after a review needs a new review |
 | 7 | Leave `JobEditor.jsx`/`FlowEditor.jsx` "Workspaces page" texts (cut list) | RULE | must-not-touch files of T173/T166 |
 
-Memory: nothing new yet (pending the reviewer and the auto verify run; updated at close-out)
+Memory: `memory/learnings.md` — 2026-12-09 T178 entry (next step on the first screen; read the data source before writing a hint; scoped views need both texts)
 Paused: done not moved — Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Responsiveness` row has no evidence; Gate 5: no test run in memory/event-trace/T178.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
 
 ## Supervisor's fixes after review 1 (FAIL on `4536a623`, review commit `418b9abd`)
