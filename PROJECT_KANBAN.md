@@ -9,11 +9,12 @@
 ## Board
 
 ### Todo
-- [ ] **T179** — UX fixes 4 — one look for actions, sections and filters | Supervisor | C2 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T179.md` (2026-12-08); Depends on T178; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-13, 14 (part), 23, 24, 32; added by the Supervisor
 - [ ] **T174** — Board tab — move a task to another column by drag or "Move to…", only where the kit flow allows | Supervisor | C3 | Risk: High | P2 | guide `tasks/TASK_GUIDE_T174.md` (2026-12-08); Depends on none; owner request 2026-12-08 via the brain, (f) board moves; amends PRD FR-037; waits for owner decisions D1-D2; tag [ticket]; added by the Supervisor
 - [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | no guide yet; Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
+
+- [ ] **T179** — UX fixes 4 — one look for actions, sections and filters | Supervisor | C2 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T179.md` (2026-12-08); Depends on T178; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-13, 14 (part), 23, 24, 32; added by the Supervisor | started 2026-12-09 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T179`, branch `T179` from `main` (`b6469996`)
 
 ### Ready for Review
 
