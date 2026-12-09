@@ -91,3 +91,20 @@ fake `~/.claude` folder: not listed by the server, so the filled Agents page cou
 - `JobEditor.jsx:190` "Add a repo to a workspace on the Workspaces page…" and `FlowEditor.jsx:427` (same words) are plain text, not links:
   Scheduled (T173) and the flow editor (T166/T168) are must-not-touch here.
 - The Watch and Usage empty lines sit below the fold on an empty store; a short top line could point to them (design question).
+
+### Supervisor's code-review (`code-review` Skill, 2026-12-09, diff `main...4418f1d8`, Risk Low: no security-review)
+
+Scope: the 12 code files and `app.css` of `466c097e`, their tests, and the callers in `App.jsx`. Lane: `lane: C2, 19 files, 453 lines,
+EXCEEDS (files 19 > 14)` (warn only; 7 test files, the board, this file). Entry points (the eight tabs) are reached from the nav. Conditional
+reviewers: ux-evaluate (done above, pictures); security, performance, migration, api: not activated (texts and links only, no request,
+no route); over-engineering: `Empty.jsx` has 11 callers, `NoProjects` 2, `NoUsage` 1 (kept beside its twin so both scope rules sit together).
+
+| # | Sev | File | Finding | Conf | Action |
+|---|---|---|---|---|---|
+| 1 | P1 | `web/src/WatchView.jsx` (no-tasks line) | Said tasks show for "board tasks in a workspace repo" and linked Workspaces; a task is a branch whose name holds a task id (`rust/crates/core/src/effectiveness.rs:4`), read by the ingest | 100 | fixed: test `c2c240b5`, code `bd76d2b6`: names the branch id, links **Open First run** |
+| 2 | P2 | `web/src/AgentsView.jsx` (`Accounts`) | With every account removed the line said "No agent account found on this machine", but Removed lists them | 100 | fixed: "No agent account in use. Removed accounts are under Removed." (test `c2c240b5`, code `bd76d2b6`) |
+| 3 | P3 | `web/src/Empty.jsx` `NoUsage` | "Pick a longer period" also shows on All time | 75 | left: harmless; the ingest half still applies |
+| 4 | P3 | `docs/design/graphite-mint/Agents.dc.html:124` | design artboard still has the old "(README)" hint | 100 | left: a design reference, not the app |
+
+After the fixes (`bd76d2b6`): `npm test` `Test Files  65 passed (65)`, `Tests  2385 passed (2385)`; `npm run build` `✓ built`. No HTML report
+rendered (no recent task keeps one in `reports/`). 0 P0, 1 P1 (fixed), 1 P2 (fixed), 2 P3 (left).
