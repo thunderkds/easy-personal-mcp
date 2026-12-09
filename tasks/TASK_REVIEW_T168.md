@@ -84,4 +84,157 @@ Screenshots read: `start-375.png`, `errors-375.png`, `signals-open-1280.png` (sc
 
 ## Reviewer
 
-_(fresh context; to be filled)_
+Reviewer: fresh context, commit `b0afe84d`, 2026-12-09.
+
+### How code-review was run
+
+`skills/code-review/SKILL.md` followed by hand (no `Skill` tool in this sub-agent context), scope `git diff cec2d4db..b0afe84d`:
+`web/src/FlowEditor.jsx`, `FlowEditor.test.jsx`, `PickList.jsx`, `app.css`, `PROJECT_KANBAN.md`, this file; callers read:
+`web/src/WorkflowView.jsx` (passes `flows`, sorted built-ins first; `own_error` disables New flow), `rust/crates/core/src/workflow.rs`
+(`text_ok`, own-flow placement from `signals` only). Personas: correctness, testing, maintainability, standards; conditional:
+ux-evaluate (UI diff), adversarial (> 50 lines), over-engineering (new `problems`, `HINT`, `describedBy`: each used, nothing
+speculative). Security reviewer not activated (Risk Low, page only, server validates every save).
+- Lane check: `lane: C2, 4 files, 370 lines, FITS; unpredicted: web/src/FlowEditor.test.jsx, web/src/PickList.jsx` (warn only; the
+  test file is in the guide's first row, `PickList.jsx` is one new prop).
+- Entry point `Workflow tab → New flow`: reachable (real run below).
+- Startup-reads check: N/A, the Supervisor wrote the code itself (DDR-0011), no implementer spawn.
+- Stale-reference sweep: `PRD.md:222` (P2-1 below). `README.md:167` and `rust/README.md:111` name only "New flow" / "Copy to my
+  flows": still true. Older `tasks/TASK_*_T109.md` "Move left" lines are history.
+
+### Verification Command
+
+`(cd web && npm test && npm run build)` on `b0afe84d`:
+```
+ Test Files  63 passed (63)
+      Tests  2332 passed (2332)
+✓ built in 647ms
+(!) Some chunks are larger than 500 kB after minification. (the usual warning)
+build exit 0
+```
+`git status --short` after it: empty (the built `src/easy_personal/dashboard/static` matches the commit). The T163-flaky test
+"sends the typed flow and the repo map, and picks the new flow" passed in this run.
+
+### Reviewer's real run
+
+Own rig in the scratchpad (not committed, removed afterwards): `easy-personal-rs serve --no-ingest --static-dir <worktree>/src/easy_personal/dashboard/static`
+(main checkout's debug build) under `env -i` with a temp `HOME`, an empty temp `EASY_PERSONAL_AGENT_ROOT`, a temp `EASY_PERSONAL_HOME`
+holding a copy of `rust/parity/store-v11.sqlite` and a `flows.json` with two own flows (a 64-character name with no space, a 64-character
+name with spaces), `PATH=/usr/bin:/bin`. Headless `google-chrome` over CDP, real `Input.dispatchKeyEvent` / `Input.dispatchMouseEvent`;
+at 375 the Workflow tab is opened through the Menu button. The installed `easy-brain` was never run. No gate refused a command.
+
+| Check | 1280 | 375 |
+|---|---|---|
+| New flow: focus on open | `Blank: one empty step` (radio) | same |
+| start list | Blank, Easy kit, Plain prompts (no kit), both own flows; legends `How do you want to start?`, `Or start from a flow`; one `.solid` button, `Continue` | same; the 64-char no-space name wraps inside its label (no label overflows, `scrollWidth 375`) |
+| real Down, Enter | Down → `Easy kit`; Enter = Continue; focus `Flow name` = `Easy kit copy`; title stays `New flow`; headings `1. Name`, `2. Steps`, `3. Gates (optional)`, `4. Repositories (optional)` | same |
+| every field has a hint with `e.g.` in its `aria-describedby` (Easy kit copy) | 0 missing | 0 missing |
+| move buttons | `Move up`, `Move down`; after Move down on step 1 focus on `Move down: step 2` | same |
+| real Tab through the Easy kit copy (136 stops): focused control under the Save bar | inputs/selects/buttons 0; the 6 `Signals (optional)` summaries 3 px under it (828–846, bar top 843) | inputs/selects/buttons 0; **the 6 summaries hidden under the bar** (828–872, bar top 831; `elementFromPoint` at its centre is the Save bar) → P1-1 |
+| Signals fold: real click to close, type in Step name | stays closed; click again opens | same |
+| own flow with the long name as start | name `Releaseflowforthebackendandfrontendwithreviewgatesandsignal copy` (cut to 64), gate `1 → 2` kept, folds `[open, closed]` | same |
+| Blank, Enter | focus `Flow name`, one step, its fold closed; page 1295 px | page 1818 px |
+| Add gate, real ArrowUp to `Choose a step`, real click Save flow | focus on `.flow-problems`; `Fix 3 things before saving`; links `Flow name: give the flow a name.`, `Step 1: give the step a name.`, `Gate 1: choose the step it comes after.`; the three field errors; no PUT | same |
+| click the Step 1 link | focus Step name, hash kept; typing `Collect` leaves 2 links | same |
+| name `Bad & name`, Save | client checks pass; server line `flow bad-name: name is missing or not valid` in the Save bar, in view | same |
+| fixed name, Save | `Flow saved.`; stored body `{name, steps:[{agents,id,name,parts,signals:{agents,commands,skills,stages,tools}}], gates:[{after:"1",before:null,text}]}` (no `showSignals`) | same |
+| sideways scroll | `scrollWidth 1265` / `1280` (innerWidth 1280) | `375` in every state |
+| tap targets at 375 | — | start labels 309x44, Continue 99x44, Cancel 82x44, fold summary 309x44; **error-summary links 251x20, 218x20** → P1-2 |
+| `flows.json` refused (`own_error`, a fixture name of 66 characters) | New flow and Copy to my flows disabled, the one warning line shown | — |
+
+### ux-evaluate (375 and 1280)
+
+Screenshots (scratch, removed after the review): `ux/env/shots/start-{375,1280}.png`, `errors-{375,1280}.png`, `server-375.png`,
+`summary-focus-{375,1280}.png`, `kit-{375,1280}.png`.
+
+| # | Row / check | Flow / state | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|---|
+| 1 | know how to start | New flow | 375 / 1280 | pass | start-375, start-1280 | "How do you want to start?", Blank chosen, "Or start from a flow" with every flow, one accent Continue |
+| 2 | know what a field wants | any field | 375 / 1280 | pass | summary-focus-375, errors-1280 | a muted hint with "e.g." under Step name, Parts, Agents, Flow name; 0 fields without one (measured) |
+| 3 | fix a mistake | Save with gaps | 375 / 1280 | pass | errors-375, errors-1280 | red box "Fix 3 things before saving" with three links at the top; "Give the flow a name." under the red-bordered field |
+| 4 | phone | 375 | 375 | pass | start-375, errors-375 | one column; `scrollWidth 375` in every state |
+| UX-28 | move buttons | Edit / New | 375 / 1280 | pass | run table (measured) | `Move up` / `Move down` |
+| UX-30 | Signals fold, Save bar never covers a focused field | Easy kit copy | 375 / 1280 | **fail** | summary-focus-375 | fold works; but a focused `Signals (optional)` summary is fully under the Save bar at 375 (only 3 px of its focus ring above the bar) |
+| B-a | one primary action | start, form | both | pass | start-*, errors-* | Continue / Save flow the only accent buttons, in view (sticky bar) |
+| B-b | hierarchy | form | both | pass | errors-* | Workflow → New flow → summary → intro → numbered sections |
+| B-c | spacing | form | both | pass | errors-*, start-* | one grid, fields grouped per step |
+| B-d | touch targets ≥ 44 px at 375 | error summary | 375 | **fail** | errors-375 | the summary links are 20 px tall (others ≥ 44) |
+| B-e | readable text | all | 375 | pass | start-375 | labels, hints and intro 16 px; muted hint still readable |
+| B-f | named states | error, server refusal | both | pass | errors-*, server-375 | plain "Give the …" texts; refusal line by Save |
+| B-g | feedback | Save | both | pass | errors-*, run table | summary takes focus; "Flow saved." after a save |
+| B-h | phone layout | 375 | 375 | pass | start-375, errors-375 | no squeezed layout, no sideways scroll, long names wrap |
+| B-i | one visual language | all | both | pass | all | one accent, one button style, `--radius-sm` |
+
+ux-evaluate: 13 pass, 2 fail, 0 not checked, 0 not checkable. Overall: fail
+
+### Findings
+
+#### P0 — Must Fix
+None.
+
+#### P1 — Should Fix
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/app.css` | 639 (with `FlowEditor.jsx:353-354`) | P1-1 (UX-30 fail): the scroll margin rule `.flow-editor :is(input, select, button)` leaves out the new `<summary>`. Tab to any `Signals (optional)` at 375: the summary is at 828–872 px, the Save bar starts at 831, so the focused control is hidden behind the bar (WCAG 2.4.11); 3 px at 1280. All 6 summaries of the Easy kit copy. The Supervisor's "0 covered" counted fields only | 100 | `.flow-editor :is(input, select, button, summary) { scroll-margin-bottom: 8rem; }` |
+| `web/src/app.css` | 647 | P1-2 (B-d fail): the error-summary links are 20 px tall at 375 (251x20, 218x20): under the 44 px target | 100 | e.g. `.flow-editor .flow-problems a { display: inline-flex; align-items: center; min-height: 44px; }` |
+
+#### P2 — Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `PRD.md` | 222 | P2-1: FR-120 still says steps "(add, remove, move left/right; …)"; the buttons are now Move up / Move down, and FR-120 does not name the start choice (blank or from a flow) the New flow now opens on | 100 | "move up/down"; add "New flow first asks how to start: blank, or from a built-in or own flow (as Copy)" |
+
+#### P3 — Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/FlowEditor.jsx` | 17-19 | P3-1: the old line "Names and parts: letters, digits, spaces and : . _ - ·, up to 64 characters" (`cec2d4db` line 209) now stands only under Flow name; Step name and Parts hints name no character rule though the server's `text_ok` (`workflow.rs:624`) applies to them: a step "Build & test" is only caught by the server's line at Save | 100 | add "same characters as the flow name" to the `name` and `parts` hints |
+| `web/src/FlowEditor.jsx` | 304 | P3-2: the summary keeps `role="alert"` while `tried`, so each change of its text is a new announcement: typing a fix ("Fix 3 …" → "Fix 2 …"), and Add step after a failed Save at once adds "Step N: give the step a name." before the owner typed | 75 | drop `role="alert"` (the focus already moves to it on Save), or only re-check on the next Save |
+
+#### Needs validation
+None.
+
+### Supervisor's choices
+
+| Choice | Result |
+|---|---|
+| start choice is its own form; Enter submits; Blank chosen and focused; one radio per flow in nested group "Or start from a flow" | agree: real Down/Enter works at both widths; one `name` across both fieldsets, so arrows cross from Blank into the flows |
+| "Start from" = `firstDraft('copy', …)`, title stays "New flow" | agree: name "Easy kit copy", new id `easy-kit-copy` (test), Copy to my flows skips the choice |
+| `firstDraft` blanks a gate end naming no step (also for Edit) | agree: own flows pass `validate` on read, so Edit is unchanged; test and edge case cover it |
+| only the three checks before Save, following every change after a failed Save | agree with the scope; see P3-2 for the alert noise |
+| summary links `preventDefault` + focus, hash kept | agree: hash kept in the real run |
+| server refusal kept in the sticky Save bar | agree: AC 4 says "at the top as today", but today it is in the Save bar; it is always in view (measured) and the client errors are at the top. Owner may want the guide wording fixed |
+| Signals `<details open>` from `showSignals`, never re-set | agree: a closed fold stays closed while typing (real run); `toFlow` does not send `showSignals` (stored body) |
+| Parts/Agents hints are labels only; intro says "whose signals match" | agree: own-flow placement reads only `signals` (`workflow.rs` `OwnStep`); the built-ins also match `signals.agents` |
+| "0 fields under the Save bar" | does not hold for the new `summary` controls at 375: P1-1 |
+
+### Acceptance Criteria evidence
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | start choice Blank / Start from (radio group); a flow fills as Copy; Copy skips the choice | pass | tests "opens on a start choice…", "a built-in flow fills the form as Copy does…", "an own flow can be the start too…"; real run start list and `Easy kit copy` |
+| 2 | "How a flow works" intro and numbered headings | pass | test "says how a flow works…"; real run headings `1.`–`4.` |
+| 3 | every field a hint with example, `aria-describedby` | pass | test SC 4 (all 20 fields of an Edit); real run 0 missing in the Easy kit copy |
+| 4 | three errors caught before Save, by the field and in a linked summary; server line as today | pass | test SC 3; real run 3 links, field errors, no PUT, server line in the Save bar |
+| 5 | radio group with legend; focus to first field after Continue, to summary after failed Save | pass | real run focus `Flow name` after Enter, `.flow-problems` after Save; legends read |
+| 6 | saved body same shape | pass | stored body in the real run; T166 test "an unchanged edit sends the same body as before" passes |
+
+### Success Criteria
+
+| # | Expect | Result | Evidence |
+|---|---|---|---|
+| 1 | built-in easy-kit start: its steps, name "<name> copy" | pass | test SC 1 (6 steps, PUT `/api/kit/flows/easy-kit-copy`); real run |
+| 2 | Blank: one empty step, focus in Flow name | pass | test SC 2; real run |
+| 3 | no name + nameless step: two field errors, summary with two links, no PUT | pass | test SC 3 (three with the gate); real run (2 links after the step was named) |
+| 4 | every field has an "e.g." hint in `aria-describedby` | pass | test SC 4; real run |
+| 5 | existing tests pass; changed pinned texts listed | pass | `Tests 2332 passed (2332)`; list under "Supervisor's test-first steps" matches the test diff |
+
+### Edge cases and UX scan
+
+| Item | Result |
+|---|---|
+| `own_error`: New flow stays off | pass: a refused `flows.json` in the real run disables New flow and Copy to my flows |
+| own flow with gates whose steps are missing | pass: test "blanks a gate end…" (`after` blank, `before` kept) |
+| long flow names in the start list at 375 | pass: 64-char names with and without spaces wrap inside 309 px labels, `scrollWidth 375` |
+| pin-test pre-flight | pass: `WorkflowView.test.jsx` unchanged and green; the T163 flaky test passed |
+| UX-28 | fixed: Move up / Move down |
+| UX-30 | partly: Signals fold as written; Save bar still covers a focused `Signals (optional)` summary at 375 (P1-1). Height note of the Supervisor confirmed (Easy kit copy 7578 px at 1280, 12657 px at 375; every Easy kit step holds signals) |
+
+Verdict: FAIL
