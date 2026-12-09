@@ -382,16 +382,50 @@ describe('the drawing (owner reference)', () => {
     }
   })
 
-  it('shortens a gate to a pill and keeps its full text for assistive tech and the panel', async () => {
+  it('shows the whole gate text in its pill (T180 UX-26), and keeps it for assistive tech and the panel', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
     const pill = within(graph()).getByRole('button', { name: 'Gate · Ready for Review starts the reviews' })
-    expect(pill.textContent.length).toBeLessThan('Ready for Review starts the reviews'.length)
-    expect(pill.textContent).toMatch(/^Ready for Review/) // the first words, not "Ready…"
-    expect(gate('No TASK_GUIDE, no Stage 3')).toHaveTextContent('No TASK_GUIDE, no Stage 3') // a short gate shows whole
+    expect(pill.textContent).toBe('Ready for Review starts the reviews') // no "Ready for Review starts the…"
+    expect(gate('No TASK_GUIDE, no Stage 3')).toHaveTextContent('No TASK_GUIDE, no Stage 3')
     expect(gate('Reviews before verify')).toHaveTextContent('Reviews before verify')
     fireEvent.click(pill)
     expect(panel()).toHaveTextContent('Ready for Review starts the reviews')
+  })
+
+  // T180 UX-26: a gate pill on an edge to the next row sat in a 44 px gap with its 52 px height, on the cards above and below it.
+  const overlaps = (a, b) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+  const expectNoGateOnACard = () => {
+    const boxes = cards().map(at)
+    const pills = [...graph().querySelectorAll('.workflow-gate')].map(absolute)
+    expect(pills.length).toBeGreaterThan(0)
+    for (const p of pills) expect(boxes.filter((b) => overlaps(p, b))).toEqual([])
+    expect(parseFloat(graph().style.height)).toBeGreaterThanOrEqual(Math.max(...pills.map((p) => p.top + p.height)))
+  }
+
+  it('never puts a gate pill on a card, at two columns (T180 UX-26)', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    expectNoGateOnACard()
+    expect(expectPortToPort()).toBeGreaterThan(0)
+  })
+
+  it('never puts a gate pill on a card in one column, where every edge changes row (T180 UX-26)', async () => {
+    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.classList?.contains('workflow-canvas') ? 339 : 0 } })
+    try {
+      await renderView()
+      await screen.findByText('Stage 3 · Execute')
+      expectNoGateOnACard()
+      expect(expectPortToPort()).toBe(cards().length - 1)
+      const boxes = cards().map(at)
+      const mid = (b) => b.top + b.height / 2
+      expect(mid(boxes[2]) - mid(boxes[1])).toBe(mid(boxes[1]) - mid(boxes[0])) // no gate on these edges: their rows keep the old spacing
+      expect(mid(boxes[4]) - mid(boxes[3])).toBeGreaterThan(mid(boxes[2]) - mid(boxes[1])) // a gate on the edge into Stage 3: a wider gap
+    } finally {
+      if (was) Object.defineProperty(HTMLElement.prototype, 'clientWidth', was)
+      else delete HTMLElement.prototype.clientWidth
+    }
   })
 })
 
@@ -432,6 +466,12 @@ describe('gates (AC7)', () => {
     expect(panel()).toBeNull()
     fireEvent.click(gate('Reviews before verify'))
     expect(panel()).toHaveTextContent('Reviews before verify')
+  })
+
+  it('says the hint works by tap as well as hover: a phone cannot hover (T180 UX-27)', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    expect(screen.getByText(/A highlighted step has an agent working now/)).toHaveTextContent('Pick a flow. A highlighted step has an agent working now; tap or hover it to see who.')
   })
 
   it('shows no gate on a flow with none', async () => {
