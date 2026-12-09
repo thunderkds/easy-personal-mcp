@@ -193,3 +193,66 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone (no Debate), each with its
 | 6 | The first reviewer did `code-review` by hand (qa-expert has no Skill tool); the Supervisor also runs the `code-review` Skill on the fix commit | RULE | Stage 4 requires code-review; the trace needs its Skill call |
 
 Memory: nothing new (the hidden-folder and merge-gate notes already cover this run; no new pattern).
+
+---
+
+## Reviewer (second, on 0cf1082e)
+
+Reviewer: fresh context, commit `0cf1082e`, 2026-12-09, independent of the first review. `Skill({ skill: "code-review" })` was not available as a tool: I read `skills/code-review/SKILL.md` and `skills/ux-evaluate/SKILL.md` and followed them by hand (always-on reviewers: correctness, testing, maintainability, standards; over-engineering; ux-evaluate). security-review not run: Risk Low, no auth or input-to-shell path, the server stays the validator. Scope: the whole `main...0cf1082e` diff (8 files) re-read, with the delta since `ba7047d1` (the code the first review saw) examined line by line. That delta in code is `web/src/FlowEditor.jsx` (1 line: `strings()`), `web/src/FlowEditor.test.jsx` (+11, one test) and `PRD.md` (FR-120 text); the rest is this review file. `PickList.jsx`, `app.css`, `PickList.test.jsx` are unchanged since `ba7047d1`.
+
+### Verification Command (run by me, in the worktree, on `0cf1082e`)
+
+```
+(cd web && npm test && npm run build)
+ Test Files  62 passed (62)
+      Tests  2296 passed (2296)
+✓ built in 291ms
+```
+The build printed only the usual chunk-size warning. `git status --short` empty after it.
+
+### Checks on the changed code
+
+- `strings = (v) => [...new Set(list(v).filter(x => typeof x === 'string'))]` (`FlowEditor.jsx:18`): first occurrence kept, order kept. Used at `known()` (line 22, already deduped by its own Set, so harmless) and `stepDraft` (lines 47-49: parts, agents, five signal lists). No other caller.
+- Mutation check: I put the old `strings()` back by hand and ran `npx vitest run src/FlowEditor.test.jsx`: the new test failed with `expected [ 'Read', 'Read', 'Ask' ] to deeply equal [ 'Read', 'Ask' ]` (`Tests 1 failed | 21 passed`), so the test pins the fix. The file was restored (`git status` clean).
+- The new test checks the chips (`Read`, `Ask`), then one click on `Remove Read` and Save gives `['Ask']` in the PUT body: this covers the first review's failure (two chips with one key, one x removing both).
+- Side effect the first review did not state: an unchanged Edit and Save of a hand-edited flow that held a repeat now writes the list without the repeat. The server accepts both, the repeat carried no meaning (a signal or part is a set), and the Supervisor wrote it in the fix notes. Not a defect.
+- `PRD.md` FR-120: the new text names pick-or-type lists, Enter or a comma, chips, order and once. It matches the code (`PickList` add rules, `strings()`). Only the FR-120 row changed (`git diff` shows 1 line). The sweep for "comma-separated" in `PRD.md` and `docs/` near flow/step/agents finds no other stale mention; the in-form hint (`FlowEditor.jsx:211`) already says pick or type, Enter or a comma.
+- No UI change since `ba7047d1` (no CSS, no JSX of the control), so the first review's real-Chrome and 375/1280 ux-evaluate evidence still holds for the interface; I did not start the app again, and no app, installed `easy-brain` or real folder was touched in this review.
+- Lane: no file outside the guide's list changed after `ba7047d1`; `PRD.md` is the stale-reference fix the first review asked for. `rust/`, `src/`, `.claude/`, `skills/` untouched (`git diff 4da4d620 0cf1082e --stat` over `rust src PROJECT_KANBAN.md` is empty).
+
+### Findings
+
+#### P0 - Must Fix
+None.
+
+#### P1 - Should Fix
+None.
+
+#### P2 - Recommended
+None.
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/PickList.jsx` | 22-26, 37-40 | Still open from the first review, owner's call, recorded in the Supervisor's fix notes: no live region announcing an added or removed chip. Criterion 5 is met as written. Failure: a screen-reader user picks a value and hears no confirmation | 75 | None needed for this task; optional `aria-live="polite"` line later |
+| `web/src/FlowEditor.test.jsx` | (T166 block) | No FlowEditor-level page test for "text left in the input is kept when Save is clicked" (only `PickList` blur is tested); proved by hand in the first review's real Chrome click. Failure: a later change to blur handling could lose a typed value with no editor test failing | 60 | Optional: add a test with `fireEvent.blur` before Save |
+
+P0 0, P1 0, P2 0, P3 2 (both carried over, neither new).
+
+### Acceptance Criteria evidence (re-checked on `0cf1082e`)
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1 | One shared component for the seven fields, same in three modes | pass | `PickList.jsx` is the only list control; `pickList()` in `FlowEditor.jsx` feeds `parts`, `agents` and five signal kinds; test `is the same control in New flow, Edit and Copy to my flows`; npm test 2296 passed |
+| 2 | Options: union over every flow, sorted, minus chosen, no new request | pass | `known()` (`FlowEditor.jsx:22`), unchanged in behaviour (its input now deduped, output the same); test `offers the values every flow holds ...` |
+| 3 | Typing filters; Enter or comma adds; paste adds three; no duplicate | pass | `PickList.jsx` `add`/`change`/`paste` unchanged since `ba7047d1`; `PickList.test.jsx` tests pass |
+| 4 | Chip with `Remove <value>`; Backspace removes the last | pass | unchanged; test `removes a chip with its named button and keeps the focus`; new test removes one `Read` chip by its button |
+| 5 | ARIA combobox, keyboard, Escape keeps the form, label tied | pass | `PickList.jsx:109-126` unchanged; keyboard and label tests pass |
+| 6 | Server's one-line error on Save, form keeps everything | pass | test `keeps the chips when the server refuses a value, and shows its one line` passes |
+| 7 | Saved body same shape as `toFlow`, arrays in chip order | pass | `toFlow` unchanged; test `saves the chips in their order ...`; new test: the PUT body `parts` is `['Ask']` after the click |
+| UX-29 | Long values whole, wrap in the chip | pass | CSS unchanged since the first review's screenshots |
+| SC 1-5 | Success criteria table | pass | all page tests green; helpers changed on purpose as the first review listed, `WorkflowView.test.jsx` untouched |
+
+Fix verification of the first review: P2 (FR-120 wording) fixed and accurate; P3 duplicates fixed with a test shown red without the fix; the two other P3 were left as the first review allowed ("no action" and an improvement).
+
+Verdict: PASS
