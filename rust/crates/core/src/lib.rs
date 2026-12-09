@@ -10,6 +10,7 @@ pub mod folders;
 pub mod ingest;
 pub mod ingest_lock;
 pub mod jobs;
+pub mod jobs_write;
 pub mod kit;
 pub mod kitperf;
 pub mod limits_watch;

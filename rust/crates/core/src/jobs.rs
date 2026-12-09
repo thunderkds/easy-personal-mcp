@@ -662,9 +662,18 @@ fn micro(value: Option<i64>) -> Option<String> {
     value.filter(|v| *v > 0).and_then(|v| utc(v / 1_000_000))
 }
 
-fn systemd_jobs(env: &ProcessEnv) -> (Vec<Value>, usize, &'static str) {
+/// The state of one timer the app made (T172, `jobs_write.rs`): it is no row of the list; the app shows it from its files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OwnTimer {
+    pub unit: String,
+    pub next_run: Option<String>,
+    pub last_run: Option<String>,
+    pub last_exit: Option<i64>,
+}
+
+fn systemd_jobs(env: &ProcessEnv) -> (Vec<Value>, usize, &'static str, Vec<OwnTimer>) {
     let Some(timers) = timers(env) else {
-        return (Vec::new(), 0, NO_DATA);
+        return (Vec::new(), 0, NO_DATA, Vec::new());
     };
     let timers: Vec<(Timer, Option<String>)> = timers
         .into_iter()
@@ -690,20 +699,29 @@ fn systemd_jobs(env: &ProcessEnv) -> (Vec<Value>, usize, &'static str) {
             .map(|(_, p)| p.as_slice())
             .unwrap_or(&[])
     };
-    let (mut rows, mut hidden) = (Vec::new(), 0);
+    let (mut rows, mut hidden, mut own) = (Vec::new(), 0, Vec::new());
     for (timer, service) in &timers {
         let service_props = of(service.as_deref().unwrap_or(""));
-        let word = exec_command(service_props);
-        let Some(word) = word.filter(|w| ALLOW.contains(&w.as_str())) else {
-            hidden += 1;
-            continue;
-        };
         let last = micro(timer.last);
         let status = prop(service_props, "ExecMainStatus");
         let exit =
             (last.is_some() && !status.is_empty() && status.bytes().all(|b| b.is_ascii_digit()))
                 .then(|| status.parse::<i64>().ok())
                 .flatten();
+        if timer.unit.starts_with(crate::jobs_write::PREFIX) {
+            own.push(OwnTimer {
+                unit: timer.unit.clone(),
+                next_run: micro(timer.next),
+                last_run: last,
+                last_exit: exit,
+            });
+            continue;
+        }
+        let word = exec_command(service_props);
+        let Some(word) = word.filter(|w| ALLOW.contains(&w.as_str())) else {
+            hidden += 1;
+            continue;
+        };
         rows.push(json!({
             "name": timer.unit,
             "kind": "systemd",
@@ -714,29 +732,34 @@ fn systemd_jobs(env: &ProcessEnv) -> (Vec<Value>, usize, &'static str) {
             "last_exit": exit,
         }));
     }
-    (rows, hidden, OK)
+    (rows, hidden, OK, own)
 }
 
 /// `{jobs, hidden, sources}`: agent jobs, the count of other jobs left out, and ok / no data per kind. `now_micros`
 /// and `zone` give the local time the cron `next_run` is counted from.
 pub fn list_jobs(env: &ProcessEnv, now_micros: i64, zone: &TimeZone) -> Value {
+    list_jobs_full(env, now_micros, zone).0
+}
+
+/// [`list_jobs`], and apart from it the timers the app made (T172): they are no row and are not counted as hidden.
+pub fn list_jobs_full(
+    env: &ProcessEnv,
+    now_micros: i64,
+    zone: &TimeZone,
+) -> (Value, Vec<OwnTimer>) {
     let now = Timestamp::from_microsecond(now_micros)
         .map_or(DateTime::constant(1970, 1, 1, 0, 0, 0, 0), |t| {
             t.to_zoned(zone.clone()).datetime()
         });
-    let (mut jobs, timer_hidden, timer_state) = systemd_jobs(env);
+    let (mut jobs, timer_hidden, timer_state, own) = systemd_jobs(env);
     let (cron_rows, cron_hidden, cron_state) = cron_jobs(env, now, zone);
     jobs.extend(cron_rows);
-    json!({
+    let list = json!({
         "jobs": jobs,
         "hidden": timer_hidden + cron_hidden,
         "sources": {"systemd": timer_state, "cron": cron_state},
-    })
-}
-
-/// [`list_jobs`] over this process's environment and the machine's local zone: what the route runs.
-pub fn list_jobs_here(now_micros: i64) -> Value {
-    list_jobs(&ProcessEnv::inherited(), now_micros, &TimeZone::system())
+    });
+    (list, own)
 }
 
 #[cfg(test)]

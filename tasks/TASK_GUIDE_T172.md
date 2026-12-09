@@ -8,7 +8,7 @@
 
 > Track: extended — C3, Risk High (writes the owner's scheduler and runs commands on a schedule). Tag: `[ticket]`.
 > Changes PRD FR-040 ("It never creates, edits, starts or stops a job"): needs a PRD amendment and a DDR.
-> **Open decisions D1–D2 below must be answered by the owner before Stage 3.**
+> D1 and D2 answered by the owner on 2026-12-09 (D1 = A, D2 = A); PRD FR-040 amended, FR-159 and NFR-002's ninth exception added, DDR-0013 written.
 
 ---
 
@@ -27,14 +27,17 @@ The owner, 2026-12-08, via the brain: "the scheduled jobs in the personal, I don
 
 **Out of scope**: the screen (T173); editing timers or crontab lines the app did not make; jobs on other machines.
 
-### Open decisions (owner)
+### Decisions (owner, answered 2026-12-09: D1 = A, D2 = A)
 
 - **D1. Where jobs live.** (A, recommended) systemd user timers: one `easy-personal-job-<id>.service` + `.timer` pair in `~/.config/systemd/user/`, `systemctl --user daemon-reload|enable --now|disable|start`; `Persistent=true`; the journal has the output. (B) crontab lines with a marker comment, output to a log file under `~/.easy-personal/jobs/`. (C) the app's own scheduler — runs only while the app runs; not recommended.
+  **Answer 2026-12-09: A** — systemd user timers (`easy-personal-job-<id>.service` + `.timer` in `~/.config/systemd/user/`, `Persistent=true`).
 - **D2. What a job may run.** (A, recommended) an allow-list of presets: `claude -p "<prompt>"` in a chosen repo with a chosen account (the agent-run rules), `easy-personal ingest`, `easy-personal save-report …`, `easy-brain next`; plus free text **only** as the prompt or argument of a preset, never a free command line. (B) any command line, as the owner types it — far wider risk.
+  **Answer 2026-12-09: A** — the preset allow-list only; free text only as a preset's prompt or argument, never a command line.
+  **Found at Stage 2**: `easy-personal save-report …` is no command of either CLI (`rust/crates/app/src/main.rs`, `src/easy_personal/surfaces/cli.py`). T172 ships `claude`, `ingest` and `brain-next`, and asks the owner again (PRD question 56). Adding a preset later is one row of the preset table.
 
 ### Requirement Fidelity Gate
 - [x] Restated intent matches the owner's words
-- [ ] D1, D2 answered; PRD FR-040 amendment and DDR written
+- [x] D1, D2 answered (2026-12-09); PRD FR-040 amended, FR-159 added, DDR-0013 written
 
 ---
 
@@ -42,7 +45,7 @@ The owner, 2026-12-08, via the brain: "the scheduled jobs in the personal, I don
 
 **Depends on**: None
 
-**Entry point**: `GET /api/jobs` (extended), `POST /api/jobs`, `PUT /api/jobs/{id}`, `POST /api/jobs/{id}/pause|resume|run`, `DELETE /api/jobs/{id}`
+**Entry point**: `GET /api/jobs` (extended), `POST /api/jobs`, `PUT /api/jobs/{id}`, `POST /api/jobs/{id}/pause|resume|run`, `DELETE /api/jobs/{id}`, `GET /api/jobs/{id}/output`, `POST /api/jobs/preview` (AC 3's next runs)
 
 ---
 
@@ -62,7 +65,17 @@ The owner, 2026-12-08, via the brain: "the scheduled jobs in the personal, I don
 
 ### Success Criteria
 
-> Completed after D1/D2. At least: unit tests of the unit-file text for each preset and schedule (golden files), a refused-body test per field, fake `systemctl`/`systemd-analyze`/`journalctl` on `PATH` recording their argument lists, a test that a foreign timer can never be edited or deleted, and a real run on a throwaway `HOME` with `XDG_CONFIG_HOME` in it — never the owner's user systemd.
+| # | Check | Pass when | How |
+|---|---|---|---|
+| 1 | Unit text per preset and schedule | each of `claude` (default and named account), `ingest`, `brain-next` × hourly, daily, weekdays, weekly, custom renders exactly the expected text | core unit tests (expected text in the test) |
+| 2 | Hostile prompt | a prompt with `"`, `'`, `\`, `$HOME`, `%h`, `;`, a line break, a tab and `\x7f` stays one `ExecStart` word on one line; parsing the line back with systemd's rules gives the prompt unchanged | core unit test |
+| 3 | Refused bodies | every bad field (unknown key, preset, repo not registered, account unknown, prompt empty / too long / NUL / secret-looking, name empty / control char / duplicate, bad time, bad day, custom refused by `systemd-analyze`) is a 400 or 409 and no tool runs, no file is written | route tests with fakes that log every call |
+| 4 | Calls | create → `daemon-reload`, `enable --now <timer>`; edit → `daemon-reload` (+ `restart <timer>` when on); pause → `disable --now`; resume → `enable --now`; run → `start --no-block <service>`; delete → `disable --now`, files gone, `daemon-reload`; every call starts with `--user`, and none runs through a shell | fake `systemctl` logs its argument list |
+| 5 | Foreign and hand-edited jobs | a timer without the marker and an own file changed by one byte: every write route answers 409 and runs nothing; a bad id answers 404 and runs nothing; `GET` shows the edited one read-only with its reason | route tests |
+| 6 | Files | mode 0600, no temporary file left, a failing `enable` removes the new files again | route tests |
+| 7 | `GET /api/jobs` | own rows carry `own`, `id`, settings, `paused`, `next_run`, `last_run`, `last_exit`; foreign rows unchanged; Python goldens for `/api/jobs` still pass | route test + `jobs_parity.rs` |
+| 8 | Output | 50 lines at most, a secret-looking line hidden, only for own jobs | route test with a fake `journalctl` |
+| 9 | Real run | the built binary serves the routes on a throwaway `HOME`/`XDG_CONFIG_HOME` with fake `systemctl`/`systemd-analyze`/`journalctl` first on `PATH` (the real `systemd-analyze` only for `calendar`); never the owner's user systemd | verify recipe |
 
 ### Verification Command
 
@@ -85,8 +98,8 @@ The owner, 2026-12-08, via the brain: "the scheduled jobs in the personal, I don
 ## Approach
 
 **Pattern reference**: `jobs.rs` (read side), the runner of `brain_routes.rs`, `flows.rs` (owner-only write-then-rename under a lock).
-**Vital slice**: after D1/D2.
-**Cut list**: foreign job editing; email or desktop alerts on failure; job history beyond the journal.
+**Vital slice**: the three presets, five schedule kinds, the seven routes, the marker check, the fixed call allow-list.
+**Cut list**: foreign job editing; email or desktop alerts on failure; job history beyond the journal; the `save-report` preset (no such command, PRD question 56); a `PATH` line in the unit (programs are written as absolute paths); stopping a run that is going (delete stops only the timer); Python parity (DDR-0013 decision 7).
 
 ## Edge Case Checklist
 
@@ -100,8 +113,8 @@ The owner, 2026-12-08, via the brain: "the scheduled jobs in the personal, I don
 
 | File | Change |
 |---|---|
-| `rust/crates/core/src/jobs.rs` (+ a new `jobs_write.rs`) | unit text, validate, own-job read |
-| `rust/crates/app/src/jobs_routes.rs` (new), `api.rs`, tests | routes |
+| `rust/crates/core/src/jobs.rs` (+ a new `jobs_write.rs`) | unit text, validate, own-job read; the list leaves `easy-personal-job-*` timers to the app |
+| `rust/crates/app/src/jobs_routes.rs` (new), `api.rs`, `main.rs`, `schedule_cmd.rs` (`unit_dir` shared), tests | routes |
 | `rust/parity/leak_rust.py`, goldens | routes, canaries |
 | `PRD.md` (FR-040), `docs/ddr/00xx-app-made-jobs.md` | amendment and decision |
 | `README.md`, `rust/README.md` | routes |
@@ -119,7 +132,7 @@ Tests first, red, with fake `systemctl`, `systemd-analyze`, `journalctl` first o
 
 ## Completion Checklist
 
-- [ ] D1, D2 answered; PRD and DDR updated
+- [x] D1, D2 answered; PRD and DDR updated
 - [ ] Implementation done, test first
 - [ ] `code-review` and `security-review` run (High)
 - [ ] Verification Command passes, output in `tasks/TASK_REVIEW_T172.md`

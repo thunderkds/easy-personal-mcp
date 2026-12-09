@@ -716,6 +716,32 @@ Decided for you (differences from Python, all on hostile or unusual input):
   `thresholds: kit_error_rate` is not read (the default 0.04 is used).
 - Python defect found: the comment in `folders.py` says a NUL byte makes `is_dir()` False; in fact `Path.resolve()` raises `ValueError` first. The route still answers 400 (with CPython's text).
 
+## Scheduled jobs the app makes (T172, FR-159, DDR-0013)
+
+Rust only. The app makes, edits, pauses, resumes, deletes and runs its own scheduled jobs. Every other timer and crontab line stays read-only, as listed above.
+A job is `easy-personal-job-<id>.service` and `.timer` in `$XDG_CONFIG_HOME/systemd/user` (else `~/.config/systemd/user`). `<id>` is 8 lowercase hex characters, and the timer has `Persistent=true`.
+Both files start with the app's marker line, and the service's second line holds the job as JSON. A job is the app's own only when rendering that JSON again gives both files byte for byte
+(`core/src/jobs_write.rs`). One changed by hand is listed with `editable: false` and a `reason`, and no route changes it.
+
+| Route | Body | Answer |
+|-------|------|--------|
+| `GET /api/jobs` | none | The T044 answer, plus one row per app job: `{own: true, id, unit, name, command, schedule, paused, next_run, last_run, last_exit, last_result, editable, settings}` (or `reason` when it is read-only). A timer named `easy-personal-job-*` is no longer one of the other rows, and it is not counted in `hidden`. |
+| `POST /api/jobs` | `{name, preset, repo?, account?, prompt?, schedule, confirmed: true}` | `201 {id}`. The `preset` is `claude` (needs `repo`, a registered workspace repo, and `prompt`; `account` is optional, an id or label of a confirmed Claude account), `ingest` or `brain-next`. The `schedule` is `{kind: hourly}`, `{kind: daily, at: "HH:MM"}`, `{kind: weekdays, at}`, `{kind: weekly, day: mon..sun, at}` or `{kind: custom, calendar}`. |
+| `PUT /api/jobs/{id}` | the same | `200 {id}`. The files are rewritten, then `daemon-reload`, then `restart` of the timer when it is on. If systemd refuses, the old files come back. |
+| `POST /api/jobs/{id}/pause` / `resume` | empty | `{paused: true\|false}`: `disable --now` / `enable --now` of the timer. |
+| `POST /api/jobs/{id}/run` | `{confirmed: true}` | `202 {started: true}`: `start --no-block` of the service. |
+| `DELETE /api/jobs/{id}` | `{confirmed: true}` | `{deleted: true}`: `disable --now`, both files removed, `daemon-reload`. |
+| `GET /api/jobs/{id}/output` | none | `{lines}`: the last 50 lines of `journalctl --user -u <service>`. A line that looks like a secret is `(hidden: looks like a secret)`. |
+| `POST /api/jobs/preview` | `{schedule}` | `{calendar, next}`: the `OnCalendar` value and its next 3 runs in UTC, from `systemd-analyze calendar`. |
+
+Errors: 400 for a bad field (a fixed text that names the field), an unregistered repo, an unknown account, a secret-looking prompt, or a calendar systemd cannot read or that never runs. 404 for no such job (also an id that is not 8 hex characters). 409 for a job that is not the app's or was changed by hand, a name already used, or another write already running. 503 for no systemd user session, or a program or tool not found. 502 when `systemctl` refuses. 504 when a call is past its 10 s limit.
+
+Safety: every call is one of a fixed table (`jobs_routes::allowed`): `systemctl --user` with `show-environment`, `daemon-reload`, `enable|disable --now <own timer>`, `restart <own timer>` or `start --no-block <own service>`;
+`systemd-analyze calendar --iterations=3 -- <value>`; and `journalctl --user -u <own service> -n 50 --no-pager -o short-iso`. Each is an argument list (never a shell), with stdin on `/dev/null`,
+in its own process group, and killed with that group after 10 s. Only one write runs at a time. `ExecStart` quotes every word: `\` and `"` are escaped, `$` is `$$`, `%` is `%%`, and a control character is
+`\xNN`. So a prompt can never become a second word, a variable, a specifier or a new line. The files are mode 0600, written to a temporary file and renamed. A `claude` job unsets `CLAUDE_CONFIG_DIR` (or sets it
+for a named account) and the known API-key and provider variables (`jobs_write::UNSET`; systemd takes no `ANTHROPIC_*` pattern, so the list covers the agent run's `DROPPED` and the known `ANTHROPIC_*` names). A prompt may not start with `-`. Resuming a paused job after a missed time runs it once at once (`Persistent=true`). Tests use fake `systemctl`, `systemd-analyze` and `journalctl` first on a scratch `PATH`, and never the owner's user systemd.
+
 Not served yet: nothing of Python's routes, and (since T060) nothing of Python's CLI. The connector writes and the sync apply are served since T050, `/api/live` since T056, `GET /api/store/health` since T059, and the `connector` and `doctor` commands since T060. This list was stale before T043 (`/api/sync`, the report files, `/api/accounts` and
 `/api/dirs` are served); T043 serves `/api/board` and `/api/memory-graph`, and T048 the store-only workspace and account writes. The release note `docs/release/rust-v0.2.0.md` "not in this release" list may still name some of these; it is the Supervisor's to update.
 

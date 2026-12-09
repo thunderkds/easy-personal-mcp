@@ -302,3 +302,51 @@ fn the_next_run_is_counted_in_the_zone_given() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// T172: a timer the app made (`easy-personal-job-*`) is not a row of the list and not counted as hidden; its next run,
+/// last run and last exit come back apart, for the app's own rows. Every other timer is listed as before.
+#[test]
+fn the_apps_own_timers_are_left_out_of_the_list_and_given_back_apart() {
+    use easy_personal_core::jobs::{OwnTimer, list_jobs_full};
+    let dir = scratch("own");
+    write_script(
+        &dir.join("bin"),
+        "systemctl",
+        r#"case "$*" in
+  "--user list-timers --all --output=json --no-pager") printf '%s' '[{"unit":"easy-personal-job-0a1b2c3d.timer","activates":"easy-personal-job-0a1b2c3d.service","next":1762858800000000,"last":1762855200000000},{"unit":"easy-personal-job-ffffffff.timer","activates":"easy-personal-job-ffffffff.service","next":0,"last":0},{"unit":"other.timer","activates":"other.service","next":1762858800000000,"last":0}]';;
+  "--user show -p Id,TimersCalendar,TimersMonotonic,ExecStart,ExecMainStatus "*) printf 'Id=easy-personal-job-0a1b2c3d.service\nExecStart={ path=/x/claude ; argv[]=/x/claude -p hi ; ignore_errors=no }\nExecMainStatus=2\n\nId=other.service\nExecStart={ path=/x/claude ; argv[]=/x/claude -p x ; ignore_errors=no }\nExecMainStatus=0\n\nId=other.timer\nTimersCalendar={ OnCalendar=daily ; next_elapse=0 }\n';;
+  *) exit 3;;
+esac
+"#,
+    );
+    write_script(&dir.join("bin"), "crontab", "exit 1\n");
+    let env = ProcessEnv::only_path(dir.join("bin"));
+    let (list, own) = list_jobs_full(&env, now(), &TimeZone::UTC);
+    assert_eq!(list, list_jobs(&env, now(), &TimeZone::UTC));
+    assert_eq!(list["hidden"], 0);
+    let names: Vec<&str> = list["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| j["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["other.timer"]);
+    assert_eq!(
+        own,
+        vec![
+            OwnTimer {
+                unit: "easy-personal-job-0a1b2c3d.timer".into(),
+                next_run: Some("2025-11-11T11:00:00Z".into()),
+                last_run: Some("2025-11-11T10:00:00Z".into()),
+                last_exit: Some(2),
+            },
+            OwnTimer {
+                unit: "easy-personal-job-ffffffff.timer".into(),
+                next_run: None,
+                last_run: None,
+                last_exit: None,
+            },
+        ]
+    );
+    let _ = fs::remove_dir_all(dir);
+}
