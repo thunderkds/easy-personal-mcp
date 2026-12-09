@@ -195,6 +195,7 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone (no Debate), each with its
 Memory: nothing new (the hidden-folder and merge-gate notes already cover this run; no new pattern).
 
 ---
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T166.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
 
 ## Reviewer (second, on 0cf1082e)
 
@@ -263,7 +264,7 @@ Verdict: PASS
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/PickList.test.jsx` (9 tests), `web/src/FlowEditor.test.jsx` `describe('Pick-or-type list fields (T166)')` (5 tests) and the changed New flow / Edit tests |
 | tests | ☑ pass | `(cd web && npm test && npm run build)` on `0cf1082e`: `Test Files  62 passed (62)`, `Tests  2296 passed (2296)`; build exit 0 (Supervisor, and the second reviewer) |
-| verify | ☐ | |
+| verify | ☑ pass | auto-run by hook, session 10b558bc-4991-4c04-be43-49bf475d800c, commit 95ccfbbb14c570ba43b74d5682363786643cad8b, log .claude/verify-runs/T166-95ccfbbb14c5.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T166.jsonl |
 | UI: Visual regression | ☑ pass | BEFORE/AFTER shots at 1280 (Demonstration above): only the list fields changed; the rest of the form and page is the same |
 | UI: Design-system compliance | ☑ pass | `app.css` T166 rules use existing tokens only (`--color-*`, `--space-*`, `--radius-sm`, `--font-mono`, `--fs-note`); no new colour |
 | UI: Responsiveness | ☑ pass | 375: `scrollWidth 375`, chip × 44×44, options 44 px; 1280: `scrollWidth 1265` (Supervisor's and first reviewer's real Chrome runs) |
