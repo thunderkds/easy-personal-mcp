@@ -45,7 +45,7 @@ main .brain-status > .brain-confirm { flex: 1 1 100%; }
   .brain-first > .brain-head { flex-wrap: nowrap; }
   .brain-first > .brain-head .brain-read { flex: 0 1 auto; }
   main .brain-status { gap: var(--space-2) var(--space-3); padding: 0; border: 0; }
-  .brain-links { flex-wrap: nowrap; margin-left: 0; }
+  main .brain-links { flex-wrap: nowrap; margin-left: 0; } /* `main`: a plain `.brain-links` loses to app.css's `.actions { flex-wrap: wrap }` */
   .brain-links button { white-space: normal; } /* "Needs me: not known" wraps inside its button: the row stays one */
   main .brain-chat { gap: var(--space-2); padding: 0; border: 0; } /* no frame: its room goes to the log and the cards */
   .brain-chat > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the log's own name says it */

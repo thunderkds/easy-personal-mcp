@@ -214,7 +214,7 @@ describe('criterion 6: 375 px and 1280 px', () => {
 
   it('a phone header keeps its ways in one row; a long count wraps inside its button', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 767px) { /* the top bar has two lines'))
-    expect(phone).toMatch(/\.brain-links \{[^}]*flex-wrap: nowrap;/)
+    expect(phone).toMatch(/main \.brain-links \{[^}]*flex-wrap: nowrap;/) // `main`: a plain `.brain-links` loses to app.css's `.actions` (fourth review)
     expect(phone).toMatch(/\.brain-links button \{[^}]*white-space: normal;/)
   })
 })

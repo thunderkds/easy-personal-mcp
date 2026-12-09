@@ -764,7 +764,7 @@ const isOpen = (item) => !item.hidden && item.state === 'open'
 
 /** The target of a question card, for the Needs me list. */
 const questionId = (id) => `brain-q-${id}`
-/** Open, or hidden as a secret (its state is not shown; the tile counts it as open). */
+/** Open, or hidden as a secret (its state is not shown; the header's Needs me count counts it as open). */
 const waitsForMe = (q) => q.hidden || q.state === 'open'
 const short = (name) => (name?.hidden ? 'hidden' : name)
 
