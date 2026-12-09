@@ -1268,13 +1268,13 @@ describe('the approval box (T149, FR-149)', () => {
       await show(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: ['c: waiting for the owner: key?'] }))
       await act(async () => fireEvent.click(within(me()).getByRole('button', { name: 'Q1 · a · T5' })))
       expect(card('Q1')).toHaveFocus()
-      expect(scrolled.mock.contexts.at(-1)).toBe(card('Q1'))
+      expect(scrolled.mock.contexts.slice(-2)).toEqual([card('Q1'), card('Q1').closest('.session-prompts')]) // T171: a card in the chat, then its area into view
       const go = within(me()).getByRole('button', { name: 'c: waiting for the owner: key?' })
       go.focus()
       await act(async () => fireEvent.keyDown(go, { key: 'Enter' }))
       expect(line('waiting for the owner: key?')).toHaveFocus()
       expect(scrolled.mock.contexts.at(-1)).toBe(line('waiting for the owner: key?'))
-      expect(scrolled).toHaveBeenCalledTimes(2)
+      expect(scrolled).toHaveBeenCalledTimes(3)
     })
 
     it('says when the target is gone at the click, and gives the focus to its heading', async () => {

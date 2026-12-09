@@ -417,15 +417,16 @@ function RequestBox({ off, later, reread }) {
  * cards above the box (T149's rules, unchanged); the request box at the bottom. Nothing new is read or stored: it is what `GET /api/brain` gives.
  */
 function BrainChat({ data, reread }) {
-  const { requests, config, loop } = data
+  const { requests, config, loop, questions } = data
   const list = requests.status === 'ok' ? [...requests.list].reverse() : []
+  const asks = questions.status === 'ok' && (questions.list ?? []).some(waitsForMe) // only then do the cards come first
   const log = useRef(null)
   const atEnd = useRef(true) // the chat opens at its end, the newest request; one the owner scrolled up stays where it is
   useLayoutEffect(() => {
     if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
   }, [requests])
   return (
-    <section className="card chat-panel brain-chat" aria-labelledby="brain-chat">
+    <section className={asks ? 'card chat-panel brain-chat brain-asks' : 'card chat-panel brain-chat'} aria-labelledby="brain-chat">
       <h2 id="brain-chat">Chat with the brain</h2>
       <ChatLog>
         <ol
@@ -851,6 +852,11 @@ function NeedsMe({ data, repos }) {
     setGone(there ? null : `${item.text} is gone from the page.`)
     const to = there ?? document.getElementById(item.home)
     to?.scrollIntoView({ block: 'start' }) // never smooth: nothing moves for a reader who asks for less motion
+    const area = to?.closest('.session-prompts') // a card in the chat: its own area scrolls to it, the page to the area (T171)
+    if (area) {
+      area.scrollTop += to.getBoundingClientRect().top - area.getBoundingClientRect().top
+      area.scrollIntoView({ block: 'nearest' })
+    }
     to?.focus({ preventScroll: true })
   }
   return (

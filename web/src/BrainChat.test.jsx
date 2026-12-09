@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BrainView from './BrainView.jsx'
 
@@ -195,14 +195,48 @@ describe('criterion 6: 375 px and 1280 px', () => {
 
   it('on a phone an open question goes first, as in Live: its cards get room and the log gives it up', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 767px) { /* the top bar has two lines'))
-    expect(phone).toMatch(/\.brain-chat:has\(\.session-prompts:not\(:empty\)\) \.chat-log \{ min-height: 0; \}/)
+    expect(phone).toMatch(/\.brain-chat\.brain-asks \.chat-log \{ min-height: 0; \}/)
     expect(phone).toMatch(/\.brain-chat \.session-prompts \{ max-height: 45%; \}/)
     expect(phone).toMatch(/main \.brain-chat \{[^}]*padding: 0;[^}]*border: 0;/) // no frame: its room goes to the cards
     expect(phone).not.toMatch(/\.brain-far \{ display: none/) // the way to the report and windows stays on a phone
   })
 
-  it('a confirm step in the header lets the first screen grow, never run over what comes after it', () => {
-    expect(css).toMatch(/\.brain-first:has\(\.brain-status \.brain-confirm\) \{ height: auto; \}/)
+  it('the chat says when a question waits, and only then do the cards come first', async () => {
+    await show(brain({ questions: asked(question({ state: 'answered' })) }))
+    expect(chat()).not.toHaveClass('brain-asks') // "Questions 0" and its notes never take the log's room
+    cleanup()
+    await show(brain({ questions: asked(question()) }))
+    expect(chat()).toHaveClass('brain-asks')
+    expect(css).toMatch(/\.brain-chat\.brain-asks \.chat-log \{ min-height: 4rem; \}/) // a laptop: the cards get a floor, the log keeps one
+    expect(css).toMatch(/\.brain-chat\.brain-asks \.session-prompts \{ min-height: 8rem; \}/)
+    expect(css).not.toMatch(/:has\(\.session-prompts:not\(:empty\)\)/) // NeedsYou always draws its card: that never told
+  })
+
+  it('a phone header keeps its ways in one row; a long count wraps inside its button', () => {
+    const phone = css.slice(css.indexOf('@media (max-width: 767px) { /* the top bar has two lines'))
+    expect(phone).toMatch(/\.brain-links \{[^}]*flex-wrap: nowrap;/)
+    expect(phone).toMatch(/\.brain-links button \{[^}]*white-space: normal;/)
+  })
+})
+
+describe('a Needs me item for a question brings its card into view in the cards area', () => {
+  it('scrolls the cards area itself to the card, then that area into view', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    await show(brain({ questions: asked(question({ id: 'Q1' }), question({ id: 'Q2', since: minutesAgo(1) })) }))
+    const area = chat().querySelector('.session-prompts')
+    const card = [...area.querySelectorAll('.brain-question')].at(-1)
+    area.getBoundingClientRect = () => ({ top: 400, bottom: 520 })
+    card.getBoundingClientRect = () => ({ top: 700, bottom: 900 })
+    area.scrollTop = 0
+    await act(async () => fireEvent.click(screen.getByRole('region', { name: 'Needs me' }).querySelectorAll('li button')[1])) // the items stand in the order of the cards
+    expect(area.scrollTop).toBe(300) // the card's top at the area's top
+    expect(Element.prototype.scrollIntoView.mock.contexts).toContain(area)
+    expect(card).toHaveFocus()
+  })
+
+  it('the area keeps clear of the top bar when the page brings it in (rig: it went under the bar)', () => {
+    expect(css).toMatch(/\.brain-chat \.session-prompts, \.brain-confirm h2[^{]*\{ scroll-margin-top: calc\(var\(--header-height\) \+ var\(--space-5\)\); \}/)
+    expect(css).toMatch(/\.brain-chat \.session-prompts, \.brain-confirm h2[^{]*\{ scroll-margin-top: 8\.5rem; \}/)
   })
 })
 

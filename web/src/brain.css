@@ -13,13 +13,12 @@ main.brain { max-width: none; }
 .brain-confirm { display: flex; flex-direction: column; gap: var(--space-3); }
 .brain-confirm h2, .brain-confirm p { margin: 0; overflow-wrap: anywhere; }
 .brain-said { overflow-wrap: anywhere; }
-.brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: calc(var(--header-height) + var(--space-5)); } /* they take the focus: not under the top bar */
+.brain-chat .session-prompts, .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: calc(var(--header-height) + var(--space-5)); } /* they take the focus: not under the top bar */
 /* The first screen (T171, criterion 6): the title row, the header and the chat are exactly the window under the top bar, so the box is in view
    at load; the chat takes what the header leaves (a confirm step in the header makes it shorter) and only its log scrolls */
 .brain-first { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .brain-first:has(.brain-chat) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--header-height) - var(--space-7) - var(--space-7)); } /* a minimum, never a fixed height: when the parts need more, it grows instead of running over Needs me */
 .brain-first > .brain-head { flex: none; }
-.brain-first:has(.brain-status .brain-confirm) { height: auto; } /* a confirm step in the header: the page grows, never runs over Needs me */
 /* The header (T171): one wrapping row: the state of the brain once and its switch, the chat, the ways to the other parts (UX-14, UX-21) */
 main .brain-status { flex: none; flex-flow: row wrap; align-items: center; gap: var(--space-2) var(--space-5); padding: var(--space-3) var(--space-4); }
 main .brain-status > .brain-confirm { flex: 1 1 100%; }
@@ -34,6 +33,9 @@ main .brain-status > .brain-confirm { flex: 1 1 100%; }
 .brain-chat .session-log { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; }
 .brain-chat .session-prompts { flex: 0 1 auto; max-height: 50%; overflow-y: auto; }
 .brain-chat .session-prompts > * { flex: none; }
+/* a question waits (`brain-asks`): the cards get a floor and the log keeps a smaller one; with none, "Questions 0" shrinks first */
+.brain-chat.brain-asks .chat-log { min-height: 4rem; }
+.brain-chat.brain-asks .session-prompts { min-height: 8rem; }
 .brain-chat .composer { flex: none; }
 .brain-chat .brain-request { gap: var(--space-1); padding-block: 0; border-top: 0; }
 .brain-chat .brain-request-head { justify-content: flex-end; font-size: var(--fs-label); }
@@ -43,12 +45,14 @@ main .brain-status > .brain-confirm { flex: 1 1 100%; }
   .brain-first > .brain-head { flex-wrap: nowrap; }
   .brain-first > .brain-head .brain-read { flex: 0 1 auto; }
   main .brain-status { gap: var(--space-2) var(--space-3); padding: 0; border: 0; }
-  .brain-links { margin-left: 0; }
+  .brain-links { flex-wrap: nowrap; margin-left: 0; }
+  .brain-links button { white-space: normal; } /* "Needs me: not known" wraps inside its button: the row stays one */
   main .brain-chat { gap: var(--space-2); padding: 0; border: 0; } /* no frame: its room goes to the log and the cards */
   .brain-chat > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the log's own name says it */
   .brain-chat .session-log { padding: var(--space-2); }
   .brain-chat .session-prompts { max-height: 45%; }
-  .brain-chat:has(.session-prompts:not(:empty)) .chat-log { min-height: 0; } /* an open question goes first, as in Live */
+  .brain-chat.brain-asks .chat-log { min-height: 0; } /* an open question goes first, as in Live */
+  .brain-chat.brain-asks .session-prompts { min-height: 0; } /* the log's room is the cards' already; a floor here would push the box down */
 }
 .brain-turns { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; }
 /* UX-22: a window name is one line beside its restart time; on a phone the stacked rows wrap it */
@@ -98,6 +102,6 @@ main .brain-status > .brain-confirm { flex: 1 1 100%; }
   .brain .table-frame tbody tr + tr { border-top: 1px solid var(--color-border); }
   .brain .table-frame tbody th, .brain .table-frame tbody td, .brain .table-frame tbody td:last-child { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--space-3); align-items: center; justify-items: start; min-width: 0; padding-block: var(--space-1); border: 0; white-space: normal; }
   .brain .table-frame tbody td:last-child:empty { display: none; } /* a window with no action */
-  .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: 8.5rem; } /* the top bar has two lines here */
+  .brain-chat .session-prompts, .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: 8.5rem; } /* the top bar has two lines here */
   .brain .table-frame tbody [data-label]::before { content: attr(data-label); color: var(--color-muted); font-family: var(--font-sans); font-weight: 400; }
 }
