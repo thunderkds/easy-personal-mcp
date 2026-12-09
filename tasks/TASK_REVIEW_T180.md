@@ -184,7 +184,7 @@ Not re-run by the reviewer: the "before" screenshots on `4a4b42bd` (the Supervis
 | UI: Visual regression | ☑ N/A | no easy-ui companion run; before/after screenshots at 375 and 1280 read by the Supervisor and the reviewer |
 | UI: Design-system compliance | ☑ N/A | no design system for the page; no CSS change, existing tokens only |
 | UI: Responsiveness | ☑ N/A | no easy-ui companion run; real run at 375 and 1280: 0 pill overlaps, `scrollWidth` 375 on all 15 tabs at 375 (reviewer) |
-| verify | ☐ | auto verify, run by the hook |
+| verify | ☑ pass | auto-run by hook, session 7a202c06-8d5a-4432-b2f7-3992dce966d9, commit ac9e7be769e541ef382b76b9b0a9e3327e5edc98, log .claude/verify-runs/T180-ac9e7be769e5.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 5: no test run in memory/event-trace/T180.jsonl |
 
 ## Auto decisions
 
@@ -202,3 +202,4 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 
 Memory: nothing new.
 Not done: `companion-setup`, `settings-setup` (Stage 1 one-time setup, skipped in auto mode); the open-panel-over-a-pill finding (cut list, review P3-4).
+Paused: done not moved — Gate 5: the tests row is not `☑ pass` with pasted output; Gate 5: no test run in memory/event-trace/T180.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: auto verify slot; report incomplete: Not done: merge
