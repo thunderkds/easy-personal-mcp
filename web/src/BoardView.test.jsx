@@ -72,7 +72,7 @@ async function renderView(body, scope, extra) {
   const fn = stub(body, 200, extra)
   render(view({ scope }))
   await screen.findByRole('heading', { name: 'Board' })
-  await screen.findByLabelText('project')
+  await screen.findByLabelText('Project')
   return fn
 }
 async function renderView0(body) {
@@ -83,7 +83,7 @@ async function renderView0(body) {
 }
 const column = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`) })
 const cards = (name) => within(column(name)).queryAllByRole('article')
-const pick = (label) => fireEvent.change(screen.getByLabelText('project'), { target: { value: screen.getByRole('option', { name: label }).value } })
+const pick = (label) => fireEvent.change(screen.getByLabelText('Project'), { target: { value: screen.getByRole('option', { name: label }).value } })
 const everyone = () => pick('All projects')
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 const runIn = (card) => within(card).queryByRole('button', { name: /^Run / })
@@ -104,7 +104,8 @@ describe('columns (AC4)', () => {
   it('has one column per board status, in board order, each with its count, for the opened project', async () => {
     await renderView()
     const names = screen.getAllByRole('region').map((r) => r.querySelector('h2').textContent)
-    expect(names.map((n) => n.replace(/\s*\(\d+\)$/, ''))).toEqual(['Todo', 'In Progress', 'Ready for Review', 'Done', 'Closed (will not do)', 'Blocked'])
+    expect(names.map((n) => n.replace(/\s*\(\d+\)$/, ''))).toEqual(['Todo', 'In Progress', 'Ready for Review', 'Done', 'Closed, will not do', 'Blocked'])
+    for (const n of names) expect(n).not.toMatch(/\)\s*\(/) // T179 UX-23: no double brackets
     expect(within(column('Todo')).getByRole('heading', { level: 2 })).toHaveTextContent('Todo (2)')
     expect(within(column('In Progress')).getByRole('heading', { level: 2 })).toHaveTextContent('In Progress (1)')
     expect(within(column('Ready for Review')).getByRole('heading', { level: 2 })).toHaveTextContent('(1)')
@@ -173,6 +174,14 @@ describe('columns (AC4)', () => {
     expect(toggle).toHaveAccessibleName('Done (41)')
   })
 
+  it('T179 UX-23: the Done toggle looks like the other column headers: no box of its own, the heading font', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
+    const rule = css.match(/^\.board-column \.board-toggle \{[^}]*\}/m)[0]
+    expect(rule).not.toMatch(/border: 1px/)
+    expect(rule).not.toMatch(/padding: var/)
+    expect(css).not.toMatch(/^\.board-column \.board-toggle:hover \{[^}]*background/m)
+  })
+
   it('keeps Done collapsed with its exact count, and expands to the last 5 with a way to see all', async () => {
     await renderView()
     expect(within(column('Done')).getByRole('heading', { level: 2 })).toHaveTextContent('Done (41)')
@@ -199,27 +208,27 @@ describe('project picker and default (AC1)', () => {
   it('opens on the project with the newest last_pull, even when it is listed later in the response', async () => {
     const older = { ...board.projects[0], project: 'older', last_pull: '2026-10-01T00:00:00Z', tasks: [task('HUN-1', 'Older task', 'Todo')] }
     await renderView({ projects: [older, board.projects[0], board.projects[1]] })
-    expect(screen.getByLabelText('project')).toHaveDisplayValue(/^easy-personal/)
+    expect(screen.getByLabelText('Project')).toHaveDisplayValue(/^easy-personal/)
     expect(cards('Todo')).toHaveLength(2)
   })
 
   it('opens on the first project with tasks when none has a pull', async () => {
     const empty = { ...board.projects[1], project: 'empty', tasks: [] }
     await renderView({ projects: [empty, board.projects[1]] })
-    expect(screen.getByLabelText('project')).toHaveDisplayValue(/^easy-ctx/)
+    expect(screen.getByLabelText('Project')).toHaveDisplayValue(/^easy-ctx/)
   })
 
   it('lists projects with a board first, each with its open-task count, then All projects, and never a no-data project', async () => {
     const plainRepo = { ...board.projects[1], project: 'aaa-no-kind', tasks: [task('T1', 'x', 'Todo'), task('T2', 'y', 'Done')] }
     await renderView({ projects: [plainRepo, ...board.projects] })
-    const options = within(screen.getByLabelText('project')).getAllByRole('option').map((o) => o.textContent)
+    const options = within(screen.getByLabelText('Project')).getAllByRole('option').map((o) => o.textContent)
     expect(options).toEqual(['easy-personal (5 open)', 'aaa-no-kind (1 open)', 'easy-ctx (2 open)', 'All projects'])
   })
 
   it('keeps entries distinct for two projects with the same folder name', async () => {
     const twin = { ...board.projects[0], board: 'github', last_pull: '2026-10-30T00:00:00Z', tasks: [task('HUN-9', 'Twin', 'Todo')] }
     await renderView({ projects: [board.projects[0], twin] })
-    const options = within(screen.getByLabelText('project')).getAllByRole('option').map((o) => o.textContent)
+    const options = within(screen.getByLabelText('Project')).getAllByRole('option').map((o) => o.textContent)
     expect(options).toEqual(['easy-personal · linear (5 open)', 'easy-personal · github (1 open)', 'All projects'])
     pick('easy-personal · github (1 open)')
     expect(cards('Todo')).toHaveLength(1)
@@ -243,11 +252,11 @@ describe('project picker and default (AC1)', () => {
   it('goes back to the default project when the scope changes and the picked one is gone', async () => {
     stub()
     const { rerender } = render(view({ scope: { workspace: 'a', account: '' } }))
-    await screen.findByLabelText('project')
+    await screen.findByLabelText('Project')
     pick(/^easy-ctx/)
-    expect(screen.getByLabelText('project')).toHaveDisplayValue(/^easy-ctx/)
+    expect(screen.getByLabelText('Project')).toHaveDisplayValue(/^easy-ctx/)
     rerender(view({ scope: { workspace: 'b', account: '' } }))
-    await vi.waitFor(() => expect(screen.getByLabelText('project')).toHaveDisplayValue(/^easy-personal/))
+    await vi.waitFor(() => expect(screen.getByLabelText('Project')).toHaveDisplayValue(/^easy-personal/))
   })
 })
 
@@ -274,7 +283,7 @@ describe('projects without a board (AC2)', () => {
     expect(screen.getByText('No project on this machine has a board file.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '2 without a board' }))
     expect(screen.getByText('tmp-2')).toBeInTheDocument()
-    expect(screen.queryByLabelText('project')).toBeNull()
+    expect(screen.queryByLabelText('Project')).toBeNull()
   })
 })
 
@@ -404,18 +413,40 @@ describe('Run button (T131)', () => {
     expect(onOpenSettings).toHaveBeenCalledTimes(1)
   })
 
-  it('AC5: a project in no workspace: Run is disabled and the reason is visible text on its cards', async () => {
+  it('AC5: a project in no workspace: Run is disabled and the reason is visible text, said once on the page (T179 UX-23)', async () => {
     await renderView(undefined, undefined, { workspaces: { workspaces: [{ id: 2, name: 'acme', is_orphan: false, repos: ['/home/me/code/other'] }] } })
     const run = await screen.findAllByRole('button', { name: /^Run / })
     for (const button of run) expect(button).toBeDisabled()
-    expect(within(cards('Todo')[0]).getByText(NO_REPO)).toBeInTheDocument()
+    const lines = screen.getAllByText(NO_REPO)
+    expect(lines).toHaveLength(1)
+    expect(lines[0].closest('article')).toBeNull()
+    for (const button of run) expect(button).toHaveAccessibleDescription(NO_REPO)
     expect(NO_REPO).toBe('Add this repo to a workspace to run it')
   })
 
   it('AC5: a repo kept only in the orphan workspace does not count', async () => {
     await renderView(undefined, undefined, { workspaces: { workspaces: [{ id: 1, name: 'orphan', is_orphan: true, repos: ['/home/me/code/easy-personal'] }] } })
     await screen.findAllByRole('button', { name: /^Run / })
-    expect(within(cards('Todo')[0]).getByText(NO_REPO)).toBeInTheDocument()
+    expect(screen.getAllByText(NO_REPO)).toHaveLength(1)
+  })
+
+  it('T179 UX-23: in All projects the reason stays on the cards of the project it is about', async () => {
+    await renderView(undefined, undefined, { workspaces: { workspaces: [{ id: 2, name: 'acme', is_orphan: false, repos: ['/home/me/code/easy-ctx'] }] } })
+    everyone()
+    await screen.findAllByRole('button', { name: /^Run / })
+    const todo = cards('Todo')
+    expect(within(todo[0]).getByText(NO_REPO)).toBeInTheDocument() // easy-personal: in no workspace
+    expect(within(todo[2]).queryByText(NO_REPO)).toBeNull() // easy-ctx: runnable
+    expect(runIn(todo[2])).toBeEnabled()
+  })
+
+  it('T179 UX-23: app sessions off and no workspace repo: only the off line is said, no card reason', async () => {
+    stub(board, 200, { agentRun: { ...agentRun, enabled: false }, workspaces: { workspaces: [] } })
+    render(view())
+    const run = await screen.findAllByRole('button', { name: /^Run / })
+    expect(screen.getAllByText(new RegExp(OFF.slice(0, 20)))).toHaveLength(1)
+    expect(screen.queryByText(NO_REPO)).toBeNull()
+    for (const button of run) expect(button).toBeDisabled()
   })
 
   it('AC5: two workspace repos with the same folder name: Run is disabled and says so', async () => {
@@ -423,7 +454,7 @@ describe('Run button (T131)', () => {
     const fn = await renderView(undefined, undefined, { workspaces: two })
     await screen.findAllByRole('button', { name: /^Run / })
     expect(runIn(cards('Todo')[0])).toBeDisabled()
-    expect(within(cards('Todo')[0]).getByText(AMBIGUOUS)).toBeInTheDocument()
+    expect(screen.getAllByText(AMBIGUOUS)).toHaveLength(1) // T179 UX-23: said once, above the columns
     fireEvent.click(runIn(cards('Todo')[0]))
     await settle()
     expect(starts(fn)).toHaveLength(0)

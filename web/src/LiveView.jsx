@@ -889,7 +889,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
           </button>
         </div>
         {appSessions && apps !== null && (
-          <button type="button" className="primary" disabled={form !== null} onClick={() => openForm({})}>
+          <button type="button" className="solid" disabled={form !== null} onClick={() => openForm({})}>
             New session
           </button>
         )}

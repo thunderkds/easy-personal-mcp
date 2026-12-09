@@ -56,10 +56,9 @@ export default function CopyCommand({ repos }) {
 
   return (
     <div className="copy-command" data-testid="copy-command">
-      <p className="copy-command-title">Copy a Claude command</p>
       <div className="copy-command-row">
         <label htmlFor={`${id}-command`}>
-          <span>Command</span>
+          <span>Copy a Claude command</span>
           <select id={`${id}-command`} value={commandIndex} onChange={choose(setCommandIndex)}>
             {COMMANDS.map((c, i) => (
               <option key={c.label} value={i}>

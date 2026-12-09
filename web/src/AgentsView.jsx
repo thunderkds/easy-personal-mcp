@@ -407,7 +407,7 @@ function NewAccount({ onCreated }) {
           )}
         </div>
         <div className="actions">
-          <button type="submit" disabled={busy || name === '' || invalid}>
+          <button type="submit" className="solid" disabled={busy || name === '' || invalid}>
             {busy ? 'Creating…' : 'Create'}
           </button>
         </div>

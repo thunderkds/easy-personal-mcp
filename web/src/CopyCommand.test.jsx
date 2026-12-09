@@ -114,10 +114,11 @@ describe('CopyCommand (AC2)', () => {
   it('shows the command select and Copy, but no repo select, for one repo', () => {
     render(<CopyCommand repos={['/work/a']} />)
     expect(screen.getByText('Copy a Claude command')).toBeInTheDocument()
-    expect(screen.getByLabelText('Command')).toBeInTheDocument()
+    expect(screen.getByLabelText('Copy a Claude command')).toBeInTheDocument()
+    expect(screen.queryByText('Command')).toBeNull() // T179 UX-32: one label per control, not a title and a second label
     expect(screen.queryByLabelText('Repo')).toBeNull()
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
-    expect(within(screen.getByLabelText('Command')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+    expect(within(screen.getByLabelText('Copy a Claude command')).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'Start a session',
       'Continue the last session',
       'Verify',
@@ -137,7 +138,7 @@ describe('CopyCommand (AC2)', () => {
       ['Continue the last session', `cd -- '/work/a' && claude --continue`],
       ['Verify', `cd -- '/work/a' && claude "/verify"`],
     ]) {
-      pick('Command', label)
+      pick('Copy a Claude command', label)
       click(screen.getByRole('button', { name: 'Copy' }))
       await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(line))
     }
@@ -159,7 +160,7 @@ describe('CopyCommand (AC2)', () => {
     expect(status).toHaveTextContent('')
     click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(status).toHaveTextContent('Copied'))
-    pick('Command', 'Verify')
+    pick('Copy a Claude command', 'Verify')
     expect(status).toHaveTextContent('')
   })
 
@@ -211,7 +212,7 @@ describe('CopyCommand (AC2)', () => {
     )
     const one = screen.getByRole('region', { name: 'one' })
     const two = screen.getByRole('region', { name: 'two' })
-    pickIn(within(two), 'Command', 'Verify')
+    pickIn(within(two), 'Copy a Claude command', 'Verify')
     click(within(one).getByRole('button', { name: 'Copy' }))
     await waitFor(() => expect(within(one).getByTestId('copy-status')).toHaveTextContent('Copied'))
     expect(within(two).getByTestId('copy-status')).toHaveTextContent('')
@@ -276,7 +277,7 @@ describe('clipboard refused (AC3)', () => {
     render(<CopyCommand repos={['/work/a']} />)
     click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(expectFallback)
-    pick('Command', 'Verify')
+    pick('Copy a Claude command', 'Verify')
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.queryByText('Copy it with Ctrl+C.')).toBeNull()
   })

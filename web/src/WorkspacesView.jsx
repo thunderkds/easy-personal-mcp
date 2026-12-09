@@ -517,7 +517,7 @@ function WorkspaceForm({ workspace, data, act, onBack }) {
           </fieldset>
         </div>
         <div className="actions form-actions">
-          <button type="submit" disabled={act.locked}>
+          <button type="submit" className="solid" disabled={act.locked}>
             {pending ? 'Saving…' : 'Save'}
           </button>
           <button type="button" onClick={onBack} disabled={act.busy}>
@@ -568,6 +568,7 @@ function WorkspaceForm({ workspace, data, act, onBack }) {
 function WorkspaceCard({ workspace: w, data, act, onOpen, onNewSession, onContinue }) {
   const mine = data.connectors.filter((c) => c.workspace === w.name)
   const users = data.accounts.filter((a) => a.provider === 'claude' && a.workspaces?.includes(w.name)).map(accountName)
+  const canStart = Boolean(onNewSession) && w.repos.length > 0
   return (
     <section aria-label={w.name} data-orphan={w.is_orphan ? 'true' : undefined}>
       <div className="entry-head">
@@ -625,11 +626,12 @@ function WorkspaceCard({ workspace: w, data, act, onOpen, onNewSession, onContin
             </ul>
           )}
           <div className="actions">
-            <button type="button" onClick={onOpen} disabled={act.locked}>
+            {/* T179 UX-32: one main button on the card: New session, else Open */}
+            <button type="button" className={canStart ? undefined : 'primary'} onClick={onOpen} disabled={act.locked}>
               Open
             </button>
-            {onNewSession && w.repos.length > 0 && (
-              <button type="button" onClick={() => onNewSession(w.name)}>
+            {canStart && (
+              <button type="button" className="primary" onClick={() => onNewSession(w.name)}>
                 New session
               </button>
             )}
@@ -725,6 +727,7 @@ export default function WorkspacesView({ onNewSession, onContinueInApp }) {
           <div className="actions">
             <button
               type="button"
+              className="solid"
               disabled={act.locked}
               onClick={() => {
                 act.reset()

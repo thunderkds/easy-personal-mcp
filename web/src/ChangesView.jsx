@@ -415,7 +415,7 @@ export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = 
         <>
           <div className="picks">
             <label className="field">
-              Repository
+              Project
               <select value={source.key} onChange={(e) => setChosen(e.target.value)}>
                 {choices.map((c) => (
                   <option key={c.key} value={c.key}>
