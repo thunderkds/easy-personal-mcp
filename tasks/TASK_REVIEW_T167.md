@@ -213,3 +213,81 @@ Mode: auto
 Checks: tests `cargo test --workspace --no-fail-fast` — 1664 passed after the fix round (1663 on `21051c6b`), 1 failed (`edge_store_python_values`, worktree-only; passes on the main checkout's manifest); `npm test` — 2349 passed; leak check — 0 hits; reviews code-review (fresh reviewer, PASS on `21051c6b`, 2 P2 handled above), security-review (fresh reviewer's own pass, no finding); Supervisor `code-review` on `731286a2` (0 P0/P1; P2 stale `memory/decisions.md:57` "/api/live only" fixed; lane 15 files > 14 from the owner-ordered DDR/SPEC/PRD lines, warn only) and `security-review` on `main...731286a2` (no findings); real run `t167rig/run.sh` — printed `skills ['t167-live-skill']`, `agents ['t167-live-agent']`, 403/403/405 (auto-checked, not /verify)
 Memory: memory/learnings.md — "2026-12-09 — the store keeps no skill or sub-agent name; a live-tail real run needs a confirmed account and a line after start (T167)"; memory/MEMORY.md — its index line
 Not done: merge (yours); auto verify: after the second review
+
+---
+
+## Reviewer (second, on 3467e3cb)
+
+Reviewer: fresh context, commit `3467e3cb`, 2026-12-09. The `Skill` tool is not available to this agent, so I followed `skills/code-review/SKILL.md` and `skills/code-review/references/security-reviewer.md` by hand (always-on reviewers: correctness, testing, maintainability, standards; over-engineering; security-reviewer on the new data path). Scope: the whole `main...3467e3cb` diff (20 files), with the fix round `21051c6b..3467e3cb` read line by line (`flow_names.rs` +15, `workflow.rs` `is_type` now `pub`, DDR-0004, PROJECT_SPEC, PRD FR-081, `memory/decisions.md:57`, `memory/learnings.md`, `memory/MEMORY.md`). Read against `live.rs` (`Stream::name` 979-984, `agent_of` 1728-1745, `SUB_AGENT` 71, `MAIN_SESSION` 73), `workflow.rs` (`label_ok` 613-621, `is_type` 322-324, its other callers 328 and 562). Lane check (`scripts/lane_check.py`): `lane: C2, 15 files, 487 lines, EXCEEDS (files 15 > 14); unpredicted: PRD.md, PROJECT_SPEC.md, docs/ddr/0004-..., api.rs, api_tests.rs, flow_names.rs, lib.rs, FlowEditor.test.jsx, fixtures.js` (warn only; the DDR/SPEC/PRD lines are the owner-ordered amendment, the rest are the test and core files the guide's "Files to change" row allows by pattern). Startup-reads check: not applicable (the Supervisor wrote the change, DDR-0011). Real run: not repeated; the fix is one filter in a pure core function, covered by a core test.
+
+### Verification Command (run by me, in the worktree, on `3467e3cb`)
+
+```
+cargo fmt --check                                        -> ok
+cargo clippy --workspace --all-targets -- -D warnings    -> Finished, no warning
+cargo test --workspace --no-fail-fast                    -> passed 1664, failed 1 (sum of every "test result" line)
+    failed: workspaces_parity::edge_store_python_values  (the known hidden-folder worktree failure)
+    flow_names tests: 6 (was 5); the new one is the_live_tails_placeholder_agent_names_are_no_sub_agent_type
+cargo test --manifest-path <main checkout>/rust/Cargo.toml -p easy-personal-core --test workspaces_parity edge_store_python_values
+                                                         -> test edge_store_python_values ... ok; 1 passed; 0 failed
+env -u CLAUDE_CONFIG_DIR <main>/rust/parity/.venv/bin/python parity/leak_rust.py   (from rust/, via a script file)
+                                                         -> leak check: 0 hits over 42 canaries, 1623 surfaces, 3339102 bytes; exit 0
+(cd web && npm test)                                     -> Test Files  63 passed (63); Tests  2349 passed (2349)
+(cd web && npm run build)                                -> built; only the usual chunk-size warning; git status --short empty after
+```
+Same numbers as the Supervisor's fix-round claim (1664 passed, 1 known failure). The one failure passes in the main checkout, so it is not caused by this diff. Note for the record: my first `cargo test` run, started detached with `nohup`, hung on the pty tests of `term_session` (no controlling terminal); the rerun under the tool's own background runner passed them. That is an environment effect of how I started it, not a defect of the diff.
+
+### Checks on the fix round
+
+- `sub-agent` placeholder (first review's P2): fixed. `add()` skips an `agents` name that `workflow::is_type` refuses (`sub-agent`, `main session`) at the one place every source goes through (kit, live label, live `agent`, so also the store if it ever held one). `is_type` is the same function that decides whether a stream can match a step (`workflow.rs:328`, `:562`), so an option the editor offers is one a step can match. `main session` would already fail `label_ok` (space); `sub-agent` was the real leak and is now cut. The test feeds all three paths (stream `sub-agent`, stream `main session`, an `Agent` call labelled `sub-agent`) and asserts the agents list equals the kit-only list; it was red before the fix per the Supervisor's record, and I read that it would be (the third and first calls reach `add("agents", "sub-agent", ..)`). Filtering only the `agents` kind is right: a Skill or command called `sub-agent` is a real name.
+- The visibility change (`is_type` now `pub`) widens nothing that matters; same family as `label_ok` and `SIGNAL_KINDS` already noted as P3 in the first review.
+- DDR-0004 amendment against the code: the amendment says the route sends the `Skill` skill, the `Agent`/`Task` sub-agent type, the Bash first word and the stream's sub-agent type of the live tail's buffered events, each past the FR-081 pattern and the secret check, de-duplicated, no session, time, project or count, never stored. The code does exactly that: `flow_names.rs:49-62` maps `label` by `tool` (Skill / Agent or Task / Bash) and takes `agent`; `kept()` (91-101) applies `label_ok` (which is FR-081's pattern, `workflow.rs:613-621`) then `looks_secret`; the body is five arrays of strings, no counts (counts only order the cap, then the list is sorted). Two things the amendment does not name, both already allowed by earlier decisions and not widenings: the live events' own tool names (`add("tools", tool, 1)`, the tool name is metadata the store already holds) and the store's own `tool_signals` `bash` words. The MCP label (`server` and `tool` split) is not read; only the full tool name is. "Never in the store, logs, MCP or CLI": the route handler holds the names only in the answer; no log call, no write. Match: pass.
+- PROJECT_SPEC (Critical Constraints line, `PROJECT_SPEC.md:126`) and `memory/decisions.md:57` say the same as the DDR (labels widened to bare de-duplicated names on `GET /api/kit/flow-names`); the stale "/api/live only" wording of `decisions.md:57` is fixed. PRD FR-081 matches in substance ("buffered events ... bare, de-duplicated names (no session, time or count)").
+- Stale-reference sweep (the fact "labels are on `/api/live` only"): remaining hits are DDR-0004's own Decision paragraph line 20 (the amendment follows it below, so history reads correctly), `tests/leak/canaries.py:66` (comment of the Python app's leak suite, whose app has no such route), and DDR-0005/other tasks' own routes. No other stale text. One real gap is in the P2 table below (FR-120).
+- Memory files (`memory/MEMORY.md`, `memory/learnings.md`) are the Supervisor's own to write; the entry reads true against the code (store kinds `bash`/`domain`, filter with `is_type`).
+
+### Findings
+
+#### P0 - Must Fix
+None.
+
+#### P1 - Should Fix
+None.
+
+#### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `PRD.md` | 222 (FR-120) | The amendment, FR-081, PROJECT_SPEC, `rust/README.md:112` and the code comments all point to "FR-120" as the home of `GET /api/kit/flow-names`, but FR-120's text (changed by T166 only) still says each list field "offers the values the flows already hold to pick". It names neither the route nor the kit's, live tail's and store's names. FR-081 now cites a requirement that does not describe the route, and the requirement text no longer matches the editor (it offers more). Not a code defect; a stale requirement, which the Supervisor's own stale-reference sweep rule (T259) counts as P2 | 90 | Add one clause to FR-120 (`... plus the names the app has seen: the kit's, the store's tools and shell commands, the live tail's skills and sub-agent types, `GET /api/kit/flow-names``), same line, no new FR. PRD.md is already in this diff |
+| `rust/crates/core/src/flow_names.rs`, `live.rs` | 39-63, 1675 | Carried from the first review (accepted by the Supervisor and the owner, DDR widened): skills and sub-agent types come only from the live buffer, empty after every restart and after 2000 events. The decision and the README say so. Listed so the accepted gap stays visible; not a finding against this round | 85 | None for this merge; keep the ingest task (new `tool_signals` kinds, parity goldens) on the cut list |
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `rust/parity/leak_rust.py` | 266 | The Rust leak check has no planted live-label canary (`LIVE_LABELS` of the Python suite has no Rust counterpart; `grep` finds none in `leak_rust.py`), so the amendment's "never reaches the store, logs, MCP or CLI" for the labels the new route now exposes is held by code reading and the route's own tests, not by a leak-suite plant. This was already so for `/api/live` before T167; the new route only adds one more place the same labels live | 75 | Optional follow-up: plant a Skill/Agent label and a never-read input field (`prompt`) in the leak rig's live transcript and assert the label is on `/api/live` and `/api/kit/flow-names` only, the prompt nowhere |
+
+P0 0, P1 0, P2 2 (one new, one carried and accepted), P3 1 (plus the three P3 of the first review, accepted).
+
+### Security review (own pass on the fix round and the whole data path, security-reviewer.md rules)
+
+| Lead | Boundary / resource / result | Verdict |
+|---|---|---|
+| A page or process without the token reads the names | no token or foreign `Origin` to `/api/kit/flow-names` | rejected: guarded router; `flow_names_is_guarded_and_get_only` and `leak_rust.py` GUARD_CALLS (403, 403; the store not opened) pass again in my run |
+| A name from a session carries a secret or a path | model/tool-supplied label reaches an API body | rejected: every name from every source passes `label_ok` (charset, 64 max, no `/`, space, `=`) then `looks_secret`; the filter added in this round runs first and only removes names |
+| Store write or SQL injection | the route touches the store | rejected: `open_checked` (read-only), two static `SELECT`s, no bound input; store bytes compared before and after in a test |
+| Error text leaks a path or SQL | body of a failure | rejected: fixed `UNREADABLE` / `store_failure` text; `NoStore`/`NoHome` are 200 with the kit's names |
+| Data exposure by the widening | labels (skills, sub-agent types, first words) now on a second guarded route | note, not a finding: the owner decided it (2026-12-09), the DDR is amended, the answer has no session, time, project or count and goes to the guarded local page only |
+| DoS | an event buffer or a store of any size | rejected: 5 x 200 names at most; the live buffer is bounded (2000) and cloned under a short lock; the store scan is a P3 of the first review (accepted) |
+
+No security finding and no `needs_validation` lead.
+
+### Acceptance Criteria evidence (unchanged by the fix round, re-checked)
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1 | five sorted, distinct, at most 200 lists, store kinds plus the kit's names | pass (recorded deviation: skills/agents from the live buffer, owner-accepted) | `flow_names` tests (6 pass); route tests pass |
+| 2 | only names that pass the character rule; secret-looking left out; placeholders no longer offered | pass | `kept()`, `add()`; test for `sub-agent` / `main session`; first-review tests |
+| 3 | read-only, guarded | pass | route tests, leak check |
+| 4 | editor merges names; failed load silent | pass | `npm test` 2349 passed (unchanged by the fix round) |
+| 5 | `leak_rust.py` knows the route | pass | `API_CALLS` and two `GUARD_CALLS`; 0 hits |
+
+Verdict: PASS (no P0 or P1. The first review's `sub-agent` P2 is fixed and tested. The amendment text in DDR-0004, PROJECT_SPEC, FR-081 and `decisions.md:57` matches what the code sends. One new P2 for the Supervisor: FR-120's text does not mention the route that three documents cite it for; a one-clause edit)
