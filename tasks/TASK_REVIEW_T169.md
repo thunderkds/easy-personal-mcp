@@ -204,7 +204,11 @@ Verification Command: pass (63 files, 2353 tests, build ok). Real run at 1280 an
 | review | ☑ pass | fresh reviewer PASS on `958b169b` (0 P0, 0 P1, 0 P2, 5 P3), commit `3eb8b9e9`; Supervisor code-review 0 P0/P1/P2, 1 P3 (the same stub leak as reviewer P3 5) |
 | Verification Command | ☑ pass | `Tests  2353 passed (2353)`, build ok, on `048d3b59` (Supervisor) and `958b169b` (reviewer) |
 | ux-evaluate | ☑ pass | 12 pass at 375 and 1280, Supervisor and reviewer each |
-| verify | ☐ | |
+| tests | ☑ pass | `(cd web && npm test && npm run build)` on `048d3b59`: `Test Files  63 passed (63)`, `Tests  2353 passed (2353)`, `✓ built`; reviewer on `958b169b`: the same counts, `✓ built in 278ms` |
+| UI: Visual regression | ☑ N/A | no easy-ui companion run; screenshots at 375 and 1280 read by the Supervisor and the reviewer (ux-evaluate 12 pass) |
+| UI: Design-system compliance | ☑ N/A | no design system for the page; existing tokens and button classes only (`solid`, `danger`), checked in the screenshots |
+| UI: Responsiveness | ☑ N/A | no easy-ui companion run; real run at 375 and 1280: no sideways scroll, every picker and bar button 44 px at 375 |
+| verify | ☑ pass | auto-run by hook, session c9c6dd69-6e47-4d0c-be4e-3350a1798dfc, commit a9e23814a421097ae9bd907ca7d339d3da09864a, log .claude/verify-runs/T169-a9e23814a421.log — pass; done not moved: Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; Gate 5: no test run in memory/event-trace/T169.jsonl |
 
 ## Auto decisions
 
@@ -222,3 +226,4 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 
 Memory: `memory/learnings.md` entry "a jump to a form section needs scrollIntoView, not focus alone; two equal primaries in an empty state (T169)".
 Not done: `companion-setup`, `settings-setup` (Stage 1 one-time setup, skipped in auto mode, rule 5); `rust/README.md:111` (review P3 1).
+Paused: done not moved — the verify result is not confirmed by its run record (the merge gate's rule); Gate 5: the tests row is not `☑ pass` with pasted output; Gate 6: the `UI: Visual regression` row is blank; Gate 6: the `UI: Design-system compliance` row is blank; Gate 6: the `UI: Responsiveness` row is blank; Gate 5: no test run in memory/event-trace/T169.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: auto verify slot; report incomplete: Not done: merge
