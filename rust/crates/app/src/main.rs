@@ -27,6 +27,7 @@ mod legacy;
 mod live_feed;
 mod mcp;
 mod mcp_http;
+mod jobs_routes;
 mod note_routes;
 mod permission_suggestions;
 mod sampler;

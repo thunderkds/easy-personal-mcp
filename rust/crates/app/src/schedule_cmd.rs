@@ -101,7 +101,7 @@ fn say(text: &str) -> Result<(), String> {
 /// `XDG_CONFIG_HOME` (empty counts as unset, like Python's `or`), else `$HOME/.config`, then `systemd/user`. Python
 /// reads the passwd entry when `HOME` is unset; like `ingest` this asks for the variable instead. A `.` part is
 /// dropped as `Path` does (`./rel` is `rel`).
-fn unit_dir() -> Result<PathBuf, String> {
+pub(crate) fn unit_dir() -> Result<PathBuf, String> {
     let non_empty = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     let base = match non_empty("XDG_CONFIG_HOME") {
         Some(base) => PathBuf::from(base),

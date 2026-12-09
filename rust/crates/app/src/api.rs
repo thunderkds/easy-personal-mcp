@@ -38,6 +38,7 @@ use crate::alerts::Shared as Alerts;
 use crate::answer_bridge::{self, Bridge, SocketCell};
 use crate::brain_routes::{self, Brain};
 use crate::live_feed::{LIVE_PATH, SharedTail, SseBody, resume_id};
+use crate::jobs_routes::{self, Jobs};
 use crate::note_routes::{self, Note};
 use crate::session_procs;
 use crate::{connector_writes, flows, hooks_cmd, legacy, session_names, sync_apply, writes};
@@ -125,6 +126,8 @@ pub struct Api {
     pub(crate) brain: Arc<Brain>,
     /// Where easy-note is, for the Note button's route (T164, `note_routes.rs`).
     pub(crate) note: Arc<Note>,
+    /// The user unit folder and the tools of the scheduled jobs the app makes (T172, `jobs_routes.rs`).
+    pub(crate) jobs: Arc<Jobs>,
 }
 
 impl Api {
@@ -146,6 +149,7 @@ impl Api {
             socket: Arc::default(),
             brain: Arc::new(Brain::system()),
             note: Arc::new(Note::system()),
+            jobs: Arc::new(Jobs::system()),
         }
     }
 
@@ -160,6 +164,13 @@ impl Api {
     #[cfg(test)]
     pub(crate) fn with_note(mut self, note: Note) -> Self {
         self.note = Arc::new(note);
+        self
+    }
+
+    /// Another unit folder and tool search for the scheduled jobs (a test gives fakes on its `PATH`).
+    #[cfg(test)]
+    pub(crate) fn with_jobs(mut self, jobs: Jobs) -> Self {
+        self.jobs = Arc::new(jobs);
         self
     }
 
@@ -340,7 +351,16 @@ pub fn routes() -> Router<Api> {
         )
         .route("/api/sync", get(sync_plan).post(sync_apply::sync_apply))
         .route("/api/dirs", get(dirs))
-        .route("/api/jobs", get(jobs))
+        .route("/api/jobs", get(jobs_routes::list).post(jobs_routes::create))
+        .route("/api/jobs/preview", post(jobs_routes::preview))
+        .route(
+            "/api/jobs/{id}",
+            put(jobs_routes::edit).delete(jobs_routes::delete),
+        )
+        .route("/api/jobs/{id}/pause", post(jobs_routes::pause))
+        .route("/api/jobs/{id}/resume", post(jobs_routes::resume))
+        .route("/api/jobs/{id}/run", post(jobs_routes::run))
+        .route("/api/jobs/{id}/output", get(jobs_routes::output))
         .route("/api/brain", get(brain_routes::get))
         .route("/api/brain/state", post(brain_routes::state))
         .route("/api/brain/request", post(brain_routes::add))
