@@ -238,3 +238,54 @@ None.
 | UX-30 | partly: Signals fold as written; Save bar still covers a focused `Signals (optional)` summary at 375 (P1-1). Height note of the Supervisor confirmed (Easy kit copy 7578 px at 1280, 12657 px at 375; every Easy kit step holds signals) |
 
 Verdict: FAIL
+
+---
+
+## Supervisor's fixes after review 1 (`7e624485`, FAIL)
+
+Code commit `d9b3bb05`. Test first: the two changed tests (summary is a focused region, not `role="alert"`; Step name and Parts hints
+hold the character rule) run against `7e624485`: `Tests  2 failed | 30 passed (32)`; on `d9b3bb05` the full Verification Command:
+`Test Files  63 passed (63)`, `Tests  2332 passed (2332)`, `npm run build` exit 0, `git status --short` clean.
+
+| Finding | Fix |
+|---|---|
+| P1-1 Signals `<summary>` under the Save bar | `app.css`: `scroll-margin-bottom: 8rem` now covers `summary` too |
+| P1-2 summary links 20 px tall | `app.css`: `.flow-problems a` `inline-flex`, `min-height: 44px` |
+| P2-1 FR-120 stale | `PRD.md` FR-120: start choice, move up/down, hints and the checks before Save |
+| P3-1 character rule only under Flow name | Step name and Parts hints carry it (`HINT` in `FlowEditor.jsx`) |
+| P3-2 summary re-announced on every change | the summary is `role="region"` named by its heading, focused after a failed Save (announced once) |
+
+Real run on `d9b3bb05` (rebuilt rig, same safety rules; the first rig folder was removed during review 1): real Tab through every
+control of the Easy kit start (all 6 Signals folds open) and of the Blank form, at 1280 and 375: **0** focused controls under the Save
+bar; summary links `44,44` px at both widths; the link still focuses its field and keeps the hash.
+
+The guide's AC 4 wording ("at the top as today") is for the owner: the server's line stays in the sticky Save bar, as today (both reviewers agree).
+
+## Demonstration
+
+- **BEFORE** (`main` `cec2d4db`, its page built in the scratchpad with `vite build`, the same safe rig, port 19444): New flow opens
+  straight on the form, focus in Flow name, 0 start radios; 9 fields, 0 with a hint holding an example, 0 section headings; an empty
+  Save is sent to the server, the only answer is its line `flow flow: name is missing or not valid` in the Save bar, and the focus is
+  lost (`BODY`). Both widths the same.
+- **AFTER** (`d9b3bb05`): New flow asks "How do you want to start?" (Blank, or Easy kit / Plain prompts / own flows), Down + Enter
+  starts from Easy kit as "Easy kit copy"; an intro and sections 1–4; every field has a hint with "e.g."; an empty Save sends nothing
+  and focuses "Fix 2 things before saving" with links to the fields; Move up/down; Signals folded unless set.
+- **DELTA**: a start choice and a guided form (owner: "it looks no direction now"); client checks for 3 gaps before any write;
+  saved body unchanged (AC 6).
+- **WITNESS**: `FlowEditor.test.jsx` "Guided New flow (T168)" (10 tests), the Supervisor's and reviewer's real Chrome runs above.
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone (no Debate), each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | The server's refusal stays in the sticky Save bar | RULE | AC 4 says "as today"; today it is there, always in view; both reviewers read it so |
+| 2 | Start from a flow = `firstDraft('copy', …)`, title stays "New flow" | CITATION | AC 1: "fills the form as Copy does today" |
+| 3 | Signals fold open state fixed per step at start (`showSignals`) | SAFER OPTION | a re-render must never close a fold the owner opened, or one with focus inside |
+| 4 | Checks before Save are only the three the guide names | RULE | Simplicity First; the server stays the validator for the rest |
+| 5 | Gate ends naming no step are blanked in `firstDraft` | CITATION | guide edge case "own flow with gates whose steps are missing" |
+| 6 | Fix all five review findings now, then a new review | RULE | P1 blocks merge; any change after a review needs a new review |
+| 7 | UX-30: the Easy kit copy stays long (all its steps hold signals) | RULE | the guide's UX-30 acceptance is met as written; not narrowed, reported here for the owner |
