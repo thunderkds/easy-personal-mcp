@@ -71,3 +71,104 @@ Screenshots read (scratchpad `t180rig/shots/`): `before-graph-375.png`, `before-
 
 New finding noticed, not fixed (cut list): an open gate panel can cover a pill on the next edge (`after-long-1280.png`, the panel of the
 first gate covers "2 gates"); the panel closes on Escape, a blur or a second tap. Panel placement is outside this ticket.
+
+---
+
+## Reviewer
+
+Reviewer: fresh context, 2026-12-09, on `b061b1b3` (diff `main...b061b1b3`)
+
+Role file: `agents/qa-expert.md` does not exist (agents/ holds backend, common-infrastructure, frontend, qa); `agents/frontend.md` plus the guide were used.
+`memory/codebase-map.md` does not exist (not a blocker; blast radius taken from the diff: `WorkflowView.jsx` and its test). The `Skill` tool is not available
+in this reviewer context, so `code-review` and `ux-evaluate` were followed by hand from their steps (diff read in full, screenshots taken and read, baseline checks judged).
+
+### Verification Command (real output)
+
+`(cd web && npm test && npm run build)`, run by the reviewer on the worktree at `b061b1b3`:
+
+```
+ Test Files  63 passed (63)
+      Tests  2356 passed (2356)
+../src/easy_personal/dashboard/static/assets/index-CghALIpG.js                              575.94 kB │ gzip: 172.33 kB
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 1.43s
+```
+
+Exit 0 for both. The chunk-size warning is the usual one. `git status` stayed clean after the build (the static folder is ignored).
+
+### Scope
+
+Diff `main...b061b1b3`: `web/src/WorkflowView.jsx` (+10/-11 net in the file: `shortText` and `PILL_CHARS` gone, `PILL_ROOM`/`ROW_GATE`, per-row `top`, hint text),
+`web/src/WorkflowView.test.jsx` (one test changed, three added), `PROJECT_KANBAN.md` (row moved, Supervisor), `tasks/TASK_REVIEW_T180.md`.
+No `rust/`, `src/`, `app.css`, hook or settings file touched. The guide predicted an `app.css` change; none was needed (the 3-line clamp was already there), and the Supervisor says so.
+Pin-test pre-flight: the one pinned text that changed on purpose is the pill test (it pinned the cut); it is listed in the Supervisor's part. Nothing else pinned `shortText`/34 chars/"hover it to see who" (grep of `web/src` and `web/test`).
+
+### Acceptance criteria
+
+| # | Criterion | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Gate labels show full text (wrapped, or full on tap/focus), never overlap a step box or line, at 375 and 1280 | pass | Easy kit "Ready for Review starts the reviews" shows whole in its pill at both widths (`.../shots/Easy-kit-375.png`, `Easy-kit-1280.png`); measured over 8 pills (4 kit, 4 own, both widths): 0 card overlaps (start, step and end cards), each pill touches only its own edge's line (the label sits on its edge by design), 0 outside the graph. A 110-character own gate and an unbroken 70-character token are clamped to 3 lines with "…" (52 px), and a tap opens the panel with the whole text (`panel@375`, `panel@1280` = the full sentence). A "2 gates" pill: 0 overlaps. |
+| 2 | The hint says "tap or hover" | pass | Page text at 375 and 1280: "Pick a flow. A highlighted step has an agent working now; tap or hover it to see who." (`top-375.png`); a tap on a step opens its panel ("No agent working now.") at 375 and 1280. |
+| T1 | each finding fixed or "not reproduced" | pass | UX-26 and UX-27 fixed; the "before" images are the Supervisor's (not re-shot by the reviewer, the reviewer judged the after state). |
+| T2 | a page test pins each criterion | pass | whole-text test, two "never puts a gate pill on a card" tests (two columns, one column; the second also pins the unchanged row gap with no gate and the wider gap with one), hint test. |
+| T3 | existing page tests pass | pass | 2356 of 2356 (see above). |
+| T4 | every tab at 375: `scrollWidth` 375, no target under 44px | pass | Measured on all 15 pages (Live, Brain, Watch, Board, Changes, Scheduled, Memory, Usage, Warnings & plan, Kit, Workflow, Workspaces, Agents, First run, Settings): `scrollWidth` 375 and 0 `main` targets under 44 px on each (empty store, so empty states only). |
+
+### Real run (reviewer's own rig)
+
+Rig folder: `/tmp/claude-1000/s/965164302121/scratchpad/reviewer-t180-k7q2/` (own folder, DevTools port 9627; the other rig on 9583 was left alone and still listens).
+A copy of `rust/target/debug/easy-personal-rs serve --no-ingest --static-dir <worktree>/src/easy_personal/dashboard/static` under `env -i` with `HOME` = rig `home`, an empty
+`EASY_PERSONAL_AGENT_ROOT`, `EASY_PERSONAL_HOME` = rig `eph` holding a copy of `rust/parity/store-v11.sqlite`, `PATH=/usr/bin:/bin`; the page was the worktree build made by the
+Verification Command above. Headless Chrome 158 under the same `env -i`, its own `--user-data-dir`, driven over CDP (node, no library). The real `easy-brain` was never run.
+An own flow "Long gates" (5 steps; gates: 110 characters, two on one edge, a 70-character unbroken token, one trailing) was saved by `PUT /api/kit/flows/long-gates` into the rig's temp home only.
+No pre_bash hook refusal happened; every step ran from script files. Server and Chrome stopped at the end (ports 38019 and 9627 closed).
+
+| Check | 375 | 1280 |
+|---|---|---|
+| Easy kit: columns, graph height | 1 col, 992 px | 2 cols, 496 px |
+| Easy kit: 4 pills, card overlaps / foreign edges / clipped text | 0 / 0 / none | 0 / 0 / none |
+| Long gates: 4 pills, card overlaps / foreign edges | 0 / 0 | 0 / 0 |
+| Long gates: clamped (3 lines + "…") | the 110-character gate and the unbroken token only | same |
+| card-on-card overlaps | 0 | 0 |
+| `scrollWidth` vs viewport | 375 / 375 | 1265 / 1280 (page scrollbar width) |
+| tap on the long gate: panel text | whole sentence | whole sentence |
+
+### ux-evaluate (rerun, 375 and 1280)
+
+The guide's two UI rows and the nine baseline checks, judged on the Workflow screen. Screenshots (all read) in `/tmp/claude-1000/s/965164302121/scratchpad/reviewer-t180-k7q2/shots/`:
+`top-375.png`, `Easy-kit-375.png`, `Easy-kit-1280.png`, `Long-gates-375.png`, `Long-gates-1280.png`, `Long-gates-panel-375.png`, `Long-gates-panel-1280.png` (the panel shots were taken, not judged beyond the panel text).
+
+| # | Row / check | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|
+| R1 | read a gate: full text, nothing overlaps | 375 / 1280 | pass | `Easy-kit-375.png`, `Easy-kit-1280.png`, `Long-gates-*.png` | "No TASK_GUIDE, no Stage 3", "Ready for Review starts the reviews", "Reviews before verify", "Verify passes before merge" read whole; each pill sits in its own gap with clear space above and below; the own long gates end in "…" and open whole on tap |
+| R2 | see who works on a step: tap, the hint said so | 375 | pass | `top-375.png` | hint reads "tap or hover it to see who"; a tap opens the step panel |
+| B-a | one primary action in view | 375 / 1280 | pass | `top-375.png`, `Easy-kit-1280.png` | "New flow" is the one filled accent button, in view at both (not changed by the diff) |
+| B-b | hierarchy | 375 / 1280 | pass | `top-375.png` | title, hint, picker, actions, graph |
+| B-c | spacing, no clipped label | 375 / 1280 | pass | all | gaps are 136 px centre to centre into a row with a gate, 112 px otherwise: visibly uneven but deliberate and each gate has room (P3-1); the only clip is the deliberate clamp |
+| B-d | targets at least 44x44 | 375 | pass | measured | pills 124x52, step cards 200x68; 0 `main` targets under 44 px on all 15 pages |
+| B-e | readable text | 375 / 1280 | pass | `Easy-kit-375.png` | pill text is the mono label size on a dark box, readable; it is the existing token, unchanged |
+| B-f | states | 375 / 1280 | pass | `Long-gates-*.png` | not touched by the diff; the graph and panel states show |
+| B-g | feedback after action | 375 / 1280 | pass | `Long-gates-panel-*.png` | a tap opens the panel with the text |
+| B-h | 375 designed for the phone | 375 | pass | `Easy-kit-375.png`, `Long-gates-375.png` | one column, `scrollWidth` 375, no clipped control |
+| B-i | one visual language | 375 / 1280 | pass | all | existing tokens only; no CSS touched |
+
+ux-evaluate: 12 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass
+
+### Findings
+
+**P0**: none.
+
+**P1**: none.
+
+**P2**: none.
+
+**P3**
+- P3-1 `web/src/WorkflowView.jsx:175-177`: the row gap is now 112 px or 136 px depending on a gate, so the column of cards at 375 has uneven spacing (visible in `Easy-kit-375.png`: Stage 2 to 3 is wider than Stage 1 to 2). Deliberate and needed for the pill; no action, noted for the B-c look.
+- P3-2 `web/src/WorkflowView.test.jsx:393-401`: the new tests prove "no gate pill on a card" and one-column spacing, but nothing pins "a pill touches no line other than its own" (the guide's AC 1 says "line"). Measured true in the real run for the kit and the own flow; a page test cannot draw the SVG path, so this is a real-run check only. No action.
+- P3-3 `web/src/WorkflowView.jsx:484`: the hint says "tap or hover" on a desktop too (acceptable by the guide's "or the word that matches the device"); a device-specific word would need a media query in JS, which the guide does not ask for. No action.
+- P3-4 (carried from the Supervisor, pre-existing, out of scope): an open step or gate panel can sit on top of a neighbouring pill; the panel closes on Escape, a blur or a second tap. Not re-judged.
+- P3-5 process: the guide predicted an `app.css` change; none was made. Correct and recorded by the Supervisor; the guide's "Files to Change" row for `app.css` is simply unused.
+
+Not re-run by the reviewer: the "before" screenshots on `4a4b42bd` (the Supervisor's images are the only evidence for the before state; the reviewer judged the after state at `b061b1b3`).
+
+**Verdict: PASS** (0 P0, 0 P1, 0 P2, 5 P3)
