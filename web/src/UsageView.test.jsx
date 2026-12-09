@@ -410,6 +410,8 @@ describe('widgets (HUN-83)', () => {
     expect(card.textContent).not.toMatch(/\$0/)
     expect(within(card).getByText('no previous data')).toBeInTheDocument()
     expect(within(card).getByRole('img').getAttribute('aria-label')).toContain('mystery-model')
+    expect(within(card).getByRole('img').getAttribute('aria-label')).toContain('price not known for mystery-model') // T177 UX-20: the screen-reader text too
+    expect(within(card).getByRole('img').getAttribute('aria-label')).not.toContain('abstained')
   })
 })
 
