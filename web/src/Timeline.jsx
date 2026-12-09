@@ -85,7 +85,7 @@ export default function Timeline({ data }) {
   const { shown, toggle } = useTopN(data.sessions)
   const periodTokens = data.sessions.reduce((sum, s) => sum + totalTokens(s), 0)
   return (
-    <section aria-labelledby="h-timeline">
+    <section className="card" aria-labelledby="h-timeline">
       <h2 id="h-timeline">{`Session timeline (${data.sessions.length})`}</h2>
       <p className="muted">
         Each chart spans one session from start to end. Bars show tokens per message over time; shaded bands are

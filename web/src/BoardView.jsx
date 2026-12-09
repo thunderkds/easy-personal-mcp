@@ -16,6 +16,7 @@ const loadRun = () => Promise.all([getAgentRun(), getJson('/api/workspaces')]).t
 // The kit's own status names, in board order (FR-038).
 const COLUMNS = ['Todo', 'In Progress', 'Ready for Review', 'Done', 'Closed (will not do)', 'Blocked']
 const COLLAPSED = 'Done'
+const SHOWN = { 'Closed (will not do)': 'Closed, will not do' } // T179 UX-23: a column name the count's brackets can follow
 const PREVIEW = 5
 const TONES = 4 // project dot colours, see .project-dot in app.css
 
@@ -96,12 +97,14 @@ function summarize(listed, now) {
   return `${plural(listed.length, 'project')} with a board · ${fmt(synced.length)} synced${pull}`
 }
 
-function RunButton({ task, title, run, onStarted }) {
+/** `quiet`: the reason is said once on the page (T179 UX-23), so the card holds only the button. */
+function RunButton({ task, title, run, onStarted, quiet }) {
   const notify = useNotify()
   const [busy, setBusy] = useState(false)
   const open = useRef(false) // one request at a time: a second click while one is out is dropped
   const target = repoFor(task.project, run.workspaces)
   const off = !run.agentRun.enabled
+  const describedBy = off ? 'board-run-off' : target.reason && quiet ? 'board-run-reason' : undefined
   const start = async () => {
     if (open.current || off || target.reason) return
     open.current = true
@@ -127,15 +130,16 @@ function RunButton({ task, title, run, onStarted }) {
   }
   return (
     <div className="board-run">
-      <button type="button" className="primary" aria-label={`Run ${task.id}`} aria-describedby={off ? 'board-run-off' : undefined} disabled={busy || off || Boolean(target.reason)} onClick={start}>
+      <button type="button" className="primary" aria-label={`Run ${task.id}`} aria-describedby={describedBy} disabled={busy || off || Boolean(target.reason)} onClick={start}>
         {busy ? 'Starting…' : 'Run'}
       </button>
-      {target.reason && <span className="muted board-reason">{target.reason}</span>}
+      {target.reason && !off && !quiet && <span className="muted board-reason">{target.reason}</span>}
     </div>
   )
 }
 
 function Card({ task, showProject, run, onStarted }) {
+  // One project open: every card has the same reason, said once above the columns; All projects: each card says its own.
   const id = `board-${task.pi}-${task.id}`
   const title = plain(task.title)
   return (
@@ -152,7 +156,7 @@ function Card({ task, showProject, run, onStarted }) {
             {task.board && <span className="chip board-kind">{task.board}</span>}
           </p>
         )}
-        {run && RUNNABLE.includes(task.status) && <RunButton task={task} title={title} run={run} onStarted={onStarted} />}
+        {run && RUNNABLE.includes(task.status) && <RunButton task={task} title={title} run={run} onStarted={onStarted} quiet={!showProject} />}
       </article>
     </li>
   )
@@ -163,7 +167,7 @@ function Column({ status, tasks, showProject, run, onStarted }) {
   const [all, setAll] = useState(false)
   const collapsible = status === COLLAPSED
   const shown = !collapsible ? tasks : !open ? [] : all ? tasks : tasks.slice(-PREVIEW)
-  const title = `${status} (${fmt(tasks.length)})`
+  const title = `${SHOWN[status] ?? status} (${fmt(tasks.length)})`
   const headingId = `board-col-${status.replace(/\W+/g, '-')}`
   return (
     <section className="board-column" aria-labelledby={headingId}>
@@ -223,6 +227,7 @@ function Board({ projects, gone, run, onStarted, onOpenSettings }) {
   const tasks = flatten(listed).filter((t) => everyone || t.pi === Number(choice))
   const abstained = (everyone ? listed : current ? [current] : []).reduce((n, p) => n + p.abstained, 0)
   const names = labels(listed)
+  const reason = run && run.agentRun.enabled && current ? repoFor(current.project, run.workspaces).reason : undefined
   return (
     <>
       {listed.length === 0 ? (
@@ -233,7 +238,7 @@ function Board({ projects, gone, run, onStarted, onOpenSettings }) {
             {summarize(listed, now)}
           </p>
           <label className="board-filter">
-            project
+            Project
             <select value={choice} onChange={(e) => setPicked(e.target.value)}>
               {listed.map((p, i) => (
                 <option key={p.project + i} value={String(i)}>
@@ -262,6 +267,11 @@ function Board({ projects, gone, run, onStarted, onOpenSettings }) {
               Open Settings
             </button>
           )}
+        </p>
+      )}
+      {reason && current.tasks.some((t) => RUNNABLE.includes(t.status)) && (
+        <p className="muted" id="board-run-reason">
+          {reason}
         </p>
       )}
       {listed.length > 0 && (

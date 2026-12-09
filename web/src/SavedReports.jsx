@@ -136,7 +136,7 @@ export default function SavedReports({ command, waiting = false, reloadKey = 0 }
   const state = useLoad(getReports, [reloadKey])
   const [open, setOpen] = useState(null) // the id of the one open report
   return (
-    <section aria-labelledby="h-saved-reports" className="saved-reports">
+    <section aria-labelledby="h-saved-reports" className="saved-reports card">
       <h2 id="h-saved-reports">Saved reports</h2>
       {state.status === 'loading' && !waiting && <Loading label="Loading saved reports" />}
       {state.status === 'error' && <p className="error">Could not load saved reports: {state.message}</p>}

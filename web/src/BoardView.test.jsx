@@ -454,7 +454,7 @@ describe('Run button (T131)', () => {
     const fn = await renderView(undefined, undefined, { workspaces: two })
     await screen.findAllByRole('button', { name: /^Run / })
     expect(runIn(cards('Todo')[0])).toBeDisabled()
-    expect(within(cards('Todo')[0]).getByText(AMBIGUOUS)).toBeInTheDocument()
+    expect(screen.getAllByText(AMBIGUOUS)).toHaveLength(1) // T179 UX-23: said once, above the columns
     fireEvent.click(runIn(cards('Todo')[0]))
     await settle()
     expect(starts(fn)).toHaveLength(0)

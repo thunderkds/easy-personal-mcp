@@ -186,7 +186,7 @@ h3 { font-size: var(--fs-card-title); font-weight: 600; color: var(--color-headi
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
 }
-.card > h2, .rail-card > h2, main.workspaces section > h2 { font-size: var(--fs-section); }
+.card > h2, .card > .card-head > h2, .rail-card > h2, main.workspaces section > h2 { font-size: var(--fs-section); }
 .notice {
   display: flex;
   align-items: flex-start;
@@ -491,8 +491,8 @@ li[data-state='done'] .first-run-state { color: var(--color-link); }
 @media (max-width: 39.999rem) { .first-run-command code { overflow-x: visible; white-space: pre-wrap; overflow-wrap: anywhere; } } /* T121 F15: the command wraps, no scrollbar over its text */
 .first-run-prompt { color: var(--color-accent); }
 .first-run-recheck { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); font-size: var(--fs-cell); color: var(--color-secondary); }
-main.first-run button.solid, main.workflow button.solid:not(:disabled), main.jobs button.solid:not(:disabled) { border-color: transparent; background: var(--color-accent); color: var(--color-input); box-shadow: var(--glow-box); font-weight: 500; }
-main.first-run button.solid:hover, main.workflow button.solid:not(:disabled):hover, main.jobs button.solid:not(:disabled):hover { background: var(--color-link-hover); }
+main button.solid:not(:disabled), main.first-run button.solid { border-color: transparent; background: var(--color-accent); color: var(--color-input); box-shadow: var(--glow-box); font-weight: 500; }
+main button.solid:not(:disabled):hover, main.first-run button.solid:hover { background: var(--color-link-hover); }
 main.first-run button.tall { min-height: 36px; padding: 0 var(--space-4); }
 .first-run-notice { font-size: var(--fs-cell); }
 ul.agent-cards > li { padding: var(--space-4); border-top: 1px solid var(--color-border); }
@@ -569,7 +569,7 @@ main.board { max-width: none; }
 .project-dot[data-tone='1'] { background: var(--color-amber); }
 .project-dot[data-tone='2'] { background: var(--color-link); }
 .project-dot[data-tone='3'] { background: var(--color-secondary); }
-.board-filter { display: flex; flex-direction: column; gap: var(--space-1); align-self: flex-start; font-family: var(--font-mono); font-size: var(--fs-label); color: var(--color-muted); }
+.board-filter { display: flex; flex-direction: column; gap: var(--space-1); align-self: flex-start; font-size: var(--fs-cell); color: var(--color-secondary); } /* T179 UX-24: the look of a .field label */
 .board-scroll { overflow-x: auto; padding-bottom: var(--space-2); }
 .board-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: var(--space-3); align-items: start; }
 main .board-column { padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); }
@@ -590,8 +590,9 @@ main .board-column { padding: var(--space-3); border: 1px solid var(--color-bord
 @media (max-width: 39.999rem) { .board-off .link-button { display: inline-block; padding: 13px 0; margin: -13px 0; } } /* a 44 px tap area, the line does not grow */
 .board-kind { text-transform: lowercase; }
 main .board-toggle { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.board-column .board-toggle { display: inline-flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-3); border: 1px solid var(--color-control); border-radius: var(--radius-sm); } /* T121 F16: looks like what it is, a button that opens */
-.board-column .board-toggle:hover { background: var(--color-raised); }
+.board-column .board-toggle { display: inline-flex; align-items: center; gap: var(--space-2); } /* T179 UX-23: a header like the others; the chevron says it opens (T121 F16) */
+.board-column .board-toggle:hover { color: var(--color-heading); }
+@media (max-width: 39.999rem) { .board-column .board-toggle { min-height: 44px; } }
 .board-chevron { flex: none; width: 0.5em; height: 0.5em; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
 .board-toggle[aria-expanded='true'] .board-chevron { transform: rotate(45deg) translate(-1px, -1px); }
 
