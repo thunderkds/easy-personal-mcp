@@ -95,6 +95,35 @@ ux-evaluate: 9 pass, 0 fail, 4 not checked, 0 not checkable. Overall: not done (
 - At 375 with a question open the log has about 100 px; the card area scrolls.
 - Thinking, streaming, images, light mode (guide).
 
+## Supervisor's fix round after the review of `e1dd51eb` (FAIL, P1 criterion 6)
+
+`d80dc685`, test first: the new tests (first-screen order, first-screen CSS, the phone's card share) ran `Tests  4 failed | 18 passed (22)`
+before the code. The P1 is accepted as written: the cut "box in view at load" narrowed criterion 6 and is withdrawn from the cut list.
+- The first screen (`.brain-first`) is the title row, the header and the chat, exactly the window under the top bar; the chat takes what the
+  header leaves and only its log scrolls. Needs me comes right after it (T165's "first" now means first after the first screen); the loop
+  line moved to the Windows card. *Write to the brain* is gone: the box is in view, so the box is the primary action (B-a).
+- The header is one wrapping row (`main .brain-status`: `app.css` loads after `brain.css`, so a plain `.brain-status` lost to `.card`). On a
+  phone it has no frame, the title row stays one line and *Windows and last report* is hidden (those parts start right after the first screen).
+- `.chat-log` has the log's floor (6rem), so the question cards shrink first; on a phone the cards take a third of the chat at most (P2).
+- README's Brain sentence (P2); the P3s: `NeedsMe`'s doc in its place, dead `.brain-requests`/`.brain-request-text` and the `.kpi-*` mention
+  gone, `Length` replaced by the shared `Count`, the `Message` label doc, `Transcript.jsx` and `README.md` in the guide's Files to change.
+- Old tests changed again, places only: the loop line is read from region "Windows"; Needs me is the element right after `.brain-first`.
+- `npm test`: `Test Files 61 passed (61)`, `Tests 2295 passed (2295)`; `npm run build` ok. No Rust change since the first review.
+
+Real run (same rig, built page of `d80dc685`), the box at load, no scroll (`scrollY` 0, sideways 0 at every size):
+
+| Window | header | log | cards | box (top-bottom) | in view |
+|---|---|---|---|---|---|
+| 1280x900 | 144-266 | 336-432 | 444-716 | 728-851 | yes |
+| 1280x720 | 144-266 | 336-432 | 444-536 | 548-671 | yes |
+| 1920x1080 | 144-214 | 284-519 | 531-896 | 908-1031 | yes |
+| 375x812 | 217-365 | 390-496 | 504-642 | 650-808 | yes |
+| 375x667 | 217-365 | 390-486 | 494-497 | 505-663 | yes |
+
+Images (read): `/tmp/claude-1000/s/468204840835/scratchpad/rig/shots9/load-<w>x<h>.png`. Still seen: with a question open at 375x812 the
+log is about 106 px (the reviewer saw 102 with cards of 317; now the cards are 138 and scroll). A taller log on a phone needs the header
+facts behind a Details, as Live does: on the cut list.
+
 ## Evidence
 
 Reviewer: fresh context, commit `e1dd51eb74f5d7aaf88a165659ae6198e484ae0d` (branch T171, tree clean at start). Scratch: `/tmp/claude-1000/s/468204840835/scratchpad/qa/`
