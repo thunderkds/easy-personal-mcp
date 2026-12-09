@@ -293,3 +293,76 @@ None.
 Checked, no finding: `Live` totals "price not known for some sessions" (`LiveView.jsx:230`, pinned); `costText` of a null total with no model: "price not known"; the `limits` prop default keeps Plan limits on every view but Watch; sparkline aria (`UsageView.jsx:153`, fixed by the Supervisor, red check holds); no must-not-touch file changed; PRD edits touch only names (the dated decision rows keep their words).
 
 Verdict: PASS
+
+## Review of merge commit c54950da (Reviewer: T177)
+
+Fresh-context reviewer (qa-expert), 2026-12-09, worktree T177, `HEAD` = `c54950dacd51a5c5879b0418eae0a63d314645f6`
+(parents `15d998de` = T177 tip, `14c6d718` = main). Read first: `PROJECT_SPEC.md`, `tasks/TASK_GUIDE_T177.md`, this file, `agents/qa.md`.
+The app was not started (optional for a merge review; the safety rule above was not needed). No code or test was changed.
+
+### Evidence
+
+| Command | Real result |
+|---|---|
+| `git rev-list --parents -n1 c54950da` | `c54950da… 15d998de… 14c6d718…` (two parents: T177 tip and main) |
+| `git diff --stat 15d998de c54950da` | 10 files, 403 insertions, 53 deletions: `PRD.md`, `README.md`, `PROJECT_KANBAN.md`, `memory/learnings.md`, `tasks/TASK_REVIEW_T169.md`, `web/src/FlowEditor.jsx`, `FlowEditor.test.jsx`, `WorkflowView.jsx`, `WorkflowView.test.jsx`, `app.css` (+7). Exactly what main brought (T169) plus the two conflict files |
+| `git diff --stat main c54950da` | 26 files, 541 insertions, 89 deletions: T177's files only. None of `FlowEditor.*`, `WorkflowView.*`, `TASK_REVIEW_T169.md`, `PROJECT_KANBAN.md` differ from main |
+| `git diff 1228927e eff50624` vs `git diff main c54950da`, added/removed lines compared per file (python script over both diffs) | file sets equal except `PROJECT_KANBAN.md` (only in the T177-own diff: main's board taken, as stated); 25 files `same`, 1 `DIFF`: `tasks/TASK_REVIEW_T177.md` (expected: `eff50624..15d998de` added the review text, 138 lines, and board rows) |
+| `git diff eff50624 15d998de --stat` | `PROJECT_KANBAN.md` and `tasks/TASK_REVIEW_T177.md` only: no code after the first review's tip |
+| conflict markers (`git grep -nE '^(<<<<<<<\|>>>>>>>\|=======$)' c54950da`) | none |
+| `git diff main c54950da -- web/src/app.css` | one line: `.topbar-scope` loses `white-space: nowrap; overflow: hidden; text-overflow: ellipsis`, gains `overflow-wrap: anywhere` (line 96) |
+| `git diff 1228927e main -- web/src/app.css` | T169's block only: seven lines at the end (`.flow-groups`, `.flow-group`, `main.workflow .flow-group h2`, `.flow-empty`, `.flow-empty p`, `main.workflow .actions > p`), at line ~633. Both hunks present in the merged file, 530 lines apart, no shared selector: no clash |
+| `git diff main c54950da -- memory/learnings.md` | +3 lines: the T177 entry after the T169 entry (both kept, T169 then T177) |
+| `(cd web && npx vitest run)` run 1 | `Test Files  64 passed (64)`, `Tests  2368 passed (2368)` |
+| `(cd web && npx vitest run)` run 2 | `Test Files  64 passed (64)`, `Tests  2368 passed (2368)` (T177 alone was 2361; +7 are T169's new tests) |
+| `(cd web && npm run build)` | exit 0 (`✓ built in 639ms`, then `check_static.py --write-stamp`; second run exit 0) |
+| `git status --short` after test and build | empty (0 lines): the tracked static output is unchanged |
+
+Gate note: my first attempt at the per-file comparison was a `for f in $(git diff --name-only …); do … done` loop. The pre_bash hook refused it, exact text:
+`[hook:pre_bash] Auto-mode gate — cannot push/merge: • cannot tell: the command may run git push, merge or pull in a hidden form (a `$`, brace, glob, quote, backslash, redirect or backtick between or in the git word and its verb, or before it in a wrapper chain such as `env` or `timeout`; a dashed `git-push`; `${IFS}`, `$(…)`, `eval`; an alias set in the environment; or a verb that publishes such as `send-pack`)`.
+It was a read-only loop (a false match, same class as `memory/pre-bash-gate-false-match.md`). I did not retry it in that form; I wrote the two diffs to scratch files and compared them with the python script above.
+
+### Acceptance criteria still hold in the merged code (read in the code, pinned by the passing tests)
+
+| AC | Where in `c54950da` | Holds |
+|---|---|---|
+| 1 UX-02 scope line wraps | `web/src/app.css:96` (`overflow-wrap: anywhere`, no nowrap/ellipsis); `labels.test.jsx` UX-02 | yes |
+| 2 UX-04 one cache name | `Rail.jsx:55-56` "Cache hit ratio" (card, ring label, no-data label); `UsageView.jsx:156,158,178` | yes |
+| 3 UX-05 Plan limits once, one wording | `App.jsx:416` `limits={active !== 'watch'}`; `format.js:50` `NO_LIMITS = 'No plan limits yet.'` used by `Rail.jsx:111` and `WatchView.jsx:172` | yes |
+| 4 UX-06 nav = title | `App.jsx:37` "Scheduled jobs", `:46` "Warnings and plan", `:53` "Kit"; `KitView.jsx:365` `<h1>Kit</h1>`; the family link "Easy Kit" (`App.jsx:78`) stays | yes |
+| 5 UX-10 | `UnassignedRepos.jsx:108` "No repos with usage yet." unless a workspace lists a repo | yes |
+| 6 UX-20 no "abstained" in cost cells | `format.js:35,44` "price not known" / "price not known for …"; `UsageView.jsx:153` sparkline aria in step; Live totals "price not known for some sessions" (`LiveView.jsx`, pinned by `LiveView.test.jsx`). `grep` of the shown strings: the word "abstained" remains only in code names and the cut-list places | yes |
+| 7 UX-25 helper | `format.js:47` `readAtText`; `ChangesView.jsx:3,253` calls it (the first review's P2-3, weak pin, is unchanged by the merge) | yes (as before) |
+| 8 UX-33 | `WorkspacesView.jsx:436` placeholder "#rrggbb", `:438,:456` help "Optional. Format #rrggbb, or pick one." | yes |
+| 9 UX-35 | `KitView.jsx:67` `Partly set up` / `Healthy` from `notSetUp(project.parts)` | yes |
+
+Must-not-touch list (the merge diff against main): none of `rust/`, `src/`, `BrainView.jsx`, `brain.css`, `JobsView.jsx`, `FlowEditor.jsx`, `.claude/settings*.json`, `.claude/hooks/`, `skills/` is in `git diff main c54950da`. `FlowEditor.jsx` is main's (T169) version byte for byte.
+
+T169 intact: `FlowEditor.jsx`, `FlowEditor.test.jsx`, `WorkflowView.jsx`, `WorkflowView.test.jsx`, `tasks/TASK_REVIEW_T169.md` have no difference from main; its CSS block is in `app.css`; its learning entry is in `memory/learnings.md`. The Workflow tab uses no label T177 renamed.
+
+### Findings
+
+#### P0 - Must fix
+
+None.
+
+#### P1 - Should fix
+
+None.
+
+#### P2 - Recommended
+
+None new. The 4 open P2s of the review on `eff50624` (P2-1 Usage "(abstained)" records line, P2-2 stale names in `README.md:159/:167`, `RUNBOOK.md:58/:151`, P2-3 weak UX-25 pin, P2-4 three findings not shot live) are untouched by the merge and stay open for the owner as decided.
+
+#### P3 - Optional
+
+| # | File | Finding | Action |
+|---|---|---|---|
+| M-P3-1 | `PROJECT_KANBAN.md` | Main's version was taken, so T177's own board row is whatever main says (T177's board commits `fa0d21c5`, `15d998de` say "board row as on main"): nothing is lost, only worth a look by the Supervisor that the T177 row on main shows Ready for Review / verify pass | none for the merge |
+| M-P3-2 | `memory/learnings.md` | Entries run together without a blank line (also the T169 entry before it): existing style of the file | none |
+
+#### Needs validation
+
+None for the merge. The `FlowEditor.test.jsx` "asks once before it deletes" flake of the first review (T163 class) did not appear in 2 full runs here.
+
+Verdict: PASS
