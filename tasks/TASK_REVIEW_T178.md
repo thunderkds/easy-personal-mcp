@@ -119,6 +119,11 @@ rendered (no recent task keeps one in `reports/`). 0 P0, 1 P1 (fixed), 1 P2 (fix
 | 4 | Pin-test pre-flight | grep of every old text across `web/src`, `web/test`, README, `site`, `docs`, `agents` | old texts remain only in `FlowEditor.jsx:427` + its test (must-not-touch, Supervisor's cut list), `docs/design/graphite-mint/Agents.dc.html:124` (design artboard); the changed pins in the six test files all pass |
 | 5 | LIMITS_LINE equals README | compared `AgentsView.jsx:13` with README.md:373 by eye, same line | same text |
 | 6 | Entry points | nav buttons Board, Memory, Watch, Kit, Usage, Changes, Agents, Settings reached in the real run | all 8 open, each shows its empty state |
+| tests | ☑ pass | reviewed commit `4b81ddc9` (review 2, `ac0b2142`), `(cd web && npm test && npm run build)`: `Test Files  65 passed (65)`, `Tests  2386 passed (2386)`, `✓ built in 305ms` (reviewer); Supervisor on `4ac4bfb0`: `Tests  2386 passed (2386)`, `✓ built`; tree clean after |
+| UI: Visual regression | ☑ pass | BEFORE/AFTER at 375 and 1280 (Supervisor `t178rig/before`, `after`, `after2`; reviewers `t178qa`, `t178qa2`): only the empty-state lines, their links and the Agents order changed |
+| UI: Design-system compliance | ☑ pass | no new colour or token: `.empty-state` reuses `muted` and the existing `link-button` inline rule; `details.limits-line` uses `--color-link` |
+| UI: Responsiveness | ☑ pass | `scrollWidth` 375 and 1280 on all 9 empty tabs, 0 targets under 44 px at 375 (review 2); filled Agents 621 px from the older sign-in `<code>` is P3-4, same before the change |
+| verify | ☐ | |
 
 Red checks (one code file back to `main`, its tests kept; related files: `emptyStates AgentsView BoardView KitView MemoryView WatchView SettingsView AnswerBridge UsageView Breakdown ChangesView`; restored with `git checkout 4536a623 -- <file>`; run by `/tmp/claude-1000/s/972422396583/scratchpad/t178qa/red.sh`):
 
