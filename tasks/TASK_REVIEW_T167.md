@@ -408,3 +408,86 @@ and `memory/learnings.md`; tests green except the known worktree-only failure)
 - Supervisor tests on `8ad962d0`: `npx vitest run` 63 files, 2356 passed (one earlier run had a WorkspacesView timing failure under load average ~11; 53/53 alone three times, then the full suite green); `npm run build` ok; `cargo fmt --check` ok; `cargo test --workspace --no-fail-fast`: the known worktree-only `edge_store_python_values` and once `ten_streams_get_the_events_while_one_client_never_reads` (a timeout; 2 of 3 alone pass; no T167 or merge change to the live code).
 - Third review PASS on `8ad962d0` (`dabbb423`).
 - The verify row is reopened for the run on the merge; the earlier run was: auto-run by hook, session aa77d432-3dc1-469e-971f-a93ee6180a9a, commit 0ad7e3ea34b16d1ecdd0261d34f78478c213ecf4, log .claude/verify-runs/T167-0ad7e3ea34b1.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T167.jsonl
+
+## Reviewer (fourth, on 5aff679e)
+
+Fresh reviewer, repo only. Read PROJECT_SPEC.md, `tasks/TASK_GUIDE_T167.md`, `agents/qa.md`, this file. Scope: the merge
+`5aff679e` (parents `b9c40492` T167 and `c43a4183` main with T177 and T180) and the whole T167 change `git diff main...5aff679e`
+(merge base = main tip `c43a4183`). Skills run: `code-review` (args `T167 main...5aff679e guide tasks/TASK_GUIDE_T167.md`)
+and `security-review` (on the T167 diff only; the skill's default diff against the remote's HEAD is 22.5 MB of unrelated
+history, as in the third review). The security-review sub-task fan-out was not used: the T167 code is byte-identical to
+the code three reviews passed (point 3), so the analysis was done inline.
+
+### 1. T167 code against main's T177/T180
+- Main's side of the merge (`git diff --stat b9c40492 5aff679e`): 30 files, all web UI, docs, review files, the board and
+  `memory/learnings.md`; none of `web/src/FlowEditor.jsx`, `FlowEditor.test.jsx`, `web/src/test/fixtures.js` or any Rust file.
+- `WorkflowView.jsx` (the one file that renders `FlowEditor`, `:3`, `:365`): T180 changes only the graph's row layout
+  (`PILL_ROOM`, `ROW_GATE`, the `top` per row), drops `shortText` (whole gate text in the pill) and the hint text
+  ("tap or hover"). The `FlowEditor` props and call site are unchanged; T167 does not touch `WorkflowView.jsx`.
+- `fakeFetch`: T177/T180 add no route to `fixtures.js`; T167's one line (`fixtures.js:559`, `/api/kit/flow-names` -> 404 when
+  no `flowNames` override) is the only change there against main. No T177/T180 test counts requests in a way the extra
+  GET breaks: the full suite passes (below), T180's two new gate-pill tests and T177's `labels.test.jsx` included.
+- `git diff main 5aff679e -- web/`: 48 changed lines, all T167's own (`NAMED`, `sorted`, `loadNames` `FlowEditor.jsx:39-42`;
+  `names`/`optionsOf` `:177-178`; `options={optionsOf(key)}` `:351`; the T167 tests `FlowEditor.test.jsx:373-416`; the fixture
+  line). Nothing lost or duplicated.
+- Entry point `GET /api/kit/flow-names` found: `rust/crates/app/src/api.rs:351`, `web/src/FlowEditor.jsx:42`.
+
+### 2. `memory/learnings.md` resolution
+- `git diff main 5aff679e -- memory/learnings.md`: only the three T167 lines added (`:852-854`), after main's T177 entry
+  (`:849-851`). `git diff b9c40492 5aff679e -- memory/learnings.md`: only the three T177 lines added, between T169 (`:846`)
+  and T167. Headings: main 64, T167 side 64, merge 65 (64 shared + 1 each side). Every entry of both sides kept, whole.
+
+### 3. `git diff main...5aff679e` holds only T167
+- 19 files, 889+/14- : PRD.md, PROJECT_SPEC.md, README.md, DDR-0004, memory/MEMORY.md, memory/decisions.md,
+  memory/learnings.md, rust/README.md, `api.rs`, `api_tests.rs`, `flows.rs`, `flow_names.rs`, `lib.rs`, `workflow.rs`,
+  `leak_rust.py`, this file, `FlowEditor.jsx`, `FlowEditor.test.jsx`, `fixtures.js`: the same file list as the third review.
+- Compared the saved `git diff main...8ad962d0` (third review's scope) with `git diff main...5aff679e`, ignoring `index`
+  and `@@` lines: the only differences are context lines that main changed (PRD FR-078/079 "Warnings & plan" ->
+  "Warnings and plan" by T177; the entry before T167's in learnings.md is now T177's) and this file's new sections. Every
+  added/removed line of T167 is identical. No line of T177 or T180 appears as T167's change.
+- Lane check: `lane: C2, 15 files, 487 lines, EXCEEDS (files 15 > 14); unpredicted: PRD.md, PROJECT_SPEC.md, docs/ddr/0004-live-call-labels-show-never-store.md, rust/crates/app/src/api.rs, rust/crates/app/src/api_tests.rs, rust/crates/core/src/flow_names.rs, rust/crates/core/src/lib.rs, web/src/FlowEditor.test.jsx, web/src/test/fixtures.js` (warn only; unchanged).
+
+#### P0 - Must Fix
+None.
+
+#### P1 - Should Fix
+None.
+
+#### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `PRD.md` | 222 (FR-120) | Carried, not new: FR-120 text does not name `GET /api/kit/flow-names`; accepted by the Supervisor for this merge | 100 | none (already accepted) |
+
+#### P3 - Optional
+None new.
+
+P0 0, P1 0, P2 1 (carried, accepted), P3 0.
+
+Gate refusal (not retried): a per-file loop comparing `git diff main...8ad962d0 -- $f` with `git diff main...5aff679e -- $f`
+was refused: "[hook:pre_bash] Auto-mode gate — cannot push/merge: • cannot tell: the command may run git push, merge or
+pull in a hidden form (a `$`, brace, glob, quote, backslash, redirect or backtick between or in the git word and its verb,
+...)". The comparison in point 3 was then done with plain `diff` on the two diff files already saved by allowed commands,
+with no git call.
+
+The post_bash hook asked for a memory-update pass after a git command; not done (reviewer: no `memory/` writes).
+
+### Security review
+Same surface as the third review, unchanged: one guarded GET (`api.rs:351`; no token 403, foreign `Origin` 403, non-GET 405
+in `api_tests.rs` `flow_names_is_guarded_and_get_only`; `leak_rust.py:266,445-446`), store opened read-only
+(`store::open_checked`), two fixed SQL strings with no input, every name past `label_ok` and `!looks_secret`, at most 200
+per kind, fixed error texts; the editor renders the names as React text (no `dangerouslySetInnerHTML`). Main's T177/T180
+add no security-relevant line to T167's path. No finding at confidence 8 or more.
+
+### Test output (run on `5aff679e` in this worktree)
+- `(cd web && npx vitest run)`: `Test Files  64 passed (64)`, `Tests  2374 passed (2374)`
+- `(cd web && npm run build)`: `✓ built in 1.81s` (chunk-size warning only); worktree clean afterwards
+- `cargo fmt --check`: clean; `cargo clippy --workspace --all-targets -- -D warnings`: `Finished`, no warning
+- `cargo test --workspace --no-fail-fast`: 1663 passed, 2 failed, 30 ignored. Failures: the known worktree-only
+  `edge_store_python_values` (`crates/core/tests/workspaces_parity.rs`), and
+  `ctrl_c_stops_the_server_frees_the_port_and_leaks_no_token` (`crates/app/tests/server.rs:459`, `ExitStatus(unix_wait_status(2))`,
+  run while vitest loaded the machine). Rerun alone 3 times: `1 passed` each; the whole `--test server` binary:
+  `52 passed; 0 failed`. T167 and the merge touch neither `server.rs` nor `tests/server.rs`: a timing failure, not a finding.
+- Not run: `python3 parity/leak_rust.py` and a real app run (not asked; the merge changes no Rust or route)
+
+Verdict: PASS (no P0 or P1; the merge keeps T167 and main's T177/T180 whole; `main...5aff679e` is T167's change only;
+tests green except the known worktree-only failure and one load-timing failure that passes alone)
