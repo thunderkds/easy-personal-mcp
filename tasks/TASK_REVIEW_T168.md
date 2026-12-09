@@ -293,6 +293,7 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone (no Debate), each with its
 Memory: wrote `reviewer-rig-own-folder` (Supervisor's auto-memory: a reviewer removed the Supervisor's scratchpad rig; reviewer prompts now name a new own folder and port). No project `memory/` change.
 
 ---
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T168.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
 
 ## Reviewer (second review)
 
@@ -455,7 +456,7 @@ Verdict: PASS
 |-------|--------|------------------------|
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/FlowEditor.test.jsx` `describe('Guided New flow (T168)')` (10 tests) and the changed New flow / move / Repositories tests |
 | tests | ☑ pass | `(cd web && npm test && npm run build)` on `d9b3bb05` / `22afc1f0`: `Test Files  63 passed (63)`, `Tests  2332 passed (2332)`; build exit 0 (Supervisor, and the second reviewer) |
-| verify | ☐ | |
+| verify | ☑ pass | auto-run by hook, session df517b00-1540-4a4e-ae66-9bc825275d73, commit 15857b48d89ede5d1489b36105a6896f75cc6d1e, log .claude/verify-runs/T168-15857b48d89e.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T168.jsonl |
 | UI: Visual regression | ☑ pass | BEFORE/AFTER (Demonstration above): New flow gains the start choice, intro, sections, hints, checks; the rest of the Workflow tab unchanged |
 | UI: Design-system compliance | ☑ pass | `app.css` T168 rules use existing tokens only (`--color-red`, `--color-accent`, `--space-*`, `--radius-sm`, `--font-mono`, `--fs-label`); no new colour |
 | UI: Responsiveness | ☑ pass | 375: `scrollWidth 375`, summary links 44 px, 0 focused controls under the Save bar (real Tab); 1280: `scrollWidth 1265` (Supervisor's and second reviewer's real Chrome runs) |
