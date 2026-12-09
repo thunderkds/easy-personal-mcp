@@ -120,12 +120,18 @@ pub struct Saved {
 
 /// 8 lowercase hex characters: an id can never name a path or an option.
 pub fn valid_id(id: &str) -> bool {
-    id.len() == 8 && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    id.len() == 8
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// The service and timer names of a job.
 pub fn unit_names(id: &str) -> (String, String) {
-    (format!("{PREFIX}{id}.service"), format!("{PREFIX}{id}.timer"))
+    (
+        format!("{PREFIX}{id}.service"),
+        format!("{PREFIX}{id}.timer"),
+    )
 }
 
 /// A unit-file value may not hold a control character (a second line) or a `\` (a line that goes on).
@@ -149,14 +155,18 @@ fn hour_minute(at: Option<&Value>) -> Result<(u8, u8), &'static str> {
     if b.len() != 5 || b[2] != b':' || ![0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit()) {
         return Err(BAD);
     }
-    let (h, m) = ((b[0] - b'0') * 10 + b[1] - b'0', (b[3] - b'0') * 10 + b[4] - b'0');
+    let (h, m) = (
+        (b[0] - b'0') * 10 + b[1] - b'0',
+        (b[3] - b'0') * 10 + b[4] - b'0',
+    );
     if h > 23 || m > 59 {
         return Err(BAD);
     }
     Ok((h, m))
 }
 
-fn parse_schedule(value: Option<&Value>) -> Result<Schedule, &'static str> {
+/// A `schedule` object of a body.
+pub fn parse_schedule(value: Option<&Value>) -> Result<Schedule, &'static str> {
     let schedule = value
         .and_then(Value::as_object)
         .ok_or("schedule must be an object with a kind")?;
@@ -192,7 +202,10 @@ fn parse_schedule(value: Option<&Value>) -> Result<Schedule, &'static str> {
         }
         _ => {
             const BAD: &str = "schedule.calendar must be a systemd calendar of at most 200 characters, with no quote, %, \\ or line break";
-            let value = schedule.get("calendar").and_then(Value::as_str).ok_or(BAD)?;
+            let value = schedule
+                .get("calendar")
+                .and_then(Value::as_str)
+                .ok_or(BAD)?;
             let fine = !value.trim().is_empty()
                 && value.chars().count() <= MAX_CALENDAR
                 && plain(value)
@@ -250,7 +263,10 @@ pub fn parse_spec(body: &Map<String, Value>) -> Result<Spec, &'static str> {
             Some(Value::Number(n)) if n.is_i64() => Some(n.to_string()),
             Some(_) => return Err(ACCOUNT),
         };
-    } else if ["repo", "account", "prompt"].iter().any(|k| body.contains_key(*k)) {
+    } else if ["repo", "account", "prompt"]
+        .iter()
+        .any(|k| body.contains_key(*k))
+    {
         return Err("repo, account and prompt are only for the claude preset");
     }
     Ok(Spec {
@@ -281,7 +297,11 @@ pub fn spec_json(spec: &Spec) -> Value {
     let mut out = Map::new();
     out.insert("name".into(), json!(spec.name));
     out.insert("preset".into(), json!(spec.preset.word()));
-    for (key, value) in [("repo", &spec.repo), ("account", &spec.account), ("prompt", &spec.prompt)] {
+    for (key, value) in [
+        ("repo", &spec.repo),
+        ("account", &spec.account),
+        ("prompt", &spec.prompt),
+    ] {
         if let Some(value) = value {
             out.insert(key.into(), json!(value));
         }
@@ -311,7 +331,9 @@ pub fn quote(word: &str, dollar: bool) -> String {
             '"' => out.push_str("\\\""),
             '%' => out.push_str("%%"),
             '$' if dollar => out.push_str("$$"),
-            c if c.is_control() && u32::from(c) < 0x80 => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c if c.is_control() && u32::from(c) < 0x80 => {
+                out.push_str(&format!("\\x{:02x}", u32::from(c)))
+            }
             c if c.is_control() => out.push_str(&format!("\\u{:04x}", u32::from(c))),
             c => out.push(c),
         }
@@ -373,7 +395,9 @@ pub fn render(saved: &Saved) -> (String, String) {
 
 /// The base name of an absolute program path.
 fn program_name(path: &str) -> Option<&str> {
-    path.starts_with('/').then(|| path.rsplit('/').next()).flatten()
+    path.starts_with('/')
+        .then(|| path.rsplit('/').next())
+        .flatten()
 }
 
 /// The job in a pair of files when it is the app's own and unchanged; else why not.
@@ -385,14 +409,22 @@ pub fn read_own(id: &str, service: &str, timer: &str) -> Result<Saved, &'static 
     if lines.next() != Some(MARKER) || timer.split('\n').next() != Some(MARKER) {
         return Err(NO_MARKER);
     }
-    let line = lines.next().and_then(|l| l.strip_prefix("# ")).ok_or(UNREADABLE)?;
+    let line = lines
+        .next()
+        .and_then(|l| l.strip_prefix("# "))
+        .ok_or(UNREADABLE)?;
     let marker: Value = serde_json::from_str(line).map_err(|_| UNREADABLE)?;
     let marker = marker.as_object().ok_or(UNREADABLE)?;
     if marker.get("v") != Some(&json!(1)) || marker.get("id").and_then(Value::as_str) != Some(id) {
         return Err(UNREADABLE);
     }
-    let spec = parse_spec(marker.get("settings").and_then(Value::as_object).ok_or(UNREADABLE)?)
-        .map_err(|_| UNREADABLE)?;
+    let spec = parse_spec(
+        marker
+            .get("settings")
+            .and_then(Value::as_object)
+            .ok_or(UNREADABLE)?,
+    )
+    .map_err(|_| UNREADABLE)?;
     let exec: Vec<String> = marker
         .get("exec")
         .and_then(Value::as_array)
@@ -495,7 +527,9 @@ mod tests {
                         }
                         'u' => {
                             let hex: String = (0..4).map(|_| chars.next().unwrap()).collect();
-                            word.push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap());
+                            word.push(
+                                char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap(),
+                            );
                         }
                         other => panic!("unexpected escape \\{other}"),
                     },
@@ -520,7 +554,15 @@ mod tests {
     #[test]
     fn ids_are_eight_lowercase_hex_characters() {
         assert!(valid_id("0a1b2c3d"));
-        for bad in ["", "0a1b2c3", "0a1b2c3d0", "0A1B2C3D", "../../x", "0a1b2c3g", "-a1b2c3d"] {
+        for bad in [
+            "",
+            "0a1b2c3",
+            "0a1b2c3d0",
+            "0A1B2C3D",
+            "../../x",
+            "0a1b2c3g",
+            "-a1b2c3d",
+        ] {
             assert!(!valid_id(bad), "{bad:?}");
         }
         assert_eq!(
@@ -568,10 +610,21 @@ mod tests {
         )));
         // the two presets without a prompt run in the home folder and touch no environment
         for (preset, exec) in [
-            (Preset::Ingest, "ExecStart=\"/opt/bin/easy-personal-rs\" \"ingest\"\n"),
-            (Preset::BrainNext, "ExecStart=\"/home/me/.cargo/bin/easy-brain\" \"next\"\n"),
+            (
+                Preset::Ingest,
+                "ExecStart=\"/opt/bin/easy-personal-rs\" \"ingest\"\n",
+            ),
+            (
+                Preset::BrainNext,
+                "ExecStart=\"/home/me/.cargo/bin/easy-brain\" \"next\"\n",
+            ),
         ] {
-            let spec = Spec { preset, repo: None, prompt: None, ..claude_spec() };
+            let spec = Spec {
+                preset,
+                repo: None,
+                prompt: None,
+                ..claude_spec()
+            };
             let (service, _) = render(&saved(spec));
             assert!(service.contains("\nWorkingDirectory=~\n"), "{service}");
             assert!(service.contains(exec), "{service}");
@@ -586,9 +639,15 @@ mod tests {
             (Schedule::Custom("*-*-01 06:00".into()), "*-*-01 06:00"),
         ] {
             assert_eq!(calendar(&schedule), value);
-            let spec = Spec { schedule, ..claude_spec() };
+            let spec = Spec {
+                schedule,
+                ..claude_spec()
+            };
             let (_, timer) = render(&saved(spec));
-            assert!(timer.contains(&format!("\nOnCalendar={value}\n")), "{timer}");
+            assert!(
+                timer.contains(&format!("\nOnCalendar={value}\n")),
+                "{timer}"
+            );
         }
     }
 
@@ -599,7 +658,10 @@ mod tests {
         spec.prompt = Some(prompt.into());
         let job = saved(spec);
         let (service, _) = render(&job);
-        let exec: Vec<&str> = service.lines().filter(|l| l.starts_with("ExecStart")).collect();
+        let exec: Vec<&str> = service
+            .lines()
+            .filter(|l| l.starts_with("ExecStart"))
+            .collect();
         assert_eq!(exec.len(), 1, "{service}");
         assert!(!service.contains("\nExecStartPost"));
         let words = systemd_words(exec[0].strip_prefix("ExecStart=").unwrap());
@@ -637,12 +699,18 @@ mod tests {
             "name": "n", "preset": "ingest", "schedule": {"kind": "hourly"},
         })))
         .unwrap();
-        assert_eq!((ingest.preset, ingest.schedule), (Preset::Ingest, Schedule::Hourly));
+        assert_eq!(
+            (ingest.preset, ingest.schedule),
+            (Preset::Ingest, Schedule::Hourly)
+        );
         let next = parse_spec(&body(json!({
             "name": "n", "preset": "brain-next", "schedule": {"kind": "weekdays", "at": "07:30"},
         })))
         .unwrap();
-        assert_eq!((next.preset, next.schedule), (Preset::BrainNext, Schedule::Weekdays(7, 30)));
+        assert_eq!(
+            (next.preset, next.schedule),
+            (Preset::BrainNext, Schedule::Weekdays(7, 30))
+        );
         let custom = parse_spec(&body(json!({
             "name": "n", "preset": "ingest", "schedule": {"kind": "custom", "calendar": "Mon *-*-* 06:00"},
         })))
@@ -703,22 +771,36 @@ mod tests {
             with("schedule", json!({"kind": "daily", "at": "8:00"})),
             with("schedule", json!({"kind": "daily", "at": "08:00:00"})),
             with("schedule", json!({"kind": "weekly", "at": "08:00"})),
-            with("schedule", json!({"kind": "weekly", "day": "funday", "at": "08:00"})),
+            with(
+                "schedule",
+                json!({"kind": "weekly", "day": "funday", "at": "08:00"}),
+            ),
             with("schedule", json!({"kind": "custom", "calendar": ""})),
-            with("schedule", json!({"kind": "custom", "calendar": "daily\nExecStart=x"})),
+            with(
+                "schedule",
+                json!({"kind": "custom", "calendar": "daily\nExecStart=x"}),
+            ),
             with("schedule", json!({"kind": "custom", "calendar": "-daily"})),
             with("schedule", json!({"kind": "custom", "calendar": "%h"})),
             with("schedule", json!({"kind": "custom", "calendar": "a\\"})),
             with("schedule", json!({"kind": "custom", "calendar": "\"x\""})),
-            with("schedule", json!({"kind": "custom", "calendar": "x".repeat(MAX_CALENDAR + 1)})),
+            with(
+                "schedule",
+                json!({"kind": "custom", "calendar": "x".repeat(MAX_CALENDAR + 1)}),
+            ),
         ];
         for b in cases {
             let refused = parse_spec(&b);
             assert!(refused.is_err(), "{b:?}");
         }
         // the free fields belong to claude only
-        for (key, value) in [("repo", json!("/r")), ("prompt", json!("p")), ("account", json!(1))] {
-            let mut b = body(json!({"name": "n", "preset": "ingest", "schedule": {"kind": "hourly"}}));
+        for (key, value) in [
+            ("repo", json!("/r")),
+            ("prompt", json!("p")),
+            ("account", json!(1)),
+        ] {
+            let mut b =
+                body(json!({"name": "n", "preset": "ingest", "schedule": {"kind": "hourly"}}));
             b.insert(key.into(), value);
             assert!(parse_spec(&b).is_err(), "{key}");
         }
@@ -758,7 +840,12 @@ mod tests {
             let (s, t) = render(&bad);
             assert!(read_own("0a1b2c3d", &s, &t).is_err(), "{exec:?}");
         }
-        let mut other_brain = saved(Spec { preset: Preset::BrainNext, repo: None, prompt: None, ..claude_spec() });
+        let mut other_brain = saved(Spec {
+            preset: Preset::BrainNext,
+            repo: None,
+            prompt: None,
+            ..claude_spec()
+        });
         other_brain.exec[0] = "/usr/bin/rm".into();
         let (s, t) = render(&other_brain);
         assert!(read_own("0a1b2c3d", &s, &t).is_err());

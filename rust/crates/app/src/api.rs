@@ -11,6 +11,7 @@
 //! `GET /api/brain` (T143, FR-142, DDR-0012) reads four files of `~/.easy-brain/` and its `requests/` and `questions/` with the core's `brain.rs`, anew for each request; it opens no store and writes nothing. Its `chat` (T145, FR-145) is the id of the brain chat's session in the live list.
 //! `POST /api/brain/state` (T144, FR-144) runs the installed `easy-brain on` or `easy-brain off` on the owner's confirmed click, `POST /api/brain/request` (T148, FR-148) runs `easy-brain request add -` with the owner's text, and `POST /api/brain/answer` (T149, FR-149) runs `easy-brain answer` for one question. `POST /api/brain/chat` and `POST /api/brain/window` (T150, FR-150) start or stop the brain chat and one window; `chat_runs` of the read says whether a chat runs. All are in `brain_routes.rs`.
 //! `POST /api/note` (T164) runs the installed `easy-note add -- <text>` with the owner's text; it keeps no note (`note_routes.rs`).
+//! `GET /api/jobs` lists the scheduled jobs (T044) and the app's own jobs; `POST /api/jobs`, `PUT/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/pause|resume|run`, `GET /api/jobs/{id}/output` and `POST /api/jobs/preview` (T172, FR-159, DDR-0013) make and change only the jobs the app made, as systemd user timers (`jobs_routes.rs`).
 //! `GET /api/alerts` and `POST /api/alerts/pause` (T074) answer the alert engine's in-memory list and pause flag (`alerts.rs`); they read no store and write nothing to disk.
 //! `GET /api/live` (T056) is the one stream: Server-Sent Events from the live feed (`live_feed.rs`); it reads no store
 //! itself, and it is the one route whose token may come in the query (`server.rs`).
@@ -37,8 +38,8 @@ use crate::agent_routes::{self, Agent};
 use crate::alerts::Shared as Alerts;
 use crate::answer_bridge::{self, Bridge, SocketCell};
 use crate::brain_routes::{self, Brain};
-use crate::live_feed::{LIVE_PATH, SharedTail, SseBody, resume_id};
 use crate::jobs_routes::{self, Jobs};
+use crate::live_feed::{LIVE_PATH, SharedTail, SseBody, resume_id};
 use crate::note_routes::{self, Note};
 use crate::session_procs;
 use crate::{connector_writes, flows, hooks_cmd, legacy, session_names, sync_apply, writes};
@@ -351,7 +352,10 @@ pub fn routes() -> Router<Api> {
         )
         .route("/api/sync", get(sync_plan).post(sync_apply::sync_apply))
         .route("/api/dirs", get(dirs))
-        .route("/api/jobs", get(jobs_routes::list).post(jobs_routes::create))
+        .route(
+            "/api/jobs",
+            get(jobs_routes::list).post(jobs_routes::create),
+        )
         .route("/api/jobs/preview", post(jobs_routes::preview))
         .route(
             "/api/jobs/{id}",
@@ -771,16 +775,6 @@ async fn dirs(uri: Uri) -> Response {
             };
             respond(status, &error_body(error.text()))
         }
-        Err(_) => respond(StatusCode::INTERNAL_SERVER_ERROR, &error_body(INTERNAL)),
-    }
-}
-
-/// `GET /api/jobs` (T044): the scheduled agent jobs. No store is opened; only `systemctl --user list-timers|show` and
-/// `crontab -l` may run (`jobs::READ_ONLY`).
-async fn jobs(State(api): State<Api>) -> Response {
-    let now = (api.clock)();
-    match tokio::task::spawn_blocking(move || easy_personal_core::jobs::list_jobs_here(now)).await {
-        Ok(body) => respond(StatusCode::OK, &body),
         Err(_) => respond(StatusCode::INTERNAL_SERVER_ERROR, &error_body(INTERNAL)),
     }
 }

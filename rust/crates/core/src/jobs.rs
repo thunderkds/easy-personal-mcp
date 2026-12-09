@@ -742,7 +742,11 @@ pub fn list_jobs(env: &ProcessEnv, now_micros: i64, zone: &TimeZone) -> Value {
 }
 
 /// [`list_jobs`], and apart from it the timers the app made (T172): they are no row and are not counted as hidden.
-pub fn list_jobs_full(env: &ProcessEnv, now_micros: i64, zone: &TimeZone) -> (Value, Vec<OwnTimer>) {
+pub fn list_jobs_full(
+    env: &ProcessEnv,
+    now_micros: i64,
+    zone: &TimeZone,
+) -> (Value, Vec<OwnTimer>) {
     let now = Timestamp::from_microsecond(now_micros)
         .map_or(DateTime::constant(1970, 1, 1, 0, 0, 0, 0), |t| {
             t.to_zoned(zone.clone()).datetime()

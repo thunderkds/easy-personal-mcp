@@ -279,6 +279,12 @@ API_CALLS: dict[str, list[str]] = {
     "/api/sync": ["", "?account=1", "?account=99", "?account=nope", "?account=99999999999999999999"],
     "/api/dirs": ["", "?path=%2F", "?path=%2Fproc%2Fself", "?path=%2Fdev", "?path=relative", "?path=%00", "?path=%2Ftmp%2F..%2Ftmp%2F"],
     "/api/jobs": [""],
+    "/api/jobs/preview": [""],  # T172: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS
+    "/api/jobs/{id}": [""],  # T172: asked literally with GET (the 405); PUT and DELETE are in WRITE_CALLS / GUARD_CALLS
+    "/api/jobs/{id}/pause": [""],  # T172: likewise (the 405)
+    "/api/jobs/{id}/resume": [""],  # T172: likewise
+    "/api/jobs/{id}/run": [""],  # T172: likewise
+    "/api/jobs/{id}/output": [""],  # T172: asked literally (an id that is no id: the 404)
     "/api/brain": [],  # T143: asked by `brain()`, whose answers may hold the planted report and names
     "/api/brain/answer": [""],  # T149: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/brain/chat": [""],  # T150: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
@@ -372,6 +378,17 @@ GUARD_CALLS = [
     ("brain window no token", "POST", "/api/brain/window", {"x-dashboard-token": None}),
     ("brain window foreign origin", "POST", "/api/brain/window", {"Origin": "http://evil.invalid"}),
     ("note no token", "POST", "/api/note", {"x-dashboard-token": None}),  # T164
+    ("jobs create no token", "POST", "/api/jobs", {"x-dashboard-token": None}),  # T172
+    ("jobs create wrong host", "POST", "/api/jobs", {"Host": "localhost:1"}),
+    ("jobs create foreign origin", "POST", "/api/jobs", {"Origin": "http://evil.invalid"}),
+    ("jobs edit no token", "PUT", "/api/jobs/0a1b2c3d", {"x-dashboard-token": None}),
+    ("jobs delete no token", "DELETE", "/api/jobs/0a1b2c3d", {"x-dashboard-token": None}),
+    ("jobs pause no token", "POST", "/api/jobs/0a1b2c3d/pause", {"x-dashboard-token": None}),
+    ("jobs resume no token", "POST", "/api/jobs/0a1b2c3d/resume", {"x-dashboard-token": None}),
+    ("jobs run no token", "POST", "/api/jobs/0a1b2c3d/run", {"x-dashboard-token": None}),
+    ("jobs run foreign origin", "POST", "/api/jobs/0a1b2c3d/run", {"Origin": "http://evil.invalid"}),
+    ("jobs output no token", "GET", "/api/jobs/0a1b2c3d/output", {"x-dashboard-token": None}),
+    ("jobs preview no token", "POST", "/api/jobs/preview", {"x-dashboard-token": None}),
     ("note wrong host", "POST", "/api/note", {"Host": "localhost:1"}),
     ("note foreign origin", "POST", "/api/note", {"Origin": "http://evil.invalid"}),
     ("transcript no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/transcript", {"x-dashboard-token": None}),  # T115
@@ -524,6 +541,15 @@ WRITE_CALLS = [
     ("note key as field", "POST", "/api/note", '{"text":"x","confirmed":true,"{key}":1}'),
     ("note key not text", "POST", "/api/note", '{"text":["{key}"],"confirmed":true}'),
     ("note key not JSON", "POST", "/api/note", '{{key}'),
+    # T172: refused too, so no unit file is written and no systemctl runs here
+    ("jobs key unconfirmed", "POST", "/api/jobs", '{"name":"x","preset":"claude","repo":"/r","prompt":"{key}","schedule":{"kind":"hourly"}}'),
+    ("jobs key as prompt", "POST", "/api/jobs", '{"name":"x","preset":"claude","repo":"/r","prompt":"{key}","schedule":{"kind":"hourly"},"confirmed":true}'),
+    ("jobs key as name", "POST", "/api/jobs", '{"name":"{key}\\n","preset":"ingest","schedule":{"kind":"hourly"},"confirmed":true}'),
+    ("jobs key as preset", "POST", "/api/jobs", '{"name":"x","preset":"{key}","schedule":{"kind":"hourly"},"confirmed":true}'),
+    ("jobs key as field", "POST", "/api/jobs", '{"name":"x","preset":"ingest","schedule":{"kind":"hourly"},"confirmed":true,"{key}":1}'),
+    ("jobs key as calendar", "POST", "/api/jobs/preview", '{"schedule":{"kind":"custom","calendar":"%{key}"}}'),
+    ("jobs key as id", "PUT", "/api/jobs/{key}", '{"name":"x","preset":"ingest","schedule":{"kind":"hourly"},"confirmed":true}'),
+    ("jobs key not JSON", "POST", "/api/jobs", '{{key}'),
     ("alert pause key as flag", "POST", "/api/alerts/pause", '{"paused":"{key}"}'),  # T074
     ("alert pause key as field", "POST", "/api/alerts/pause", '{"{key}":true}'),
     ("alert pause key not JSON", "POST", "/api/alerts/pause", '{{key}'),

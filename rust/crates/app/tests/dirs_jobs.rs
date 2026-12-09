@@ -289,9 +289,15 @@ fn dirs_and_jobs_obey_the_guard_and_refuse_write_methods() {
             "{route} bad host"
         );
         for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            // T172: `POST /api/jobs` creates a job; with no JSON body it is refused before anything runs (415)
+            let want = if route == "/api/jobs" && method == "POST" {
+                415
+            } else {
+                405
+            };
             assert_eq!(
                 server.send(method, route, Some(&server.token), None).status,
-                405,
+                want,
                 "{route} {method}"
             );
         }
