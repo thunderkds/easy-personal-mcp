@@ -70,15 +70,16 @@ export const isSend = (e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.
 /**
  * The field and the round Send button that every message box shares (T157, FR-156): the field "Message to Claude", what stands under it (`children`:
  * the line of the state, counts and errors), then one row with the small controls (`tools`) on the left and Send on the right. Enter sends.
+ * `label`: the field's name and placeholder (T171: the Brain chat's box is "Request to the brain").
  */
-export function BoxField({ id, hintId, hint, text, onText, onSend, off = false, sendOff = false, tools, children }) {
+export function BoxField({ id, hintId, hint, text, onText, onSend, off = false, sendOff = false, tools, label = 'Message to Claude', children }) {
   return (
     <>
       <label className="field" htmlFor={id}>
-        <span className="sr-only">Message to Claude</span>
+        <span className="sr-only">{label}</span>
         <GrowingText
           id={id}
-          placeholder="Message to Claude"
+          placeholder={label}
           title={hint}
           aria-describedby={hintId}
           value={text}

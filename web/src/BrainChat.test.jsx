@@ -121,6 +121,11 @@ describe('criterion 4: one header with the controls', () => {
     expect(document.querySelector('.kpi-strip')).toBeNull()
   })
 
+  it('the count never says 0 when the questions cannot be read', async () => {
+    await show(brain({ questions: { status: 'unreadable' } }))
+    expect(within(screen.getByRole('region', { name: 'Brain' })).getByRole('button', { name: 'Needs me: not known' })).toBeInTheDocument()
+  })
+
   it.each([
     ['Needs me: 0', 'Needs me'],
     ['Windows and last report', 'Last report'],

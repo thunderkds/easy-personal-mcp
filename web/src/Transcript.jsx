@@ -324,12 +324,13 @@ const WHO = { user: 'You', reply: 'Reply from the app', assistant: 'Claude', pro
 /**
  * One text of the conversation (T151, FR-151): the owner's message or reply is a bubble with the characters as typed, Claude's text is drawn with its formatting.
  * "You" and "Claude" are said to a screen reader only: the look says it to the eye. `prompted`: a sub-agent's log, where the owner wrote no message.
+ * `label`: another name for the writer (T171: "The brain" in the Brain chat).
  */
-export function Message({ kind, text, cut, prompted }) {
+export function Message({ kind, text, cut, prompted, label }) {
   const who = prompted && kind === 'user' ? 'prompt' : kind
   return (
     <li className={`turn turn-${kind}`}>
-      <span className={who === 'user' || who === 'assistant' ? 'turn-who sr-only' : 'turn-who'}>{WHO[who]}</span>
+      <span className={who === 'user' || who === 'assistant' ? 'turn-who sr-only' : 'turn-who'}>{label ?? WHO[who]}</span>
       {kind === 'assistant' ? (
         <div className="turn-text">
           <Markdown text={textOf(text)} />
