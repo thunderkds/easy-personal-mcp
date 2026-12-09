@@ -177,6 +177,20 @@ Header with *Needs me: not known* at 375: three rows (217-365), as with a number
 0 everywhere; no control under 44 px at 375. Still seen: on a 375 phone the card's head and question take 142 px, so with the box and the
 header in view an option is one scroll inside the cards area (114 px at 667, 194 px at 812).
 
+## Supervisor's fix round after the fourth review of `7d693e1f` (FAIL, P1 phone header five rows)
+
+My third fix round was wrong to say "three rows" with *Needs me: not known*: my rig `t2` still had a waiting report line, so its count
+was not "not known", and a plain `.brain-links { flex-wrap: nowrap }` loses to `app.css`'s `.actions { flex-wrap: wrap }`.
+- Test first: the phone-row test now asks for `main .brain-links` (`Tests  1 failed | 25 passed (26)`), then the rule got `main` (green).
+- P3: the stale "tile" word in `waitsForMe`'s doc is gone.
+- `npm test` `Test Files 61 passed (61)`, `Tests 2299 passed (2299)`; build ok. No Rust change.
+
+Real run, rig `t3` (`t2` with the report's waiting line removed: no question, no report line, the loop counts 2), built page of this
+commit, images `/tmp/claude-1000/s/468204840835/scratchpad/rig/shots13/` (read): the header shows *Needs me: not known* and *Report and
+windows* on one row, each wrapped inside its button; header 217-365 at 375x812, 375x667 and 320x640; box 507-665 at 375x667 and 651-809 at
+375x812 (in view); 1280x900 and 1280x720 as before. Not changed: the P2s (laptop windows under 720 px high with a question open; the
+phone's card read through a small area).
+
 ## Evidence
 
 Reviewer: fresh context, commit `e1dd51eb74f5d7aaf88a165659ae6198e484ae0d` (branch T171, tree clean at start). Scratch: `/tmp/claude-1000/s/468204840835/scratchpad/qa/`
