@@ -80,6 +80,25 @@ describe('criterion 1: the Live chat frame and its parts', () => {
     expect(parts.indexOf('chat-log')).toBeLessThan(parts.findIndex((c) => c.includes('session-prompts')))
   })
 
+  it('opens at its end, the newest request, and a read keeps it there; a log scrolled up stays where it is', async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300)
+    const f = await show(brain({ requests: listed(request()) }))
+    const log = within(chat()).getByRole('log')
+    expect(log.scrollTop).toBe(900)
+    log.scrollTop = 100
+    fireEvent.scroll(log)
+    tall.mockReturnValue(1200)
+    f.mockResolvedValue(reply(brain({ requests: listed(request({ id: 'R8' }), request()) })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    expect(log.scrollTop).toBe(100)
+    log.scrollTop = 900
+    fireEvent.scroll(log)
+    f.mockResolvedValue(reply(brain({ requests: listed(request({ id: 'R9' }), request({ id: 'R8' }), request()) })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    expect(log.scrollTop).toBe(1200)
+  })
+
   it('an empty chat says what to type, with one example', async () => {
     await show()
     const log = within(chat()).getByRole('log')
@@ -155,10 +174,21 @@ describe('criterion 5: the typed text survives a refresh and an error', () => {
 })
 
 describe('criterion 6: 375 px and 1280 px', () => {
-  it('the chat is as high as the window, only its log scrolls, and the box stays at the bottom of the screen', () => {
-    expect(css).toMatch(/\.brain-chat \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*height: [^;]*dvh/)
+  it('the chat is as high as the window under the top bar and only its log scrolls, so its box is in view whenever the chat is', () => {
+    expect(css).toMatch(/\.brain-chat \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*height: calc\(100dvh - var\(--header-height\)[^;]*;[^}]*scroll-margin-top: var\(--header-height\)/)
+    expect(css).toMatch(/main \.brain-chat \{ height: calc\(100dvh - 8\.5rem[^;]*;[^}]*scroll-margin-top: 8\.5rem/) // the phone's top bar has two lines
     expect(css).toMatch(/\.brain-chat \.session-log \{[^}]*flex: 1 1 0;[^}]*min-height: 0;[^}]*max-height: none;[^}]*overflow-y: auto/)
-    expect(css).toMatch(/\.brain-chat \.composer \{[^}]*position: sticky;[^}]*bottom: 0/)
+    expect(css).not.toMatch(/\.brain-chat \.composer \{[^}]*position: sticky/) // a box over the log hid its newest text (rig, T171)
+  })
+
+  it('Write to the brain in the header brings the whole chat into view and puts the focus in the box', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    await show()
+    await act(async () => fireEvent.click(within(screen.getByRole('region', { name: 'Brain' })).getByRole('button', { name: 'Write to the brain' })))
+    expect(scrolled.mock.contexts[0]).toBe(chat())
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
+    expect(box()).toHaveFocus()
   })
 })
 

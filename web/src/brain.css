@@ -17,18 +17,22 @@ main.brain { max-width: none; }
 /* The header (T171): one card holds the state of the brain once, its switch, the chat, the loop and the ways to the other parts (UX-14, UX-21) */
 .brain-status > p { margin: 0; overflow-wrap: anywhere; }
 .brain-links button { min-height: 44px; }
-/* The chat (T171): the parts of Live's chat frame (T151-T153). As high as the window under the top bar, only the log scrolls, the cards stand
-   above the box, and the box stays at the bottom of the screen while any part of the chat is in sight */
-.brain-chat { display: flex; flex-direction: column; gap: var(--space-3); height: calc(100dvh - var(--header-height) - var(--space-7)); min-height: 24rem; }
+/* The chat (T171): the parts of Live's chat frame (T151-T153). As high as the window under the top bar and only the log scrolls, so the box is
+   in view whenever the chat is; the cards stand above the box. Never a sticky box: over the log, it hid the newest text (rig) */
+.brain-chat { display: flex; flex-direction: column; gap: var(--space-3); height: calc(100dvh - var(--header-height) - var(--space-7)); min-height: 24rem; scroll-margin-top: var(--header-height); }
 .brain-chat > h2 { flex: none; margin: 0; }
 .brain-chat .chat-log { flex: 1 1 0; min-height: 0; }
 .brain-chat .session-log { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; }
 .brain-chat .session-prompts { flex: 0 1 auto; max-height: 50%; overflow-y: auto; }
 .brain-chat .session-prompts > * { flex: none; }
-.brain-chat .composer { position: sticky; bottom: 0; flex: none; padding-bottom: var(--space-1); background: var(--color-bg); }
+.brain-chat .composer { flex: none; }
 .brain-chat .brain-request { gap: var(--space-1); padding-block: 0; border-top: 0; }
 .brain-chat .brain-request-head { justify-content: flex-end; font-size: var(--fs-label); }
 .brain-chat .brain-request-wait { align-self: flex-end; margin: 0; font-size: var(--fs-note); }
+@media (max-width: 767px) { /* the top bar has two lines here (see scroll-margin-top below); the card gives its room to the chat */
+  main .brain-chat { height: calc(100dvh - 8.5rem - var(--space-4)); padding: var(--space-3); scroll-margin-top: 8.5rem; }
+  .brain-chat .session-log { padding: var(--space-2); }
+}
 .brain-turns { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: 0; }
 /* UX-22: a window name is one line beside its restart time; on a phone the stacked rows wrap it */
 .brain-restarts tbody th { white-space: nowrap; }

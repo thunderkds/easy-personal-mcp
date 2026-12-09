@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { addBrainRequest, answerBrainQuestion, getJson, runBrainChat, runBrainWindow, turnBrain } from './api.js'
 import { ChatLog } from './ChatFrame.jsx'
 import { ago, localTime } from './format.js'
@@ -10,6 +10,7 @@ import './brain.css'
 const REFRESH_MS = 30_000
 const READ_LIMIT_MS = 20_000 // a read with no answer by then has failed, and the next one can go (T170 P2)
 const AHEAD_MS = 60_000 // as in the core: a time further ahead than this is a wrong clock, never "just now"
+const NEAR_END = 48 // px: as in Transcript.jsx, a log this close to its end follows it
 
 // Why a file gives no data: [short, for a tile; sentence, for a card].
 const NO_DATA = {
@@ -431,11 +432,26 @@ function RequestBox({ off, later, reread }) {
 function BrainChat({ data, reread }) {
   const { requests, config, loop } = data
   const list = requests.status === 'ok' ? [...requests.list].reverse() : []
+  const log = useRef(null)
+  const atEnd = useRef(true) // the chat opens at its end, the newest request; one the owner scrolled up stays where it is
+  useLayoutEffect(() => {
+    if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
+  }, [requests])
   return (
     <section className="card chat-panel brain-chat" aria-labelledby="brain-chat">
       <h2 id="brain-chat">Chat with the brain</h2>
       <ChatLog>
-        <ol role="log" aria-label="Conversation with the brain" className="session-log" tabIndex={0}>
+        <ol
+          ref={log}
+          role="log"
+          aria-label="Conversation with the brain"
+          className="session-log"
+          tabIndex={0}
+          onScroll={(e) => {
+            const el = e.currentTarget
+            atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END
+          }}
+        >
           {requests.total > requests.list?.length && <li className="footnote">{`The newest ${requests.list.length} of ${requests.total} are shown.`}</li>}
           {requests.status === 'ok' && list.length === 0 && (
             <li className="muted">Nothing sent yet. Type a request to the brain below, for example &ldquo;Start T145 when a slot is free&rdquo;. It stands here with its state and the brain&apos;s answer.</li>
@@ -1245,6 +1261,12 @@ function jump(id) {
   to?.focus({ preventScroll: true })
 }
 
+/** The whole chat into view, its box with the focus (T171): the box is in view whenever the chat is. */
+function write() {
+  document.querySelector('.brain-chat')?.scrollIntoView({ block: 'start' })
+  document.querySelector('.brain-chat .composer textarea')?.focus({ preventScroll: true })
+}
+
 /**
  * The header (T171): the state of the brain once, its switch, the chat with Start/Stop and Open, the loop in one line, the Needs me count and the
  * way to windows and the last report. Their rules are T144's and T150's.
@@ -1256,6 +1278,9 @@ function Status({ data, repos, reread, onOpen }) {
       <Chat data={data} reread={reread} onOpen={onOpen} />
       <p className="muted brain-loop">{loopLine(data.loop)}</p>
       <div className="actions brain-links">
+        <button type="button" onClick={write}>
+          Write to the brain
+        </button>
         <button type="button" onClick={() => jump('brain-me')}>{`Needs me: ${waitingCount(data, repos)}`}</button>
         <button type="button" onClick={() => jump('brain-report')}>
           Windows and last report
