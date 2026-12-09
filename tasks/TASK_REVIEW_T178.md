@@ -264,3 +264,110 @@ A new fresh reviewer runs on the new commit (decision 8 below).
 | # | Decision | How | Reason |
 |---|---|---|---|
 | 8 | Fix review 1's P1-1 and P2-1 (and the Memory P3) rather than waive B-a, then a new `Reviewer: T178` | RULE | B-a is a baseline UX check; the Changes edge case is the guide's own row; any code change needs a new review |
+
+## Review 2 (Reviewer: T178) on 4b81ddc9
+
+Fresh context, 2026-12-09, diff `main...4b81ddc9` (whole diff, with extra care on the fix commits `30e58fb2` tests and `4ac4bfb0` code). Risk Low: no security-review. The `Skill` tool is not available in this context: `code-review` and `ux-evaluate` were followed by hand from their files. Review 1's findings were re-checked, not trusted.
+
+### Evidence
+
+| # | Check | Command / how | Result |
+|---|---|---|---|
+| 1 | Verification Command | `(cd web && npm test && npm run build)` | `Test Files  65 passed (65)`, `Tests  2386 passed (2386)`, `Duration  24.24s`; build `✓ built in 305ms` (only the usual 500 kB chunk warning). The tree stayed clean (the built page is git-ignored) |
+| 2 | Lane | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T178.md main...4b81ddc9` | `lane: C2, 19 files, 488 lines, EXCEEDS (files 19 > 14)` (warn only; as in review 1, plus the fixes) |
+| 3 | Must-not-touch | `git diff main...4b81ddc9 --name-only` filtered for `rust/`, `src/`, `BrainView`, `brain.css`, `JobsView`, `FlowEditor`, `.claude/`, `skills/` | no line. Only `web/src`, the board, this file |
+| 4 | Pin-test pre-flight | grep of the changed texts ("on the Workspaces page", "Notes show here for projects", "No tasks yet", "No plan limits yet") in `web/src`, `web/test`, README, docs, site, agents | the old Changes text remains only in `FlowEditor.jsx:427` and `JobEditor.jsx:190` (must-not-touch, Supervisor's cut list); nothing in `web/test`; all changed pins pass |
+| 5 | Fix commits are pinned | code of `4ac4bfb0` put back to `30e58fb2` for `ChangesView`, `MemoryView`, `UsageView`, `WatchView` (tests kept), run by `/tmp/claude-1000/s/972422396583/scratchpad/t178qa2/red2.sh` | `4 failed`: Watch "no Claude account", Watch "no tasks", Usage "next step sits at the top", Changes "a chosen workspace with no repo, while another has one". The Memory wording is a text-only change, pinned only by its start |
+| 6 | Entry points | nav buttons of the 8 tabs plus First run, real run | all open, each empty state shows |
+
+Red checks (one code file back to `main`, its tests kept; files `emptyStates AgentsView BoardView KitView MemoryView WatchView SettingsView AnswerBridge UsageView Breakdown ChangesView`; restored with `git checkout 4b81ddc9 -- <file>`; script `/tmp/claude-1000/s/972422396583/scratchpad/t178qa2/red.sh`):
+
+| File on `main` | Result | Failing tests (first ones) |
+|---|---|---|
+| `App.jsx` | `6 failed` | Board for real and scoped, Kit, Usage x2, Changes scope |
+| `BoardView.jsx` | `3 failed` | `BoardView.test` no projects; `emptyStates` Board x2 |
+| `KitView.jsx` | `2 failed` | `KitView.test` easy-ui no data; `emptyStates` Kit |
+| `MemoryView.jsx` | `1 failed` | `MemoryView.test` muted empty-state line, opens First run |
+| `WatchView.jsx` | `2 failed` | no Claude account; no tasks |
+| `UsageView.jsx` | `2 failed` | Usage next step at the top; Usage in a scope |
+| `Breakdown.jsx` | `1 failed` | Usage "cards keep one muted line" |
+| `ChangesView.jsx` | `2 failed` | UX-08 link; review P2-1 scope |
+| `AgentsView.jsx` | `6 failed` | `AgentsView.test` AC5, AC6; `emptyStates` none found, all removed, list first, status-line line |
+| `AnswerBridge.jsx` | `1 failed` | UX-11 |
+| `SettingsView.jsx` | `1 failed` | UX-11 |
+| `app.css` | `1 failed` | UX-12 CSS pin |
+| `Empty.jsx` (moved away) | `2 of 2 files failed`, `no tests` | import error |
+
+Every code file fails at least one test when put back. `git status` was empty after each restore and at the end; `Empty.jsx` is tracked and unchanged.
+
+Real run (own folder `/tmp/claude-1000/s/972422396583/scratchpad/t178qa2`, Chrome debug port 9873; `env -i PATH=<fake bin>:/usr/bin:/bin`, temp `HOME`, empty `EASY_PERSONAL_AGENT_ROOT`, temp `EASY_PERSONAL_HOME`, fake `easy-brain`, `easy-note`, `claude`, `systemctl`, `crontab` each `exit 1`; T175's debug server `serve --static-dir <copy of the page built from 4b81ddc9>`; stopped by PID, `ps` shows none of mine left; the installed `easy-brain` never ran; no gate refusal). Pictures: `shots-after/` (9 tabs x 2 widths, viewport 2200 px tall), `shots-scope/` (scope set to a workspace with no repo, a second workspace holding a throwaway git repo made in the temp folder), `shots-afteragents-filled/`. Drivers `drive.mjs`, `scope.mjs`, `go.sh`.
+
+| Row | 1280 | 375 |
+|---|---|---|
+| `scrollWidth`, empty store, 9 tabs | 1280 on all | 375 on all |
+| Targets under 44 px in `#view` at 375 | n/a | 0 on all 9 tabs; links 46 px high |
+| Empty-state colour (computed) | `rgb(140, 149, 144)`, 16 px, on every `.empty-state` | same |
+| Link click moves focus to the tab heading | Board, Memory, Kit, Usage, Watch "Open First run" -> `H1:First run`; Watch "Open Agents" -> `H1:Agents`; Kit and Changes "Open Workspaces" -> `H1:Workspaces`; Settings x2 "Agents" -> `H1:Agents`; Agents "New account" -> `INPUT:new-account-name` | same handler, not clicked |
+| Review P1-1, next step above the fold | Usage: step line right under the period buttons (y about 320); Watch: both steps under the intro line (y about 200 to 265) | Usage: "Open First run" at y about 522; Watch: "Open Agents" at y 338, "Open First run" at y 442; both inside an 812 px phone screen |
+| Review P2-1, scoped (workspace without repo, another with one) | Changes: "No repository in this scope." + **Show all workspaces and accounts**; click -> scope `""`, `activeElement` `H1:Changes`, repository list shows `repoa (with-repo)` | same text, `scrollWidth` 375 |
+| Scope-empty, other tabs | Board and Kit: "No projects with usage in this scope." + Show all; Usage: "No usage recorded in this period for this scope." + Show all (and "No repos in this workspace… Open Workspaces"); after Show all, scope `""`, focus on the tab's `H1`, and the text becomes the "yet" / "First run" wording | same text, `scrollWidth` 375 |
+| Filled Agents (account made through the New account form) | order `Agent accounts` list, then `New account`; the hint with **Show the line** opens to the line and a Copy button | same order; the new line wraps (it is not among the wide elements); `scrollWidth` 621 from the sign-in `<code>` (P3-4, older) |
+
+### UX check (`ux-evaluate` by hand, every image opened with Read)
+
+Pictures: `shots-after/{board,memory,watch,kit,usage,changes,agents,settings}-{375,1280}.png`, `shots-scope/scope-{board,kit,usage,changes}-{375,1280}.png` and `-1280-after.png`, `shots-afteragents-filled/agents-filled{,-open}-{375,1280}.png`.
+
+| # | Flow / state | Width | Verdict | Reason |
+|---|---|---|---|---|
+| R1 | know what to do on an empty tab | 375 / 1280 | pass | every empty tab has one or two muted lines and a link, in the first screen: Board, Memory, Kit, Changes, Agents, Settings, and now Usage ("Open First run" under the period buttons) and Watch ("Open Agents", "Open First run" under the intro) |
+| R2 | find my accounts (Agents, filled) | 375 / 1280 | pass | `agents-filled-open-1280.png`: the account card first, `New account` after |
+| B-a | one action in view without scrolling | 375 / 1280 | pass | `usage-375.png`, `watch-375.png`: the link is on the first phone screen; review 1's fail is gone |
+| B-b | hierarchy | both | pass | h1, line, link; Agents list before form |
+| B-c | spacing | both | pass | no cramped gaps in the 8 pictures |
+| B-d | targets 44 px at 375 | 375 | pass | measured: 0 under 44 px on 9 tabs |
+| B-e | readable | both | pass | 16 px, muted token |
+| B-f | state says what to do and shows its button | both | pass | also for the scoped states (`scope-changes-375.png`, `scope-usage-375.png`, `scope-board-1280.png`) |
+| B-g | feedback | both | pass | focus lands on the heading or the field after a link (measured) |
+| B-h | 375 layout | 375 | pass on 9 empty tabs; fail (older) on filled Agents with a just-made account | `scrollWidth` 621 from the sign-in `<code>` in `CopyCommand.jsx`, not in the diff: P3-4 |
+| B-i | one visual language | both | pass | same muted line and link everywhere, no new colour |
+
+ux-evaluate: 10 pass, 1 fail (older), 0 not checked, 0 not checkable. The one fail is on a part of the screen the diff did not change.
+
+Guide findings against the real page: UX-07 fixed on all five tabs (Usage and Watch now above the fold); UX-08 fixed (and scope-aware); UX-09 fixed; UX-11 fixed (both Settings lines link "Agents", `settings-375.png`); UX-12 fixed (one computed colour on every empty line); UX-31 fixed (list first, line to copy in a closed `<details>`).
+
+## Demonstration (review 2, real page, 375 and 1280)
+
+| Screen | Before (`c43a4183` page, review 1's `shots-before`) | After (`4b81ddc9` page) |
+|---|---|---|
+| Usage, empty | six bare "No usage recorded in this period." lines | one step line under the period buttons with **Open First run**, above the cards; the cards keep one muted line |
+| Watch, empty | "No plan limits yet." / "No tasks yet." bare, far down | **Open Agents** and **Open First run** right under the intro line, above the Machine card |
+| Changes, empty by scope | plain text "on the Workspaces page" | "No repository in this scope." + **Show all workspaces and accounts**; click shows the other workspace's repo and focuses the heading |
+| Changes, empty for real | plain text | "Add a repository to a workspace… **Open Workspaces**" |
+| Board, Kit, Usage, empty by scope | bare lines | "…in this scope." + **Show all**; click goes to the "yet" / **Open First run** wording |
+| Memory, Board, Kit, Agents, Settings | as in review 1 | unchanged since review 1 except the Memory wording ("kit memory, Claude Code memory of a confirmed account and easy-memory notes; the first ingest adds your projects") |
+
+## P0 — Must Fix
+None.
+
+## P1 — Should Fix
+None. Review 1's P1-1 (Usage and Watch next steps below the fold, B-a): fixed and seen on both widths.
+
+## P2 — Recommended
+None. Review 1's P2-1 (Changes not scope-aware): fixed, pinned by a failing-first test, seen on the real page.
+
+## P3 — Optional
+| # | File | Line | Finding | Conf | Action |
+|---|---|---|---|---|---|
+| P3-1 | `web/src/WatchView.jsx` | 172, 239, 285 to 295 | The empty parts keep "No plan limits yet." and "No tasks yet." under the new top lines that say the same first words (`watch-375.png`): the page repeats itself on an empty store. Deliberate (Supervisor's fix table: "the parts keep one short line") | 75 | none, or drop the first sentence from the top lines |
+| P3-2 | `web/src/UsageView.jsx` | 364 to 377 | A chosen workspace with no repo shows two stacked lines before the cards: "No repos in this workspace… Open Workspaces" and "No usage recorded in this period for this scope. Show all…" (`scope-usage-375.png`). Both true, both have a link | 75 | none |
+| P3-3 | `web/src/ChangesView.jsx` | 393 | A workspace is chosen and no workspace holds any repo: `scopedOut` is false and the line is the "Add a repository… Open Workspaces" text. Right by the code, but no page test pins this branch | 75 | optional page test next to the P2-1 test |
+| P3-4 | `web/src/CopyCommand.jsx` `SignInCommand` (not in the diff) | n/a | fail (older): at 375 a filled Agents page with a just-made account has `scrollWidth` 621 from the unwrapped `CLAUDE_CONFIG_DIR=<path> claude` `<code>` (my temp path is long; the same on the page before the change). The guide's `scrollWidth` 375 row was measured on empty tabs | 75 | new ticket: let the code wrap (`overflow-wrap: anywhere`) |
+| P3-5 | `web/src/Empty.jsx` `NoUsage` | 41 | "Pick a longer period" also shows on All time (no period is passed). Review 1's P3, left by the Supervisor | 75 | none |
+| P3-6 | `docs/design/graphite-mint/Agents.dc.html` | 124 | the design artboard keeps "(README)". Review 1's P3, left by the Supervisor | 100 | none |
+
+## Needs validation
+None. Review 1's lead (**Show all** focus on a real scoped page) is validated: with the scope set to a workspace, on Board, Kit, Usage and Changes the click clears the scope and `activeElement` is the tab's `H1`.
+
+Checked and fine (no finding): the new `scopedOut` has no effect when a session is the target (a source exists), reads `repoChoices(…, NO_SCOPE)` so it is true only when another workspace holds a repo; `NoUsage` shows only when the summary is `ready` with `messages === 0` and `Totals` keeps one plain muted line; the Watch top lines are shown only when the read is `ready`, so a failed refresh hides them with the data kept (`useWatched`); `Empty` hides its link when `onAction` is missing and every parent passes it; the Memory wording matches `memgraph.rs` sources as review 1 read them.
+
+**Verdict: PASS** — 0 P0, 0 P1, 0 P2, 6 P3, 0 Needs validation. The Verification Command is green (2386 tests, build ok), every code file fails a test when put back to `main` (the four fix tests fail on the pre-fix code), review 1's P1-1 and P2-1 are fixed and seen on the real page at 375 and 1280 (steps on the first screen, scope wording with working **Show all** and focus), all six guide findings are fixed, must-not-touch files are untouched. The one `ux-evaluate` fail is older (P3-4). I did not tick any `verify` row.
