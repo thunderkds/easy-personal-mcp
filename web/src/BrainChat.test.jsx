@@ -134,7 +134,8 @@ describe('criterion 4: one header with the controls', () => {
     expect(within(head).getByText('Chat: not running')).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Start chat' })).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Needs me: 2' })).toBeInTheDocument()
-    expect(head).toHaveTextContent('Loop running · last turn 3 min ago')
+    expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual(['Pause', 'Start chat', 'Needs me: 2', 'Windows and last report'])
+    expect(screen.getByRole('region', { name: 'Windows' })).toHaveTextContent('Loop running · last turn 3 min ago') // the loop beside the windows it runs
     expect(screen.queryByRole('region', { name: 'Loop' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull()
     expect(document.querySelector('.kpi-strip')).toBeNull()
@@ -174,22 +175,25 @@ describe('criterion 5: the typed text survives a refresh and an error', () => {
 })
 
 describe('criterion 6: 375 px and 1280 px', () => {
-  it('the chat is as high as the window under the top bar and only its log scrolls, so its box is in view whenever the chat is', () => {
-    expect(css).toMatch(/\.brain-chat \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*height: calc\(100dvh - var\(--header-height\)[^;]*;[^}]*scroll-margin-top: var\(--header-height\)/)
-    expect(css).toMatch(/main \.brain-chat \{ height: calc\(100dvh - 8\.5rem[^;]*;[^}]*scroll-margin-top: 8\.5rem/) // the phone's top bar has two lines
-    expect(css).toMatch(/\.brain-chat \.session-log \{[^}]*flex: 1 1 0;[^}]*min-height: 0;[^}]*max-height: none;[^}]*overflow-y: auto/)
+  it('the first screen is the title, the header and the chat, in that order; the rest comes after it', async () => {
+    await show(brain({ questions: asked(question()) }))
+    const first = document.querySelector('main.brain > .brain-first')
+    expect([...first.children].map((el) => el.className.split(' ').find((c) => c.startsWith('brain-')))).toEqual(['brain-head', 'brain-status', 'brain-chat'])
+    expect(first.nextElementSibling).toBe(screen.getByRole('region', { name: 'Needs me' }))
+    expect(screen.queryByRole('button', { name: 'Write to the brain' })).toBeNull() // the box is in view: no way to it is needed
+  })
+
+  it('the first screen is exactly the window under the top bar, the chat takes what the header leaves, and only its log scrolls', () => {
+    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*height: calc\(100dvh - var\(--header-height\)/)
+    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{ height: calc\(100dvh - 8\.5rem/) // the phone's top bar has two lines
+    expect(css).toMatch(/\.brain-chat \{[^}]*flex: 1 1 0;[^}]*min-height: [^;]*rem/)
+    expect(css).not.toMatch(/\.brain-chat \{[^}]*height: calc/) // its height is what the header leaves, never a second guess of it
+    expect(css).toMatch(/\.brain-chat \.session-log \{[^}]*flex: 1 1 0;[^}]*min-height: [^;]*;[^}]*max-height: none;[^}]*overflow-y: auto/)
     expect(css).not.toMatch(/\.brain-chat \.composer \{[^}]*position: sticky/) // a box over the log hid its newest text (rig, T171)
   })
 
-  it('Write to the brain in the header brings the whole chat into view and puts the focus in the box', async () => {
-    const scrolled = vi.fn()
-    Element.prototype.scrollIntoView = scrolled
-    await show()
-    await act(async () => fireEvent.click(within(screen.getByRole('region', { name: 'Brain' })).getByRole('button', { name: 'Write to the brain' })))
-    expect(scrolled.mock.contexts[0]).toBe(chat())
-    expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
-    expect(box()).toHaveFocus()
-    expect(within(screen.getByRole('region', { name: 'Brain' })).getByRole('button', { name: 'Write to the brain' })).toHaveClass('primary') // the page's one primary action (B-a)
+  it('on a phone the question cards leave the log a third of the chat at least', () => {
+    expect(css).toMatch(/@media \(max-width: 767px\) \{[^@]*\.brain-chat \.session-prompts \{ max-height: 33%; \}/)
   })
 })
 

@@ -144,6 +144,8 @@ No change in `rust/`.
 |---|---|
 | `web/src/BrainView.jsx`, `brain.css`, `BrainView.test.jsx` | the chat, header, names |
 | `web/src/ReplyBox.jsx` | `BoxField` takes an optional `label` (default unchanged) |
+| `web/src/Transcript.jsx` | `Message` takes an optional `label` (default unchanged) |
+| `README.md` | the Brain tab's sentence |
 | `rust/crates/app/src/brain_routes.rs`, `rust/crates/core/src/brain.rs` | only if D1 needs more of the request files (e.g. more than 20) |
 
 ## Files Must NOT Touch

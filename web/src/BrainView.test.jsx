@@ -72,11 +72,11 @@ describe('all files good', () => {
     render(<BrainView />)
     expect(await region('Brain')).toHaveTextContent('Brain: ON')
     expect(f).toHaveBeenCalledWith('/api/brain', { headers: { 'X-Dashboard-Token': 'secret-token' } })
-    const loop = await region('Brain') // T171: the Loop and Waiting tiles are lines of the header
+    const loop = await region('Windows') // T171: the Loop tile is a line of the Windows card, the Waiting tile the header's count
     expect(loop).toHaveTextContent('Loop running')
     expect(loop).toHaveTextContent('last turn 3 min ago')
     expect(loop).toHaveTextContent('2 running windows')
-    expect(loop).toHaveTextContent('Needs me: 1+')
+    expect(await region('Brain')).toHaveTextContent('Needs me: 1+')
     expect(await region('Last report')).toHaveTextContent('Written 45 min ago')
     const windows = await region('Windows')
     expect(windows).toHaveTextContent('As of 45 min ago')
@@ -273,7 +273,7 @@ describe('files with no data', () => {
     await show(brain({ checkpoint: { status } }))
     expect(await region('Last report')).toHaveTextContent(`${text}: `)
     expect(await region('Windows')).toHaveTextContent('checkpoint.json')
-    expect(await region('Brain')).toHaveTextContent('Loop running')
+    expect(await region('Windows')).toHaveTextContent('Loop running') // T171: the loop line stands in the Windows card
     expect(await region('Last 10 restarts')).toHaveTextContent('kit/T1')
     expect(await region('Registered repos')).toHaveTextContent('easy-kit')
   })
@@ -1219,12 +1219,11 @@ describe('the approval box (T149, FR-149)', () => {
     /** Questions `list` and a report of `lines` (or of `text` when `lines` is null) for repos a, b and c. */
     const answer = (list, report) => ({ ...withReport({ lines: null, ...report }, { repos: ['a', 'b', 'c'] }), questions: listed(list) })
 
-    it('stands first under the header, with one item per open or hidden question in the order of the cards', async () => {
+    it('stands first after the chat, with one item per open or hidden question in the order of the cards', async () => {
       const hidden = { id: 'Q4', repo: 'kit', ticket: { hidden: true }, since: minutesAgo(5), hidden: true }
       await show(brain({ questions: listed([item(), item({ id: 'Q8', state: 'answered', answer: 'Wait' }), item({ id: 'Q9', ticket: null }), hidden]) }))
-      expect(document.querySelectorAll('main.brain section')[1]).toBe(me()) // T171: under the header card, before the chat
-      expect((await region('Brain')).compareDocumentPosition(me())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-      expect(me().compareDocumentPosition(await region('Chat with the brain'))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(document.querySelector('main.brain > .brain-first').nextElementSibling).toBe(me()) // T171: right after the first screen (title, header, chat)
+      expect((await region('Chat with the brain')).compareDocumentPosition(me())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
       expect(items()).toEqual(['Q7 · kit · T1', 'Q9 · kit', 'Q4 · kit · hidden · question hidden', MCP])
       expect(me()).not.toHaveTextContent('Merge T1?')
       expect(me().querySelector('b')).toBeNull()

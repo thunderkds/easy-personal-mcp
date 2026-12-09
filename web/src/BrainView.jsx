@@ -284,8 +284,6 @@ function Chat({ data, reread, onOpen }) {
 }
 
 const MAX_CHARS = 8000 // the server's limit, in characters
-const COUNT_FROM = 7000
-const count = (n) => `${n.toLocaleString('en-US')} / ${MAX_CHARS.toLocaleString('en-US')}`
 const REQUEST_STATE = { sent: ['sent', 'chip'], taken: ['picked up', 'chip chip-ok'], done: ['done', 'chip'] }
 
 /** Why no request can be sent, or null. A missing folder: an easy-brain without the command, or an updated one that has not run yet. */
@@ -301,17 +299,6 @@ function waits(state, config, loop) {
   if (state === 'sent' && config.state === 'off') reasons.push('The brain is paused: press Resume and it picks this up.')
   if (state !== 'done' && loop.stopped) reasons.push('The loop has stopped, so the brain chat may not be running.')
   return reasons.join(' ')
-}
-
-/** The length of a typed text, near the limit and past it. */
-function Length({ chars }) {
-  if (chars < COUNT_FROM) return null
-  if (chars <= MAX_CHARS) return <p className="muted">{count(chars)}</p>
-  return (
-    <p role="alert" className="field-error">
-      Too long to send: {count(chars)}
-    </p>
-  )
 }
 
 /** What happens to a request sent now, when it will not be picked up at once (T171): the brain is paused, or no brain chat runs. */
@@ -607,7 +594,7 @@ function Confirm({ id, option, permission, draft, busy, onDraft, onSend, onCance
           <p className="muted">
             The brain chat takes it as your own words.{permission && ' It never presses a key in the window.'}
           </p>
-          <Length chars={chars} />
+          <Count count={chars} />
         </>
       )}
       <div className="actions">
@@ -823,10 +810,6 @@ function waitingItems({ questions, checkpoint }, repos) {
   return items
 }
 
-/**
- * Needs me (T165): first on the page, one item for each open question and each line of the last report that waits for the owner with no
- * question. A click or Enter brings its card or line into view and gives it the focus; answers stay in *Needs you*. It reads nothing itself.
- */
 /** All that is not known about what waits, as in *Questions*: "Nothing waits" only when none of it is said. `items`: what `waitingItems` gave. */
 function notKnown({ questions, checkpoint, loop }, items) {
   const ok = questions.status === 'ok'
@@ -852,6 +835,11 @@ function waitingCount(data, repos) {
   return items.length > 0 ? `${items.length}+` : 'not known'
 }
 
+/**
+ * Needs me (T165; T171: right after the first screen, its count in the header): one item for each open question and each line of the last report
+ * that waits for the owner with no question. A click or Enter brings its card or line into view and gives it the focus; answers stay in
+ * *Questions*. It reads nothing itself.
+ */
 function NeedsMe({ data, repos }) {
   const [gone, setGone] = useState(null)
   useEffect(() => setGone(null), [data]) // the next read ends the note
@@ -1178,6 +1166,7 @@ function Windows({ data, reread }) {
   return (
     <section className="card" aria-labelledby="brain-windows">
       <h2 id="brain-windows">Windows</h2>
+      <p className="muted brain-loop">{loopLine(data.loop)}</p>
       {said && (
         <p ref={line} tabIndex={-1} role={said.bad ? 'alert' : 'status'} className={said.bad ? 'brain-said field-error' : 'brain-said'}>
           {said.text}
@@ -1262,27 +1251,18 @@ function jump(id) {
 }
 
 /** The whole chat into view, its box with the focus (T171): the box is in view whenever the chat is. */
-function write() {
-  document.querySelector('.brain-chat')?.scrollIntoView({ block: 'start' })
-  document.querySelector('.brain-chat .composer textarea')?.focus({ preventScroll: true })
-}
-
 /**
- * The header (T171): the state of the brain once, its switch, the chat with Start/Stop and Open, the loop in one line, the Needs me count and the
- * way to windows and the last report. Their rules are T144's and T150's.
+ * The header (T171): one row with the state of the brain once and its switch, the chat with Start/Stop and Open, the Needs me count and the way
+ * to windows and the last report. Their rules are T144's and T150's. It is short, so the chat under it fills the rest of the first screen.
  */
 function Status({ data, repos, reread, onOpen }) {
   return (
     <section className="card brain-status" aria-label="Brain">
       <Switch data={data} reread={reread} />
       <Chat data={data} reread={reread} onOpen={onOpen} />
-      <p className="muted brain-loop">{loopLine(data.loop)}</p>
       <div className="actions brain-links">
-        <button type="button" className="primary" onClick={write}>
-          Write to the brain
-        </button>
         <button type="button" onClick={() => jump('brain-me')}>{`Needs me: ${waitingCount(data, repos)}`}</button>
-        <button type="button" onClick={() => jump('brain-report')}>
+        <button type="button" className="brain-far" onClick={() => jump('brain-report')}>
           Windows and last report
         </button>
       </div>
@@ -1290,26 +1270,21 @@ function Status({ data, repos, reread, onOpen }) {
   )
 }
 
-function Page({ data, reread, onOpenSession }) {
+/**
+ * The page (T171): the first screen is the title row `head`, the header and the chat, exactly the window under the top bar, so the box is in
+ * view at load (criterion 6); Needs me, the last report, the windows, the restarts and the repos come after it.
+ */
+function Page({ data, head, reread, onOpenSession }) {
   const { folder, config, checkpoint, restarts } = data
-  if (folder === 'missing') {
-    return (
-      <section className="card">
-        <h2>easy-brain is not set up</h2>
-        <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its loop has run.</p>
-        <p>
-          To install it, run <code>cargo install --path . --locked</code> in the easy-brain repo, then <code>easy-brain init</code>. Its README has the other first steps.
-        </p>
-      </section>
-    )
-  }
-  if (folder !== 'ok') return <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>
+  if (folder !== 'ok') return <First head={head}>{folder === 'missing' ? <NotSetUp /> : <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>}</First>
   const repos = (config.repos ?? []).filter((name) => !name.hidden)
   return (
     <>
-      <Status data={data} repos={repos} reread={reread} onOpen={onOpenSession} />
+      <First head={head}>
+        <Status data={data} repos={repos} reread={reread} onOpen={onOpenSession} />
+        <BrainChat data={data} reread={reread} />
+      </First>
       <NeedsMe data={data} repos={repos} />
-      <BrainChat data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={repos} />
       </Card>
@@ -1324,6 +1299,27 @@ function Page({ data, reread, onOpenSession }) {
   )
 }
 
+/** The first screen: the title row and what stands under it. */
+const First = ({ head, children }) => (
+  <div className="brain-first">
+    {head}
+    {children}
+  </div>
+)
+
+/** easy-brain is not installed: what to do (UX-07). */
+function NotSetUp() {
+  return (
+    <section className="card">
+      <h2>easy-brain is not set up</h2>
+      <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its loop has run.</p>
+      <p>
+        To install it, run <code>cargo install --path . --locked</code> in the easy-brain repo, then <code>easy-brain init</code>. Its README has the other first steps.
+      </p>
+    </section>
+  )
+}
+
 /**
  * The Brain view (T143, FR-143, DDR-0012): what easy-brain's files say, the Needs me list at the top (T165), its on/off switch (T144, FR-144), the way to the brain
  * chat (T145, FR-145), the request box (T148, FR-148), the approval box (T149, FR-149), and a start and a stop of the chat and of one window (T150, FR-150).
@@ -1331,31 +1327,39 @@ function Page({ data, reread, onOpenSession }) {
  */
 export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()
+  const head = (
+    <div className="brain-head">
+      <h1>Brain</h1>
+      <div className="brain-read">
+        <div className="brain-when">
+          {readAt && <span className="muted">{`Read at ${new Date(readAt).toLocaleTimeString()}`}</span>}
+          {/* in the head, under the time: a failed read never moves the page (T170 P1) */}
+          {status === 'error' && data && (
+            <span role="alert" className="field-error" title={`Could not load the brain: ${message}`}>
+              {`Could not load the brain: ${message}. Below is the last good answer.`}
+            </span>
+          )}
+        </div>
+        <button type="button" onClick={refresh}>
+          Refresh
+        </button>
+      </div>
+    </div>
+  )
   return (
     <main className="brain">
-      <div className="brain-head">
-        <h1>Brain</h1>
-        <div className="brain-read">
-          <div className="brain-when">
-            {readAt && <span className="muted">{`Read at ${new Date(readAt).toLocaleTimeString()}`}</span>}
-            {/* in the head, under the time: a failed read never moves the page (T170 P1) */}
-            {status === 'error' && data && (
-              <span role="alert" className="field-error" title={`Could not load the brain: ${message}`}>
-                {`Could not load the brain: ${message}. Below is the last good answer.`}
-              </span>
-            )}
-          </div>
-          <button type="button" onClick={refresh}>
-            Refresh
-          </button>
-        </div>
-      </div>
-      {status === 'error' && !data && (
-        <p role="alert" className="error">
-          Could not load the brain: {message}
-        </p>
+      {data ? (
+        <Page data={data} head={head} reread={reread} onOpenSession={onOpenSession} />
+      ) : (
+        <First head={head}>
+          {status === 'error' && (
+            <p role="alert" className="error">
+              Could not load the brain: {message}
+            </p>
+          )}
+          {status === 'loading' && <Loading label="Loading the brain" />}
+        </First>
       )}
-      {status === 'loading' ? <Loading label="Loading the brain" /> : data && <Page data={data} reread={reread} onOpenSession={onOpenSession} />}
     </main>
   )
 }
