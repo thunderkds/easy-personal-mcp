@@ -172,3 +172,33 @@ ux-evaluate: 12 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass
 Not re-run by the reviewer: the "before" screenshots on `4a4b42bd` (the Supervisor's images are the only evidence for the before state; the reviewer judged the after state at `b061b1b3`).
 
 **Verdict: PASS** (0 P0, 0 P1, 0 P2, 5 P3)
+
+## Evidence
+
+| Check | Result | Notes |
+|---|---|---|
+| review | ☑ pass | fresh reviewer PASS on `b061b1b3` (0 P0, 0 P1, 0 P2, 5 P3), commit `44025f49`; Supervisor code-review on `main...b061b1b3`: 0 P0/P1/P2, the same P3s; lane `C1, 2 files, 69 lines, FITS` |
+| Verification Command | ☑ pass | `Tests  2356 passed (2356)`, build ok, on `4fb79d67` (Supervisor) and `b061b1b3` (reviewer) |
+| ux-evaluate | ☑ pass | Supervisor 6 rows pass; reviewer 12 pass, 0 fail, at 375 and 1280 |
+| tests | ☑ pass | `(cd web && npm test && npm run build)` on `4fb79d67`: `Test Files  63 passed (63)`, `Tests  2356 passed (2356)`, `✓ built in 997ms`; reviewer on `b061b1b3`: the same counts, `✓ built in 1.43s` |
+| UI: Visual regression | ☑ N/A | no easy-ui companion run; before/after screenshots at 375 and 1280 read by the Supervisor and the reviewer |
+| UI: Design-system compliance | ☑ N/A | no design system for the page; no CSS change, existing tokens only |
+| UI: Responsiveness | ☑ N/A | no easy-ui companion run; real run at 375 and 1280: 0 pill overlaps, `scrollWidth` 375 on all 15 tabs at 375 (reviewer) |
+| verify | ☐ | auto verify, run by the hook |
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | A gate longer than 3 pill lines is clamped with "…" and shown whole in its panel on tap/focus | RULE | AC 1 allows "wrapped, or full on focus/tap"; a pill of any height would break the fixed layout |
+| 2 | Only the gap into a row whose incoming edge has a gate grows (136 px), others stay 112 px | SAFER OPTION | a flow with no gate on a row change draws exactly as before (Surgical Changes) |
+| 3 | No `app.css` change, though the guide predicted one | RULE | the 3-line clamp already existed; the cut came from the JS `shortText` |
+| 4 | The hint says "tap or hover" on every device | RULE | the guide's AC 2 wording |
+| 5 | The 5 review P3s stay open for the owner | RULE | all optional; any change after the reviewed commit needs a new review |
+
+Memory: nothing new.
+Not done: `companion-setup`, `settings-setup` (Stage 1 one-time setup, skipped in auto mode); the open-panel-over-a-pill finding (cut list, review P3-4).
