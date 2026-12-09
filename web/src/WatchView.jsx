@@ -169,14 +169,8 @@ function Machine({ data, now }) {
 
 const limitClass = (v) => (v !== null && v !== undefined && v >= 90 ? 'limit-red' : undefined)
 
-function Limits({ data, now, onOpenAgents }) {
-  if (data.accounts.length === 0) {
-    return (
-      <Empty action="Open Agents" onAction={onOpenAgents}>
-        {NO_LIMITS} Add the status-line line on Agents.
-      </Empty>
-    )
-  }
+function Limits({ data, now }) {
+  if (data.accounts.length === 0) return <Empty>{NO_LIMITS}</Empty> // the next step is at the top of the page
   const gapS = 2 * data.interval_s
   return (
     <div className="watch-accounts">
@@ -233,15 +227,16 @@ function Row({ task, line }) {
   )
 }
 
-function Effectiveness({ data, onOpenFirstRun }) {
+/** No task line and no unattributed tokens: nothing to show. */
+const noTasks = ({ tasks, unattributed }) => tasks.length === 0 && unattributed.tokens === 0
+
+function Effectiveness({ data }) {
   const { tasks, unattributed } = data
-  const empty = tasks.length === 0 && unattributed.tokens === 0
+  const empty = noTasks(data)
   return (
     <>
       {empty ? (
-        <Empty action="Open First run" onAction={onOpenFirstRun}>
-          No tasks yet. A task shows once a session runs on a branch whose name holds a task id (like T123) and the ingest has read it.
-        </Empty>
+        <Empty>No tasks yet.</Empty>
       ) : (
         <div className="table-wrap table-frame">
           <table>
@@ -286,14 +281,25 @@ export default function WatchView({ onOpenAgents, onOpenFirstRun }) {
     <main className="watch">
       <h1>Watch</h1>
       <p className="muted">Last 24 h, one sample a minute. Kept in memory: the graphs start empty after a restart.</p>
+      {/* T178 (review P1-1): the next steps of the empty parts sit here, above the fold; the parts below keep one short line */}
+      {limits.status === 'ready' && limits.data.accounts.length === 0 && (
+        <Empty action="Open Agents" onAction={onOpenAgents}>
+          {NO_LIMITS} Add the status-line line on Agents.
+        </Empty>
+      )}
+      {effectiveness.status === 'ready' && noTasks(effectiveness.data) && (
+        <Empty action="Open First run" onAction={onOpenFirstRun}>
+          No tasks yet. A task shows once a session runs on a branch whose name holds a task id (like T123) and the ingest has read it.
+        </Empty>
+      )}
       <Part id="watch-machine" title="Machine" label="machine status" read={machine}>
         {(data) => <Machine data={data} now={now} />}
       </Part>
       <Part id="watch-limits" title="Plan limits" label="plan limits" read={limits}>
-        {(data) => <Limits data={data} now={now} onOpenAgents={onOpenAgents} />}
+        {(data) => <Limits data={data} now={now} />}
       </Part>
       <Part id="watch-effectiveness" title="Effectiveness" label="effectiveness" read={effectiveness}>
-        {(data) => <Effectiveness data={data} onOpenFirstRun={onOpenFirstRun} />}
+        {(data) => <Effectiveness data={data} />}
       </Part>
     </main>
   )

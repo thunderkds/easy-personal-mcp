@@ -382,7 +382,7 @@ function Repo({ source, round }) {
  * `// work` › Changes (T137, FR-141): the git changes of one repository, view only. The content is shown, never kept: it
  * lives in this view's state and goes when the view does. `changesTarget` (`{session, title}`): Live asked for a session's folder.
  */
-export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = null, onOpenWorkspaces }) {
+export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = null, onOpenWorkspaces, onClearScope }) {
   const workspaces = useLoad(() => getJson('/api/workspaces'))
   const [chosen, setChosen] = useState(target ? SESSION : null)
   const [round, setRound] = useState(0) // Refresh reads everything again
@@ -390,6 +390,8 @@ export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = 
   const session = target ? { key: SESSION, query: { session: target.session }, label: `Session: ${target.title}` } : null
   const choices = session ? [session, ...repos] : repos
   const source = choices.find((c) => c.key === chosen) ?? choices[0]
+  // empty because the chosen workspace holds no repo while another does (T178 review P2-1), not empty for real
+  const scopedOut = Boolean(scope.workspace) && workspaces.status === 'ready' && repoChoices(workspaces.data.workspaces, NO_SCOPE).length > 0
   return (
     <main className="changes">
       <h1>Changes</h1>
@@ -399,7 +401,12 @@ export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = 
         </p>
       )}
       {workspaces.status === 'loading' && !session && <Loading label="Loading the repositories" />}
-      {workspaces.status === 'ready' && !source && (
+      {workspaces.status === 'ready' && !source && scopedOut && (
+        <Empty action="Show all workspaces and accounts" onAction={onClearScope}>
+          No repository in this scope.
+        </Empty>
+      )}
+      {workspaces.status === 'ready' && !source && !scopedOut && (
         <Empty action="Open Workspaces" onAction={onOpenWorkspaces}>
           Add a repository to a workspace to read its changes here.
         </Empty>

@@ -310,7 +310,7 @@ export default function MemoryView({ onOpenFirstRun }) {
       )}
       {list.status === 'ready' && projects.length === 0 && (
         <Empty action="Open First run" onAction={onOpenFirstRun}>
-          No memory notes found. Notes show here for projects the ingest has read that keep memory files.
+          No memory notes found. They show here for kit memory, Claude Code memory of a confirmed account and easy-memory notes; the first ingest adds your projects.
         </Empty>
       )}
       {list.status === 'ready' && list.data.gone > 0 && <p className="muted gone-note">{plural(list.data.gone, 'gone folder')} hidden</p>}

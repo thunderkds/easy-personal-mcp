@@ -169,7 +169,7 @@ function Widgets({ summary, day, previousRead, period }) {
   )
 }
 
-function Totals({ summary, total, empty }) {
+function Totals({ summary, total }) {
   const rows = [
     ['Total tokens', fmt(totalTokens(summary))],
     ['Input tokens', fmt(summary.input_tokens)],
@@ -202,7 +202,7 @@ function Totals({ summary, total, empty }) {
           {fmt(summary.abstained.total)} records could not be read (abstained) and are not in these numbers.
         </p>
       )}
-      {summary.messages === 0 && empty}
+      {summary.messages === 0 && <Empty>No usage recorded in this period.</Empty>}
     </section>
   )
 }
@@ -373,6 +373,8 @@ export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgen
           </button>
         ))}
       </div>
+      {/* T178 (review P1-1): the next step of an empty period sits here, above the cards */}
+      {summary.status === 'ready' && summary.data.messages === 0 && <NoUsage scope={scope} onOpenFirstRun={onOpenFirstRun} onClearScope={onClearScope} />}
       {nothingYet ? (
         <Loading label="Loading usage" />
       ) : (
@@ -389,7 +391,7 @@ export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgen
             <Part label="usage by project" reads={[project]}>{(d) => <Breakdown by="project" data={d} />}</Part>
             <Part label="outlier sessions" reads={[outliers]}>{(d) => <Outliers data={d} />}</Part>
           </div>
-          <Part label="totals" reads={[summary, day]}>{(s, d) => <Totals summary={s} total={d.total} empty={<NoUsage scope={scope} onOpenFirstRun={onOpenFirstRun} onClearScope={onClearScope} />} />}</Part>
+          <Part label="totals" reads={[summary, day]}>{(s, d) => <Totals summary={s} total={d.total} />}</Part>
           <Part label="usage by tool" reads={[tool]}>{(d) => <Breakdown by="tool" data={d} />}</Part>
           <Part label="sessions" reads={[sessions]}>{(d) => <Timeline data={d} />}</Part>
         </>
