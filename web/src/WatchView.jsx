@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './api.js'
-import { compact } from './format.js'
+import { compact, NO_LIMITS } from './format.js'
 
 const REFRESH_MS = 60_000 // the sampler interval
 const DAY_S = 86400
@@ -169,7 +169,7 @@ function Machine({ data, now }) {
 const limitClass = (v) => (v !== null && v !== undefined && v >= 90 ? 'limit-red' : undefined)
 
 function Limits({ data, now }) {
-  if (data.accounts.length === 0) return <p className="muted">No Claude account yet.</p>
+  if (data.accounts.length === 0) return <p className="muted">{NO_LIMITS}</p>
   const gapS = 2 * data.interval_s
   return (
     <div className="watch-accounts">

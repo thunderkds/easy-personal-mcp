@@ -34,7 +34,7 @@ const GROUPS = [
       { id: 'watch', label: 'Watch', View: WatchView },
       { id: 'board', label: 'Board', View: BoardView, scoped: true },
       { id: 'changes', label: 'Changes', View: ChangesView, scoped: true },
-      { id: 'scheduled', label: 'Scheduled', View: JobsView },
+      { id: 'scheduled', label: 'Scheduled jobs', View: JobsView },
       { id: 'memory', label: 'Memory', View: MemoryView, scoped: true },
     ],
   },
@@ -43,7 +43,7 @@ const GROUPS = [
     label: '// usage',
     tabs: [
       { id: 'usage', label: 'Usage', View: UsageView, scoped: true },
-      { id: 'warnings', label: 'Warnings & plan', View: WarningsPlanView, scoped: true },
+      { id: 'warnings', label: 'Warnings and plan', View: WarningsPlanView, scoped: true },
     ],
   },
   {
@@ -413,7 +413,7 @@ function Shell() {
               />
             )}
           </div>
-          {options !== undefined && <Rail scope={scope} period={period} refresh={options} onOpenPlan={() => setActive('warnings')} />}
+          {options !== undefined && <Rail scope={scope} period={period} refresh={options} limits={active !== 'watch'} onOpenPlan={() => setActive('warnings')} />}
         </div>
       </div>
       {/* A modal never covers the Live view: the question cards of every session are there (T118, FR-128), so the one-time prompt waits for another view. */}

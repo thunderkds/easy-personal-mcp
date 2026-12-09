@@ -731,6 +731,17 @@ describe('totals', () => {
     expect(within(total).getByText('API-equivalent cost').nextSibling).toHaveTextContent('$0.85')
   })
 
+  it('T177 UX-20: an unknown price in the totals is said in plain words, never "abstained"', () => {
+    render(<LiveView />)
+    stream().emit('snapshot', snapshot([
+      session('aaaaaaaa-1', { tokens_in: 10, tokens_out: 5, cost_usd: null }),
+      session('bbbbbbbb-2', { project: 'beta', tokens_in: 10, tokens_out: 5, cost_usd: 0.25 }),
+    ]))
+    const total = screen.getByRole('region', { name: 'All sessions' })
+    expect(within(total).getByText('API-equivalent cost').nextSibling).toHaveTextContent('$0.25 + price not known for some sessions')
+    expect(total).not.toHaveTextContent(/abstained/)
+  })
+
   it('labels the cost as API-equivalent and not what a subscription pays', () => {
     render(<LiveView />)
     stream().emit('snapshot', snapshot([session('aaaaaaaa-1')]))

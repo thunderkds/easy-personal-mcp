@@ -1,5 +1,5 @@
 import { getJson } from './api.js'
-import { limitTone, percent, until } from './format.js'
+import { limitTone, NO_LIMITS, percent, until } from './format.js'
 import { scopeQuery } from './Scope.jsx'
 import { PERIODS, sinceOf } from './UsageView.jsx'
 import { useLoad } from './useLoad.js'
@@ -52,8 +52,8 @@ function CacheReuse({ scope, period }) {
   const lowest = summary && prompt > 0 && state.data.models ? lowestModel(state.data.models.groups) : null
   const days = chosen.label.toLowerCase()
   return (
-    <Card title="Cache reuse" state={state}>
-      <Ring ratio={ratio} label={ratio === null ? 'Cache reuse: no data' : `Cache reuse ${percent(ratio)}, ${days}`} />
+    <Card title="Cache hit ratio" state={state}>
+      <Ring ratio={ratio} label={ratio === null ? 'Cache hit ratio: no data' : `Cache hit ratio ${percent(ratio)}, ${days}`} />
       <p className="muted rail-note">{`Share of prompt tokens read from cache, ${days}.`}</p>
       {prompt > 0 && <p className="muted rail-note">{`Written to cache ${percent(summary.cache_creation_input_tokens / prompt)}`}</p>}
       {lowest && <p className="muted rail-note">{`Lowest: ${lowest.name} ${percent(lowest.ratio)}`}</p>}
@@ -108,7 +108,7 @@ function PlanLimits({ refresh }) {
   return (
     <Card title="Plan limits" state={state}>
       {accounts.length === 0 ? (
-        <p className="muted">no data</p>
+        <p className="muted">{NO_LIMITS}</p>
       ) : (
         <ul className="rail-list">
           {accounts.map((a) => {
@@ -130,13 +130,16 @@ function PlanLimits({ refresh }) {
   )
 }
 
-/** `refresh` changes when the accounts changed (App reloads its scope options), so the limits are read again. */
-export default function Rail({ scope, refresh, onOpenPlan, period = '7' }) {
+/**
+ * `refresh` changes when the accounts changed (App reloads its scope options), so the limits are read again.
+ * `limits` false leaves out the Plan limits card, for a view that shows plan limits itself (Watch, T177 UX-05).
+ */
+export default function Rail({ scope, refresh, onOpenPlan, period = '7', limits = true }) {
   return (
     <div className="rail">
       <CacheReuse scope={scope} period={period} />
       <NextActions scope={scope} onOpenPlan={onOpenPlan} />
-      <PlanLimits refresh={refresh} />
+      {limits && <PlanLimits refresh={refresh} />}
     </div>
   )
 }

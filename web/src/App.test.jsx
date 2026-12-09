@@ -25,7 +25,7 @@ it('opens on Usage and switches in-page between the views without changing the U
   render(<App />)
   expect(await screen.findByRole('heading', { name: 'Totals' })).toBeInTheDocument()
   expect(within(nav()).getByRole('button', { name: 'Usage' })).toHaveAttribute('aria-current', 'page')
-  fireEvent.click(within(nav()).getByRole('button', { name: 'Warnings & plan' }))
+  fireEvent.click(within(nav()).getByRole('button', { name: 'Warnings and plan' }))
   expect(await screen.findByRole('heading', { name: 'Warnings and plan' })).toBeInTheDocument()
   fireEvent.click(within(nav()).getByRole('button', { name: 'Kit' }))
   expect(await screen.findByRole('heading', { name: /^Kit by project/ })).toBeInTheDocument()
@@ -37,11 +37,11 @@ it('the Usage period is app-wide: the rail card follows it, and it survives a vi
   await screen.findByRole('heading', { name: 'Totals' })
   const periods = () => within(screen.getByRole('group', { name: 'Period' }))
   expect(periods().getByRole('button', { name: 'Last 7 days' })).toHaveAttribute('aria-pressed', 'true')
-  expect(await screen.findByRole('img', { name: /Cache reuse .*, last 7 days/ })).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: /Cache hit ratio .*, last 7 days/ })).toBeInTheDocument()
   fireEvent.click(periods().getByRole('button', { name: 'Last 30 days' }))
-  expect(await screen.findByRole('img', { name: /Cache reuse .*, last 30 days/ })).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: /Cache hit ratio .*, last 30 days/ })).toBeInTheDocument()
   fireEvent.click(within(nav()).getByRole('button', { name: 'Board' }))
-  expect(await screen.findByRole('img', { name: /Cache reuse .*, last 30 days/ })).toBeInTheDocument()
+  expect(await screen.findByRole('img', { name: /Cache hit ratio .*, last 30 days/ })).toBeInTheDocument()
   fireEvent.click(within(nav()).getByRole('button', { name: 'Usage' }))
   await screen.findByRole('heading', { name: 'Totals' })
   expect(periods().getByRole('button', { name: 'Last 30 days' })).toHaveAttribute('aria-pressed', 'true')
@@ -51,7 +51,7 @@ it('the Usage period is app-wide: the rail card follows it, and it survives a vi
 it('lists the 7 views in the sidebar and marks only the active one', () => {
   render(<App />)
   const buttons = within(nav()).getAllByRole('button').filter((b) => !b.hasAttribute('aria-expanded'))
-  expect(buttons.map((b) => b.textContent)).toEqual(['Live', 'Brain', 'Watch', 'Board', 'Changes', 'Scheduled', 'Memory', 'Usage', 'Warnings & plan', 'Kit', 'Workflow', 'Workspaces', 'Agents', 'First run', 'Settings'])
+  expect(buttons.map((b) => b.textContent)).toEqual(['Live', 'Brain', 'Watch', 'Board', 'Changes', 'Scheduled jobs', 'Memory', 'Usage', 'Warnings and plan', 'Kit', 'Workflow', 'Workspaces', 'Agents', 'First run', 'Settings'])
   fireEvent.click(within(nav()).getByRole('button', { name: 'Kit' }))
   expect(within(nav()).getByRole('button', { name: 'Kit' })).toHaveAttribute('aria-current', 'page')
   expect(within(nav()).getByRole('button', { name: 'Usage' })).not.toHaveAttribute('aria-current')
@@ -94,16 +94,16 @@ describe('rail groups and First run (HUN-160)', () => {
 
   it('opens the Scheduled view from the work group (HUN-163)', async () => {
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Scheduled' }))
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Scheduled jobs' }))
     expect(await screen.findByRole('heading', { name: 'Scheduled jobs' })).toBeInTheDocument()
-    expect(within(nav()).getByRole('button', { name: 'Scheduled' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav()).getByRole('button', { name: 'Scheduled jobs' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('puts each view in its group', () => {
     render(<App />)
     const inGroup = (id) => [...nav().querySelectorAll(`[data-group="${id}"] [aria-expanded] ~ .group-items button`)].map((b) => b.textContent)
-    expect(inGroup('work')).toEqual(['Live', 'Brain', 'Watch', 'Board', 'Changes', 'Scheduled', 'Memory'])
-    expect(inGroup('usage')).toEqual(['Usage', 'Warnings & plan'])
+    expect(inGroup('work')).toEqual(['Live', 'Brain', 'Watch', 'Board', 'Changes', 'Scheduled jobs', 'Memory'])
+    expect(inGroup('usage')).toEqual(['Usage', 'Warnings and plan'])
     expect(inGroup('kit')).toEqual(['Kit', 'Workflow'])
     expect(inGroup('connect')).toEqual(['Workspaces', 'Agents'])
     expect(inGroup('system')).toEqual(['First run', 'Settings'])
@@ -340,7 +340,7 @@ describe('global scope selector (HUN-118)', () => {
     stub(workspaceOverrides())
     render(<App />)
     expect(await within(screen.getByRole('complementary')).findByRole('region', { name: 'Scope' })).toBeInTheDocument()
-    for (const tab of ['Usage', 'Warnings & plan', 'Kit', 'Workspaces', 'Agents']) {
+    for (const tab of ['Usage', 'Warnings and plan', 'Kit', 'Workspaces', 'Agents']) {
       go(tab)
       expect(await select('workspace')).toBeInTheDocument()
       expect(within(scope()).getByLabelText('account')).toBeInTheDocument()
@@ -368,7 +368,7 @@ describe('global scope selector (HUN-118)', () => {
   it('AC3: Warnings & plan sends workspace and account, and refetches when they change', async () => {
     const f = stub()
     render(<App />)
-    go('Warnings & plan')
+    go('Warnings and plan')
     await screen.findByTestId('headline')
     await pick('workspace', 'work')
     await waitFor(() => expect(f.calls.some((c) => c.url === '/api/warnings?workspace=work')).toBe(true))
@@ -394,7 +394,7 @@ describe('global scope selector (HUN-118)', () => {
     expect(await within(screen.getByRole('banner')).findByText('scope: All workspaces · All accounts')).toBeInTheDocument()
     await pick('workspace', 'work')
     await pick('account', '2')
-    for (const [tab, heading] of [['Usage', 'Totals'], ['Warnings & plan', 'Warnings and plan'], ['Kit', /^Kit by project/]]) {
+    for (const [tab, heading] of [['Usage', 'Totals'], ['Warnings and plan', 'Warnings and plan'], ['Kit', /^Kit by project/]]) {
       go(tab)
       await screen.findByRole('heading', { name: heading })
       expect(within(screen.getByRole('banner')).getByText('scope: work · Claude personal')).toBeInTheDocument()
@@ -486,7 +486,7 @@ describe('grouped sidebar and right rail (HUN-121, HUN-126)', () => {
     expect(groupButton('// connect')).toHaveAttribute('aria-expanded', 'true')
     const usage = document.getElementById(groupButton('// usage').getAttribute('aria-controls'))
     const connect = document.getElementById(groupButton('// connect').getAttribute('aria-controls'))
-    expect([...usage.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Usage', 'Warnings & plan'])
+    expect([...usage.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Usage', 'Warnings and plan'])
     expect([...connect.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Workspaces', 'Agents'])
   })
 
@@ -536,12 +536,12 @@ describe('grouped sidebar and right rail (HUN-121, HUN-126)', () => {
   it('AC3: "Open the plan →" in the rail opens Warnings & plan', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open the plan →' }))
-    expect(within(nav()).getByRole('button', { name: 'Warnings & plan' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav()).getByRole('button', { name: 'Warnings and plan' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('AC3: each view item has a colored dot, hidden from screen readers', () => {
     render(<App />)
-    for (const name of ['Usage', 'Warnings & plan', 'Kit', 'Workspaces', 'Agents']) {
+    for (const name of ['Usage', 'Warnings and plan', 'Kit', 'Workspaces', 'Agents']) {
       const dot = within(nav()).getByRole('button', { name }).querySelector('.dot')
       expect(dot).not.toBeNull()
       expect(dot).toHaveAttribute('aria-hidden', 'true')
@@ -556,11 +556,14 @@ describe('grouped sidebar and right rail (HUN-121, HUN-126)', () => {
 
   it('AC5: the rail shows its three cards beside every view', async () => {
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Cache reuse' })).toBeInTheDocument()
+    // the Usage view has a "Cache hit ratio" tile too (T177 UX-04: one name), so look in the rail
+    const rail = () => within(document.querySelector('.rail'))
+    await waitFor(() => expect(document.querySelector('.rail')).not.toBeNull())
+    expect(await rail().findByRole('heading', { name: 'Cache hit ratio' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Next actions (3)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Plan limits' })).toBeInTheDocument()
     fireEvent.click(within(nav()).getByRole('button', { name: 'Agents' }))
-    expect(await screen.findByRole('heading', { name: 'Cache reuse' })).toBeInTheDocument()
+    expect(await rail().findByRole('heading', { name: 'Cache hit ratio' })).toBeInTheDocument()
   })
 
   it('AC6: the rail asks for the chosen scope', async () => {
@@ -943,7 +946,7 @@ describe('Settings and the first-open prompt (T092)', () => {
     vi.stubGlobal('fetch', fakeFetch({ agentRun: agentRunOff }))
     window.localStorage.setItem(MARK, '1')
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Warnings & plan' }))
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Warnings and plan' }))
     await screen.findByRole('heading', { name: 'Warnings and plan' })
     fireEvent.click(await within(screen.getByRole('main')).findByRole('button', { name: 'Settings' }))
     expect(await screen.findByRole('heading', { name: 'Agent run account' })).toBeInTheDocument()

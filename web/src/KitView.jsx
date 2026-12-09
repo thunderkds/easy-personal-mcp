@@ -51,7 +51,10 @@ export function commitStats(commitsByDay, now) {
   return { today: series[DAYS - 1], last30: series.reduce((a, b) => a + b, 0), peak: Math.max(...series), series }
 }
 
-/** One health verdict per project: attention (with the reasons), healthy, or none. */
+/** A shown part with no data or no answer: the card's "Not set up here" footer lists it. */
+const notSetUp = (parts) => [...PART_ORDER, ...Object.keys(parts)].filter((k) => !notInUse(parts[k])).some((k) => !parts[k] || parts[k].status === 'no data')
+
+/** One health verdict per project: attention (with the reasons), healthy, partly set up (T177 UX-35), or none. */
 export function projectHealth(project) {
   const { kernel, context } = project.parts
   const reasons = []
@@ -60,8 +63,8 @@ export function projectHealth(project) {
   }
   if (hasData(context) && context.stale === true) reasons.push('code index is out of date')
   if (reasons.length > 0) return { level: 'attention', text: `Needs attention: ${reasons.join('; ')}` }
-  if (Object.values(project.parts).some(hasData)) return { level: 'healthy', text: 'Healthy' }
-  return { level: 'none', text: 'No kit data' }
+  if (!Object.values(project.parts).some(hasData)) return { level: 'none', text: 'No kit data' }
+  return notSetUp(project.parts) ? { level: 'partial', text: 'Partly set up' } : { level: 'healthy', text: 'Healthy' }
 }
 
 /** Newest local day with kernel traces or commits, with the kernel time to break ties; null when neither. */
@@ -141,7 +144,7 @@ function Part({ name, part }) {
   return <Generic part={part} />
 }
 
-const statusClass = { healthy: 'chip-ok', attention: 'chip-attention', none: 'chip-none' }
+const statusClass = { healthy: 'chip-ok', attention: 'chip-attention', partial: 'chip-none', none: 'chip-none' }
 
 function PartDetail({ name, part, now }) {
   if (part.status === 'abstained') return 'could not be read'
@@ -359,7 +362,7 @@ export default function KitView({ scope = NO_SCOPE, period = '7', onOpenWorkspac
   const reports = useLoad(() => getJson('/api/kit/reports'), [])
   return (
     <main>
-      <h1>Easy Kit</h1>
+      <h1>Kit</h1>
       {state.status === 'loading' && <Loading label="Loading kit" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

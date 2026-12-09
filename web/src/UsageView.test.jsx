@@ -175,11 +175,11 @@ describe('cost label (AC3)', () => {
     expect(footnote).toHaveTextContent('It is not what a subscription pays.')
   })
 
-  it('shows abstained cost as abstained, not $0', async () => {
+  it('names a model with no known price in plain words, not $0 (T177 UX-20)', async () => {
     await renderView()
     const sec = screen.getByRole('region', { name: 'By model' })
     const row = within(sec).getByRole('row', { name: /mystery-model/ })
-    expect(within(row).getByText(/abstained: mystery-model/)).toBeInTheDocument()
+    expect(within(row).getByText(/price not known for mystery-model/)).toBeInTheDocument()
     expect(within(row).queryByText(/\$0/)).toBeNull()
   })
 })
@@ -406,10 +406,12 @@ describe('widgets (HUN-83)', () => {
       ]),
     })
     const card = kpi('API-equivalent cost')
-    expect(within(card).getByText(/abstained: mystery-model/)).toBeInTheDocument()
+    expect(within(card).getByText(/price not known for mystery-model/)).toBeInTheDocument()
     expect(card.textContent).not.toMatch(/\$0/)
     expect(within(card).getByText('no previous data')).toBeInTheDocument()
     expect(within(card).getByRole('img').getAttribute('aria-label')).toContain('mystery-model')
+    expect(within(card).getByRole('img').getAttribute('aria-label')).toContain('price not known for mystery-model') // T177 UX-20: the screen-reader text too
+    expect(within(card).getByRole('img').getAttribute('aria-label')).not.toContain('abstained')
   })
 })
 
@@ -547,7 +549,7 @@ describe('one-line figures, cost note, model names (HUN-188 AC1-AC3)', () => {
     await renderView({ breakdowns: { ...breakdowns, day: { ...breakdowns.day, total: { ...breakdowns.day.total, api_equivalent_cost: cost } } } })
     const card = kpi('API-equivalent cost')
     expect(card.querySelector('.kpi-value')).toHaveTextContent(/^\$2138\.61$/)
-    const note = within(card).getByText('abstained: (unknown), claude-opus-5')
+    const note = within(card).getByText('price not known for (unknown), claude-opus-5')
     expect(note).toHaveClass('kpi-note')
     expect(card.querySelector('.kpi-value')).not.toContainElement(note)
   })
