@@ -90,4 +90,97 @@ clean; the 1280 count (7) is.
 
 ## Reviewer
 
-> Filled by the fresh-context reviewer.
+Reviewer: fresh context, commit `21051c6b`, 2026-12-09. `Skill({ skill: "code-review" })` and `Skill({ skill: "security-review" })` were not available as tools (no Skill tool in this agent): I read `skills/code-review/SKILL.md` and `skills/ux-evaluate/SKILL.md` and followed them by hand (always-on reviewers: correctness, testing, maintainability, standards; over-engineering; ux-evaluate); `skills/security-review/` does not exist in this worktree, so the security pass is my own against the guide's criteria 2, 3 and 5 (guard, secret check, read-only, error text, leak check). Scope: the whole `main...21051c6b` diff (14 files: `flow_names.rs` new, `flows.rs`, `api.rs`, `api_tests.rs`, `workflow.rs` (two items made `pub`), `leak_rust.py`, `FlowEditor.jsx`, its test, `fixtures.js`, two READMEs, board row). Read against `live.rs` (`call_label`, `agent_of`, the buffer), `ingest/signals.rs`, `secret.rs`, `store::open_checked`. Startup-reads check: not applicable (the Supervisor wrote the change, DDR-0011). Real run: not repeated by me; the guard, the 403/405 answers and the leak surface are proved by tests and `leak_rust.py` below, and nothing was started.
+
+### Verification Command (run by me, in the worktree, on `21051c6b`)
+
+```
+cargo fmt --check                                        -> ok
+cargo clippy --workspace --all-targets -- -D warnings    -> Finished, no warning
+cargo test --workspace --no-fail-fast                    -> passed 1663, failed 1 (sum of every "test result" line)
+    failed: workspaces_parity::edge_store_python_values  (the known hidden-folder worktree failure)
+cargo test --manifest-path <main checkout>/rust/Cargo.toml -p easy-personal-core --test workspaces_parity edge_store_python_values
+                                                         -> test edge_store_python_values ... ok; 1 passed; 0 failed
+env -u CLAUDE_CONFIG_DIR <main>/rust/parity/.venv/bin/python parity/leak_rust.py   (from rust/, via a script file)
+                                                         -> leak check: 0 hits over 42 canaries, 1623 surfaces, 3337019 bytes
+(cd web && npm test)                                     -> Test Files  63 passed (63); Tests  2349 passed (2349)
+(cd web && npm run build)                                -> built in 356ms; only the usual chunk-size warning; git status --short empty after
+```
+Same numbers as the Supervisor's run. The one cargo failure is the known one and passes in the main checkout, so it is not caused by this diff.
+
+### Checks on the changed code
+
+- Where the names come from: the guide predicted `tool_signals` for all five kinds. I confirmed the Supervisor's finding in `ingest/signals.rs`: only `bash` and `domain` are stored, and `live.rs` keeps skills and sub-agent types in memory only. `flow_names.rs` takes tools from `events.tool_names` (split on `,`, set at `ingest/claude_code.rs:269`) and commands from `tool_signals` kind `bash`, so the table is sound.
+- Route is behind the guard: registered in `api.rs::routes()` like `/api/kit/workflow`; tests `flow_names_is_guarded_and_get_only` (no token 403, foreign Origin 403, the store never opened for a refused request, POST/PUT/PATCH/DELETE 405) pass.
+- Read-only: store opened by `store::open_checked` (read-only connection, version check); `flow_names` runs two static `SELECT`s with no parameters; test `flow_names_adds_the_stores_names_and_leaves_the_store_as_it_was` compares the store file bytes before and after.
+- Secret and character rule: `kept()` applies `workflow::label_ok` (the same function `validate` uses for ids, agents and signals, `workflow.rs:710-743`) then `secret::looks_secret`; the bash first words and live labels were already screened at ingest (`is_secret`, `safe`). A `KEY=value` first word fails `label_ok` (no `=`). Error text is the fixed `UNREADABLE` or `store_failure`'s fixed text; no path, SQL or row text reaches a body.
+- Cap: `kept()` keeps the 200 most used, kit names at `u64::MAX` (always kept), ties by name, then sorts; the test with 250 tools proves 200 and that a three-times-used name sorting last is kept.
+- Editor: `NAMED` maps `agents` and the five `signal-*` keys; `parts` is not offered the names (test asserts it). `useLoad` is silent on failure (`names.error` is never read), so a failed load shows no banner (test SC 4, `queryByRole('alert')` null). `strings()` guards a non-list answer (test `ignores an answer that is not lists of strings`).
+- Pin tests: `leak_rust.py` has the route in `API_CALLS` and two `GUARD_CALLS` (no token, foreign Origin); the leak check passes. The `fixtures.js` change returns 404 when a test gives no `flowNames`, which is what makes SC 4 real.
+
+### ux-evaluate (375 and 1280)
+
+I did not start the app or take screenshots. The change adds options to the same `PickList` of T166 (no CSS, no new element, no layout change: `git diff --stat` shows no `app.css`), so the T166 review's 375/1280 evidence still holds for the control. I relied on the Supervisor's table (scrollWidth 375 / 1265, 20 skills sorted in the rig) and on the page tests. Rows: pick a skill I use: pass (test SC 1 asserts sorted, once each); nothing seen yet: pass (test SC 4: flows' values, no alert); B-a to B-i: pass by diff (no UI change). One thing I could not judge without a screenshot: with the full kit lists merged in, the Commands and Tools lists can reach 200 options; `PickList` keeps its `max-height` list, so it should scroll, but I did not look.
+
+### Findings
+
+#### P0 - Must Fix
+None.
+
+#### P1 - Should Fix
+None.
+
+#### P2 - Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `rust/crates/core/src/flow_names.rs` | 56-58 | The live event's `agent` is the stream's name, which `live.rs::agent_of` (line 1744) sets to the placeholder `sub-agent` while a sub-agent's type is not known (`SUB_AGENT`, `live.rs:71`). `"sub-agent"` passes `label_ok` and `looks_secret`, so the route offers it as an agent option once a sub-agent stream is in the buffer. `workflow.rs:322-324` (`is_type`) says outright that `sub-agent` and `main session` "can not be a signal". Failure: the owner picks `sub-agent` in Agents or Sub-agent types, saves, and the step never matches any agent (an inert signal, no error). Confidence by reading, not by a run | 80 | Skip the two placeholder names when adding `event["agent"]` (reuse `workflow::is_type`, now private, or compare with `live::SUB_AGENT`); add a core test with an event `agent: "sub-agent"` |
+| `rust/crates/core/src/flow_names.rs`, `live.rs` | 39-59, 1675 | Intent only half met for skills and sub-agent types: the guide asks for those "the app has already seen in the owner's sessions". The route reads the live buffer (`events_since(0)`), and `live.rs` says a warm start replays state only and puts nothing into the buffer (the Supervisor's own rig note says the same). So after every app restart, and for any session older than the buffer's 2000 events, the owner gets only the kit's skills and agents. The decision is written down (store holds none, ingest change on the cut list) and the README states "from the live sessions", so this is not hidden, but it is a smaller result than the owner's words ("option and input both" from what the app knows). Not a defect of the code; a scope gap | 85 | Supervisor's/owner's call: accept for now, or open a task that adds `skill` and `agent` kinds to `tool_signals` (parity goldens) so history counts; keep it on the cut list with its reason |
+
+#### P3 - Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `rust/crates/core/src/flow_names.rs` | 62-64 | `SELECT tool_names, COUNT(*) FROM events ... GROUP BY tool_names` scans every event row (no index on `tool_names`) on each editor open. Fine on the 10-row fixtures; on a store with some million events it is a full scan and a sort on the blocking pool for every New flow / Edit click. Also `abstained` rows are counted (they only weigh the cap order). I did not measure on a large store | 55 | Optional: measure once on the owner's real-size store; if slow, cache by the store's `PRAGMA data_version`, or accept |
+| `rust/crates/core/src/flow_names.rs` | 164-222 | Guide SC 1 names "3 skills, 2 agents (one duplicate), 1 tool with a space, 1 secret" in a store; the test puts skills and agents in the live list instead (the store holds none), the tool with a space and the secret in the store. The coverage is the same in substance and the table decision explains it; recorded so the SC row is not read as run literally | 70 | None needed |
+| `rust/crates/core/src/workflow.rs` | 29, 614 | `SIGNAL_KINDS` and `label_ok` are now `pub` in a core module the live service and `validate` use; the visibility widening is the smallest way to reuse them and `api_tests.rs` pins nothing about it. Noted for the blast-radius list only | 60 | None |
+
+Observations below the gate (not counted): AC 4's "marked seen vs in a flow only if it costs nothing" was skipped with a reason (it would change `PickList`), which the guide allows. The README line for the Workflow tab is one very long existing line, so the diff shows it whole; the added sentence is accurate. MCP names `mcp__x__y` of 64 characters or fewer pass and longer ones are left out, as the guide asked the Evidence to say: tested (`a_name_the_flow_check_refuses_is_left_out`).
+
+P0 0, P1 0, P2 2, P3 3.
+
+### Security review (own pass, Risk Medium)
+
+| Check | Result |
+|---|---|
+| Guard (token, `Host`, `Origin`) | pass: route sits in the guarded router; test and `leak_rust.py` GUARD_CALLS (no token, foreign Origin) pass |
+| Method | pass: POST/PUT/PATCH/DELETE answer 405 (test) |
+| Read-only | pass: read-only connection, static `SELECT`s, no bound input, store bytes unchanged (test) |
+| Secret / injection of names | pass: `label_ok` (charset and 64 limit) then `looks_secret` on every name from every source; names reach the page as React text and as JSON strings only |
+| Error text | pass: fixed 503 text; `NoStore` and `NoHome` are 200 with the kit's names (a decision, not a leak) |
+| Data exposure | note: the answer lists tool names and shell first words the owner used (also shown by the suggestions routes), to the guarded local page only; no path, session id or message text |
+| DoS | pass: at most 5 x 200 names; the live buffer is bounded (2000 events) and cloned under a short lock |
+
+No finding from the security pass beyond the P2 placeholder name (a correctness issue, not a leak).
+
+### Acceptance Criteria evidence
+
+| # | Criterion | Status | Evidence |
+|---|---|---|---|
+| 1 | Route answers `{stages, skills, agents, tools, commands}`: distinct, sorted, at most 200, from the store's kinds plus the kit's names | pass with a recorded deviation | test `the_five_kinds_and_nothing_else`, `seen_skills_..._sorted_once_each...`, `at_most_200_per_kind...`; the store holds only `bash` and `domain` so skills and agents come from the live buffer (see P2 on scope) |
+| 2 | Only names passing `validate`'s character rule; secret-looking left out | pass | `kept()` uses `label_ok` and `looks_secret`; tests: a name with a space, a 65-char name, `-dash`, a long MCP name and `sk-...` are left out |
+| 3 | Read-only, store opened read-only, behind the guard | pass | `flow_names_is_guarded_and_get_only`, `..._leaves_the_store_as_it_was` |
+| 4 | Editor merges the names into each field's options; failed load leaves flow values, says nothing | pass | page tests SC 1, SC 4 and the non-list answer test; the mark "seen" skipped with reason (allowed) |
+| 5 | `leak_rust.py` knows the route | pass | `API_CALLS` entry and two `GUARD_CALLS`; leak check 0 hits |
+| UI | pick a skill I use; nothing seen yet | pass (tests; screenshots are the Supervisor's) | `FlowEditor.test.jsx` |
+
+| SC # | Given | Expect | Result |
+|---|---|---|---|
+| 1 | signals for 3 skills, 2 agents (one dup), tool with space, secret | sorted distinct names; space and secret left out | pass (live list used for skills and agents, see P3) |
+| 2 | 250 distinct tools | 200 sent | pass |
+| 3 | no token; wrong Origin | refused | pass (403, 403; store not opened) |
+| 4 | editor with the route failing | options from flows only; no error banner | pass |
+
+Edge cases: store missing or empty: empty/kit names and 200 (test `flow_names_with_no_store_is_the_kits_names`); kinds mapped in one table with a test; MCP names decided by `label_ok` and said above; pin-test pre-flight: `leak_rust.py` lists updated, no route-list pin test failed (1663 passed).
+
+Files outside the guide: `rust/crates/core/src/flow_names.rs` (new, the guide allowed "a new small fn" in core), `rust/crates/core/src/lib.rs` (its one `pub mod`), `web/src/test/fixtures.js` (the test helper); `PROJECT_KANBAN.md` is the board row. `skills/`, `.claude/`, the store schema untouched.
+
+Verdict: PASS (no P0 or P1; two P2 for the Supervisor to fix or accept: the `sub-agent` placeholder offered as an agent name, and the skills and agents being only those of the live buffer)
