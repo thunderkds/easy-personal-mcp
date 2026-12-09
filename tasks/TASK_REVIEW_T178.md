@@ -108,3 +108,141 @@ no route); over-engineering: `Empty.jsx` has 11 callers, `NoProjects` 2, `NoUsag
 
 After the fixes (`bd76d2b6`): `npm test` `Test Files  65 passed (65)`, `Tests  2385 passed (2385)`; `npm run build` `✓ built`. No HTML report
 rendered (no recent task keeps one in `reports/`). 0 P0, 1 P1 (fixed), 1 P2 (fixed), 2 P3 (left).
+
+## Evidence (reviewer, fresh context, 2026-12-09, commit `4536a623`)
+
+| # | Check | Command / how | Result |
+|---|---|---|---|
+| 1 | Verification Command | `(cd web && npm test && npm run build)` | `Test Files  65 passed (65)`, `Tests  2385 passed (2385)`, `Duration  34.76s`; build `✓ built in 708ms` (only the usual 500 kB chunk warning). Tree clean after (built page is git-ignored). |
+| 2 | Lane | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T178.md main...4536a623` | `lane: C2, 19 files, 463 lines, EXCEEDS (files 19 > 14)` (warn only; same count as the Supervisor's, plus the review fixes) |
+| 3 | Must-not-touch | `git diff --name-only main...4536a623` against the guide's list | none of `rust/`, `src/`, `BrainView.jsx`, `brain.css`, `JobsView.jsx`, `FlowEditor.jsx`, `.claude/`, `skills/` is in the diff. Board file and this review file only besides `web/src` |
+| 4 | Pin-test pre-flight | grep of every old text across `web/src`, `web/test`, README, `site`, `docs`, `agents` | old texts remain only in `FlowEditor.jsx:427` + its test (must-not-touch, Supervisor's cut list), `docs/design/graphite-mint/Agents.dc.html:124` (design artboard); the changed pins in the six test files all pass |
+| 5 | LIMITS_LINE equals README | compared `AgentsView.jsx:13` with README.md:373 by eye, same line | same text |
+| 6 | Entry points | nav buttons Board, Memory, Watch, Kit, Usage, Changes, Agents, Settings reached in the real run | all 8 open, each shows its empty state |
+
+Red checks (one code file back to `main`, its tests kept; related files: `emptyStates AgentsView BoardView KitView MemoryView WatchView SettingsView AnswerBridge UsageView Breakdown ChangesView`; restored with `git checkout 4536a623 -- <file>`; run by `/tmp/claude-1000/s/972422396583/scratchpad/t178qa/red.sh`):
+
+| File reverted | Result with the file on `main` | Failing tests (first ones) |
+|---|---|---|
+| `App.jsx` | `5 failed` | Board for real (focus on heading) and scoped; Kit; Usage x2 (no `onOpenFirstRun` / `onClearScope`) |
+| `BoardView.jsx` | `3 failed` | `BoardView.test` "says so when there are no projects"; `emptyStates` Board x2 |
+| `KitView.jsx` | `2 failed` | `KitView.test` easy-ui "no data"; `emptyStates` Kit |
+| `MemoryView.jsx` | `1 failed` | `MemoryView.test` "muted empty-state line, opens First run" |
+| `WatchView.jsx` | `2 failed` | `WatchView.test` no tasks; no Claude account |
+| `UsageView.jsx` | `2 failed` | `emptyStates` Usage x2 |
+| `Breakdown.jsx` | `1 failed` | `emptyStates` Usage "other cards keep one muted line" |
+| `ChangesView.jsx` | `1 failed` | `emptyStates` UX-08 |
+| `AgentsView.jsx` | `6 failed` | `AgentsView.test` AC5, AC6; `emptyStates` none found, all removed, list first, status-line line |
+| `AnswerBridge.jsx` | `1 failed` | `emptyStates` UX-11 |
+| `SettingsView.jsx` | `1 failed` | `emptyStates` UX-11 |
+| `app.css` | `1 failed` | `emptyStates` UX-12 CSS pin |
+| `Empty.jsx` (removed) | `11 failed (11)` files, `no tests` | import error everywhere |
+
+Every code file fails at least one test when put back; the tree was clean after each restore (`git status` empty before my review file edit).
+
+Real run (my own folder `/tmp/claude-1000/s/972422396583/scratchpad/t178qa`, Chrome debug port 9871; `env -i PATH=<fake bin>:/usr/bin:/bin`, temp `HOME`, empty `EASY_PERSONAL_AGENT_ROOT`, temp `EASY_PERSONAL_HOME`, fake `easy-brain`/`easy-note`/`claude`/`systemctl`/`crontab` each `exit 1`; T175's debug server `serve --static-dir <copy of the built page>`; stopped by PID, `ps` shows none left; the installed `easy-brain` never ran). Pictures in `shots-after/`, `shots-before/` (before page = the Supervisor's `static-before`, built from `c43a4183`: its bundle has no "Open First run", mine has it), `shots-afteragents-filled/`, `shots-beforeagents-filled/`; driver `drive.mjs`. The viewport is 2200 px tall so below-the-fold lines show.
+
+| Row | 1280 | 375 |
+|---|---|---|
+| `scrollWidth`, 9 tabs (Board, Memory, Watch, Kit, Usage, Changes, Agents, Settings, First run), empty store | 1280 on all | 375 on all |
+| Targets under 44 px inside `#view` at 375 (buttons, links, summaries, inputs) | n/a | 0 on all 9 tabs; empty-state links 46 px high |
+| Empty-state text colour (computed) | `rgb(140, 149, 144)` (the muted token) on all, 16 px | same |
+| Link click moves focus to the tab heading | Board, Memory, Kit, Usage, Watch "Open First run" -> `H1:First run`; Watch "Open Agents" -> `H1:Agents`; Kit/Changes "Open Workspaces" -> `H1:Workspaces`; Settings both "Agents" -> `H1:Agents`; Agents "New account" -> `INPUT:new-account-name` | not clicked (the handler is the same) |
+| Filled Agents (account made through the New account form in the temp HOME) | list first (`Agent accounts`), `New account` after; hint "Plan limits: add one line to your status-line script…" with **Show the line** (opens to the README line and a Copy button) | same order; summary and Copy are not under 44 px; **`scrollWidth` 611**, see P3-2 (same 611 on the `before` page) |
+| Scope-empty ("in this scope" + Show all), Changes with a scope | not run (needs workspaces with repos in the throwaway home): pinned by the page tests only | same |
+
+### UX check (`ux-evaluate`, every image opened with Read; the `Skill` tool is not available in this context, so I followed its file by hand)
+
+Rows of the guide's UI table and the baseline checks, `after` pictures: `shots-after/{board,memory,watch,kit,usage,changes,agents,settings}-{375,1280}.png`, `shots-afteragents-filled/agents-filled{,-open}-{375,1280}.png`.
+
+| # | Flow / state | Width | Verdict | Reason |
+|---|---|---|---|---|
+| R1 | know what to do on an empty tab | 375 / 1280 | pass | every empty tab has one or two muted lines and a link (Board "Open First run", Memory "Open First run", Watch "Open Agents" + "Open First run", Kit "Open First run" + "Open Workspaces", Usage "Open First run" in Totals, Changes "Open Workspaces", Agents "New account", Settings "Agents" x2). Caveat P1-1 (position on Usage and Watch) |
+| R2 | find my accounts (Agents, filled) | 375 / 1280 | pass | list card first, New account form after it |
+| B-a | one action in view without scrolling | 375 / 1280 | fail | Board, Memory, Kit, Changes, Agents, Settings: link in the first screen. Watch (Plan limits link at y~1650 at 375) and Usage (Totals link at y~1130 at 1280, ~2080 at 375) below the fold: P1-1 (a baseline `fail` on changed lines is P1 in `code-review`'s table) |
+| B-b | hierarchy | both | pass | h1, then the line, then the link; Agents: list before form |
+| B-c | spacing | both | pass | no cramped gaps in the 8 empty pictures |
+| B-d | targets 44 px at 375 | 375 | pass | measured: 0 under 44 px on all 9 tabs and on filled Agents |
+| B-e | readable | both | pass | 16 px, muted token on the dark page |
+| B-f | state says what to do and shows its button | both | pass, with P1-1 and P2-1 | see findings |
+| B-g | feedback | both | pass | focus moves to the heading or the field after a link |
+| B-h | 375 layout | 375 | pass on 9 empty tabs; **fail (older)** on filled Agents with a just-made account | `scrollWidth` 611 from the sign-in command `<code>`, same on the `before` page: P3-2 |
+| B-i | one visual language | both | pass | same muted line and link in all views; no new colour |
+
+ux-evaluate: 9 pass, 2 fail (B-a; B-h older), 0 not checked, 0 not checkable. Overall: fail (B-a is P1-1, B-h older is P3-2).
+
+Findings of the guide against the real page:
+
+| ID | Verdict | Evidence |
+|---|---|---|
+| UX-07 | fixed (Usage and Watch with caveat P1-1) | after pictures above; `before/memory-375.png` shows the bare "No memory notes found." |
+| UX-08 | fixed | `after/changes-375.png`: line plus "Open Workspaces" |
+| UX-09 | fixed | `after/agents-375.png`: "No agent account found on this machine. Sign in to Claude Code once, or make one: New account" above the form |
+| UX-11 | fixed | `after/settings-375.png`: "Agents" is a link in both cards; the first `before` Settings line was white |
+| UX-12 | fixed | computed colour `rgb(140, 149, 144)` on all empty lines after; before: Memory and Kit "no data" and the Settings card-2 line were `p` without `.muted` (white) |
+| UX-31 | fixed | `after/agents-filled-1280.png`, `agents-filled-open-375.png`: list first; hint now shows the line to copy |
+
+## Demonstration (before / after, real page, 375 and 1280)
+
+| Screen | Before (`c43a4183` page) | After (`4536a623` page) |
+|---|---|---|
+| Memory, empty | white "No memory notes found." and nothing else | muted "No memory notes found. Notes show here for projects the ingest has read that keep memory files." + **Open First run** (focus goes to First run's heading) |
+| Board, empty | "No projects with usage on this machine." no step | "…yet. The first ingest reads your Claude Code sessions." + **Open First run** |
+| Kit, empty | "No projects with usage…" and white "no data" under easy-ui | two muted lines: **Open First run**, **Open Workspaces** |
+| Watch, empty | "No plan limits yet." / "No tasks yet." bare | **Open Agents** / **Open First run** with the task-id rule named |
+| Usage, empty | six "No usage recorded in this period." lines, no step | the Totals card line carries **Open First run**; five cards keep the bare line (P1-1) |
+| Changes, empty | "…on the Workspaces page" plain text | "Add a repository to a workspace…" + **Open Workspaces** |
+| Agents, none found | only the New account form | "No agent account found…" + **New account** (focuses the name field) |
+| Agents, filled | New account form above the list; hint "(README)" | list first, form after; "Show the line" opens the line and a Copy button |
+| Settings | card 2 "Agents" plain white text | muted line, "Agents" is a link in both cards |
+
+### Findings (code-review, reviewer pass; confidence gate 75)
+
+## P0 — Must Fix
+None.
+
+## P1 — Should Fix
+| # | File | Line | Finding | Conf | Action |
+|---|---|---|---|---|---|
+| P1-1 | `web/src/UsageView.jsx` (Totals `empty`), `web/src/WatchView.jsx` | UsageView:392; WatchView:172, 236 | ux-evaluate B-a `fail` on changed lines (`code-review` maps it to P1). Usage: the only next step of an empty page is in the sixth card (Totals), about y=1130 at 1280 and y=2080 at 375, under By day, By model, By project and Outliers, which still read the bare "No usage recorded in this period." (UX-07 named these six cards). Watch: the Plan limits and Effectiveness links are below the Machine card (y~1650 at 375). The Supervisor's decision 3 and cut list record this as a design choice; see the pictures `shots-after/usage-{375,1280}.png`, `watch-375.png` | 75 | one step line at the top of Usage when `summary.messages === 0` (NoUsage already knows the scope), and a short pointer at the top of Watch, or the Supervisor waives B-a for these two data pages in writing |
+
+## P2 — Recommended
+| # | File | Line | Finding | Conf | Action |
+|---|---|---|---|---|---|
+| P2-1 | `web/src/ChangesView.jsx` | 392, 402 | The guide's edge case "empty because of a filter vs empty for real: say which" is missed in Changes: `repoChoices(…, scope)` drops every workspace but the chosen one (line 34), so with a workspace picked that has no repo, while others do, the page says "Add a repository to a workspace to read its changes here" with **Open Workspaces**, not "in this scope" with **Show all**. Board, Kit and Usage do say which. Read from the code, not run (the throwaway home has no repos) | 100 | when `scope.workspace` is set, use the scope wording and `onClearScope`; add a page test next to UX-08 |
+
+## P3 — Optional
+| # | File | Line | Finding | Conf | Action |
+|---|---|---|---|---|---|
+| P3-1 | `web/src/MemoryView.jsx` | 313 | "Notes show here for projects the ingest has read that keep memory files" names half the cause: `memgraph.rs` `sources` reads Claude memory from confirmed accounts' `projects/*/memory` and easy-memory notes without the ingest; First run covers both through its confirmed-accounts step, so the link is right | 75 | optionally: "…or accounts you confirmed" |
+| P3-2 | `web/src/CopyCommand.jsx` `SignInCommand` (not in the diff) | n/a | fail (older): at 375 a filled Agents page with a just-made account has `scrollWidth` 611, caused by the `CLAUDE_CONFIG_DIR=<long path> claude` `<code>` (my temp path is long; a real `/home/<user>/.claude-x` is shorter, but the line cannot wrap). Same 611 on the `before` page. AC "scrollWidth 375" was measured by the Supervisor on empty Agents only | 75 | new ticket: let the code wrap (`overflow-wrap: anywhere`) |
+| P3-3 | `web/src/Empty.jsx` `NoUsage` | 41 | confirmed the Supervisor's #3: "Pick a longer period" also shows on All time (no period is passed) | 75 | none |
+| P3-4 | `docs/design/graphite-mint/Agents.dc.html` | 124 | confirmed the Supervisor's #4: design artboard keeps "(README)" | 100 | none |
+
+## Needs validation
+| File | Line | Lead | Missing fact | Safe check |
+|---|---|---|---|---|
+| `web/src/App.jsx` | 259 to 271 | **Show all** (`onClearScope`) focuses the heading through `headingAsk`; the real run could not set a scope | whether the heading, not the removed link's neighbour, takes focus on a real scoped page | rig with a workspace that has a repo, choose it, open Board, click **Show all workspaces and accounts**, read `document.activeElement` |
+| `tasks/TASK_REVIEW_T178.md` | 112 | the "Auto decisions" section was added to this file in the worktree, uncommitted, while I worked (not by me); my commit of this file carries it | whether the Supervisor wants it in this commit | none: it is the Supervisor's text, unchanged |
+
+Checked and fine (no finding): the Supervisor's two code-review fixes (Watch tasks line names the branch id; Agents "No agent account in use…" when every account is removed) pass their tests and the Watch line reads true against `effectiveness.rs`; `Empty` hides its link when `onAction` is missing, and every parent passes it (App gives the same props to every view); the focus effect finds `#view h1` because no view is lazy.
+
+**Verdict: FAIL** — 0 P0, 1 P1 (P1-1: Usage and Watch next steps below the fold, B-a), 1 P2 (P2-1: Changes does not say empty-by-scope), 4 P3, 2 Needs validation. The code works: the Verification Command is green, every code file fails a test when reverted, all six findings are fixed on the real page at both widths, focus moves to the heading. The FAIL is the one baseline `fail` that `code-review`'s table calls P1; it flips to PASS when P1-1 is fixed (a top-of-page step line on Usage, a pointer on Watch) or the Supervisor waives B-a for these two data pages in writing, and P2-1 (the guide's own edge-case row) is fixed or waived. A change to code after this review needs a new review.
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | One `Empty.jsx` component (`muted empty-state`), its link inline like Settings' | RULE | the guide: one component/class, existing tokens only |
+| 2 | Scoped views say "in this scope" with **Show all workspaces and accounts**; else **Open First run** | FACT | the guide's edge case; the ingest is what fills Board, Kit, Usage and Memory |
+| 3 | Usage: the link on the Totals card only; the five breakdown cards keep one muted line | SIMPLER OPTION | six identical links on one empty page repeat |
+| 4 | Status-line hint shows the README line itself (`CopyLine`), not a link to the README | SIMPLER OPTION | the app has no in-app README page; the guide allows "shows the snippet" |
+| 5 | Every in-view tab link moves focus to the new tab's heading (App `openTab`) | RULE | the guide's edge case |
+| 6 | Fix the code-review P1 (Watch tasks wording) and P2 (Agents all removed) before the fresh reviewer | RULE | any code change after a review needs a new review |
+| 7 | Leave `JobEditor.jsx`/`FlowEditor.jsx` "Workspaces page" texts (cut list) | RULE | must-not-touch files of T173/T166 |
+
+Memory: nothing new yet (pending the reviewer and the auto verify run; updated at close-out)
