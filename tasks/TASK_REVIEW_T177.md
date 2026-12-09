@@ -144,6 +144,7 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 | 6 | UX-25: Brain not changed | RULE | `BrainView.jsx` is must-not-touch; it already shows the same `Read at` format |
 | 7 | Fix the two code-review P2s now, stop the first reviewer, spawn a new one | RULE | any code change after a review needs a new review |
 | 8 | Leave `unknown price` (Live rows, Watch) and other `abstained` words for a later ticket (cut list) | SAFER OPTION | the guide's vital slice is the listed findings only |
+| 9 | Leave the review's 4 P2s (Usage "(abstained)" records line, stale names in `README.md:159/:167` and `RUNBOOK.md`, weak UX-25 pin, 3 findings not shot live) and 4 P3s open for the owner; no code change after the PASS | SAFER OPTION | none breaks an Acceptance Criterion; each is new scope or docs, and a change now would need another review |
 
 Memory: `memory/learnings.md` — 2026-12-09 T177 entry (run the Supervisor's own code-review before the fresh reviewer; a Kit badge must
 use the footer's part list).
@@ -169,6 +170,10 @@ Fresh-context reviewer (qa-expert), 2026-12-09, tip `eff50624b1ff79c8fe529e9dabd
 | `python3 scripts/lane_check.py tasks/TASK_GUIDE_T177.md main...eff50624` | `lane: C2, 24 files, 332 lines, EXCEEDS (files 24 > 14); unpredicted: PRD.md, README.md` (warn only; the doc edits are the Supervisor's stale-name fix) |
 | `git diff main...eff50624 --name-only` against the must-not-touch list | none of `rust/`, `src/`, `BrainView.jsx`, `brain.css`, `JobsView.jsx`, `FlowEditor.jsx`, `.claude/settings*.json`, `.claude/hooks/`, `skills/` changed |
 | `ps` after the rig | my two servers stopped by PID; one other `easy-personal-rs serve` (started 14:50, not mine) left alone |
+| tests | ☑ pass | `(cd web && npm test && npm run build)` on `eff50624`: `Test Files  64 passed (64)`, `Tests  2361 passed (2361)` (reviewer runs 2, 3; Supervisor 3 of 5 runs on `a55871ac` code); one-off failures in untouched files (T163 class), build exit 0 |
+| UI: Visual regression | ☑ pass | BEFORE/AFTER at 375 and 1280 (Supervisor `t177rig/before`, `after`; reviewer `rv177b/before*`, `after*`): only the named labels changed; layout the same except the scope line on two rows at 1280 |
+| UI: Design-system compliance | ☑ pass | no new colour or token: `overflow-wrap` on `.topbar-scope`; "Partly set up" uses the existing `chip-none` class |
+| UI: Responsiveness | ☑ pass | `scrollWidth` 375 on all 15 tabs at 375 (reviewer), nothing cut at 1280; older 44 px fails identical on main are P3-3 |
 | verify | ☐ not run — auto verify runs after the review |
 
 ### Red checks (one code file back to `main`, matching tests, restored with `git checkout eff50624 -- <file>`)
