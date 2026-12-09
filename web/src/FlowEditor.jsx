@@ -15,8 +15,8 @@ const NAME_MAX = 64
 /** T168: one line of help and an example for each field, by field key. */
 const HINT = {
   'flow-name': 'Letters, digits, spaces and : . _ - ·, up to 64 characters. e.g. My release flow',
-  name: 'What happens in this step. e.g. Build',
-  parts: 'The pieces of the step, for your own reference. e.g. backend, api',
+  name: 'What happens in this step; letters, digits, spaces and : . _ - ·. e.g. Build',
+  parts: 'The pieces of the step, for your own reference; letters, digits, spaces and : . _ - ·. e.g. backend, api',
   agents: 'Who works in this step. e.g. Supervisor, backend-developer',
   'signal-stages': 'Easy kit stage ids. e.g. 3, 0.5',
   'signal-skills': 'Skill names. e.g. tdd, code-review',
@@ -302,8 +302,8 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
     <form ref={form} className="flow-editor" aria-labelledby={`${uid}-title`} onSubmit={save} noValidate>
       <h2 id={`${uid}-title`}>{title}</h2>
       {found.length > 0 && (
-        <div role="alert" className="flow-problems" tabIndex={-1} data-focus="problems">
-          <h3>{found.length === 1 ? 'Fix 1 thing before saving' : `Fix ${found.length} things before saving`}</h3>
+        <div role="region" aria-labelledby={`${uid}-problems`} className="flow-problems" tabIndex={-1} data-focus="problems">
+          <h3 id={`${uid}-problems`}>{found.length === 1 ? 'Fix 1 thing before saving' : `Fix ${found.length} things before saving`}</h3>
           <ul>
             {found.map((p) => (
               <li key={p.id}>

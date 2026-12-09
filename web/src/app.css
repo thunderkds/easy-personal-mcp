@@ -636,7 +636,7 @@ main.workflow .periods button { min-width: 0; white-space: normal; overflow-wrap
 .flow-editor .picks label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .flow-editor input[type='checkbox'] { accent-color: var(--color-accent); } /* one accent at every width */
 .flow-editor .flow-save { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0; border-top: 1px solid var(--color-divider); background: var(--color-bg); }
-.flow-editor :is(input, select, button) { scroll-margin-bottom: 8rem; }
+.flow-editor :is(input, select, button, summary) { scroll-margin-bottom: 8rem; }
 .flow-editor .flow-save button { scroll-margin-bottom: 0; }
 /* T168: the start choice, the intro, the error summary and the Signals fold of a step */
 .flow-editor .flow-start label { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
@@ -644,7 +644,7 @@ main.workflow .periods button { min-width: 0; white-space: normal; overflow-wrap
 .flow-editor .flow-intro { color: var(--color-secondary); }
 .flow-editor .flow-problems { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border: 1px solid var(--color-red); border-radius: var(--radius-sm); }
 .flow-editor .flow-problems ul { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-4); }
-.flow-editor .flow-problems a { color: var(--color-red); }
+.flow-editor .flow-problems a { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-red); } /* a touch target at every width (review P1) */
 .flow-editor details.signals > summary { cursor: pointer; color: var(--color-muted); font-family: var(--font-mono); font-size: var(--fs-label); }
 .flow-editor details.signals[open] > summary { margin-bottom: var(--space-2); }
 /* T166: pick-or-type list fields: chosen values as chips above the input, known values in a list under it */

@@ -318,6 +318,7 @@ describe('Guided New flow (T168)', () => {
       expect(hint, el.id).toMatch(/e\.g\. \S/)
     }
     expect(field('Step 1', 'Skills')).toHaveAccessibleDescription(/e\.g\. tdd, code-review/)
+    for (const label of ['Step name', 'Parts']) expect(field('Step 1', label)).toHaveAccessibleDescription(/letters, digits, spaces and : \. _ - ·/i) // the server's rule for names and parts (review P3)
     expect(field('Step 1', 'Tools')).toHaveAccessibleDescription(/e\.g\. Edit, Bash/)
     expect(field('Gate 1', 'Text')).toHaveAccessibleDescription(/e\.g\. Owner reviews the plan/)
   })
@@ -330,8 +331,9 @@ describe('Guided New flow (T168)', () => {
     click('Add gate')
     fireEvent.change(field('Gate 1', 'After step'), { target: { value: '' } })
     click('Save flow')
-    const summary = screen.getByRole('alert')
+    const summary = screen.getByRole('region', { name: 'Fix 3 things before saving' })
     expect(summary).toHaveFocus()
+    expect(summary).not.toHaveAttribute('role', 'alert') // the focus announces it once; a live region would speak again at every fix (review P3)
     expect(within(summary).getByRole('heading')).toHaveTextContent('Fix 3 things before saving')
     const links = within(summary).getAllByRole('link')
     expect(links.map((a) => a.textContent)).toEqual(['Flow name: give the flow a name.', 'Step 1: give the step a name.', 'Gate 1: choose the step it comes after.'])
@@ -345,7 +347,7 @@ describe('Guided New flow (T168)', () => {
     expect(window.location.hash).toBe('#secret-token')
     expect(writes(f)).toEqual([])
     type(screen.getByLabelText('Flow name'), 'Fixed')
-    expect(within(screen.getByRole('alert')).getAllByRole('link')).toHaveLength(2)
+    expect(within(screen.getByRole('region', { name: 'Fix 2 things before saving' })).getAllByRole('link')).toHaveLength(2)
   })
 
   it('names the move buttons for the list (UX-28)', async () => {
