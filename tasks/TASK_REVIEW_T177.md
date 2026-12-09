@@ -106,6 +106,48 @@ from it; they are pinned by page tests instead.
 - Saved reports show `abstained: <reason>` for a rule that could not be measured (`SavedReports.jsx:29`, `:52`).
 - Brain's "Read at" does not call `readAtText` yet (`BrainView.jsx` is must-not-touch here); same text today.
 
+### Supervisor's code-review (`code-review` Skill, 2026-12-09, diff `main...e867d5d1`, Risk Low: no security-review)
+
+Lane: `lane: C2, 22 files, 312 lines, EXCEEDS (files 22 > 14)` (warn only; 11 test files pin changed texts). Entry point `App.jsx` nav and
+top bar: reachable. Personas: correctness, testing, maintainability, standards, over-engineering (`readAtText`, `NO_LIMITS`, `limits`:
+each named by an AC or a finding), ux-evaluate (left to the fresh reviewer, below).
+
+| Sev | File:line | Finding | Conf. | Action |
+|---|---|---|---|---|
+| P2 | `web/src/UsageView.jsx:153` | the cost KPI's sparkline `aria-label` still said `, abstained: <models>` (AC 6, guide edge case "aria-labels in step") | 100 | fixed test first: `e6782ad7` (test, red: `expected 'API-equivalent cost per day, 2 days, …' to contain 'price not known for mystery-model'`), `a55871ac` (fix) |
+| P2 | `README.md:383`, `PRD.md` US-031, US-032, FR-064, FR-074, FR-078, FR-079, FR-104 | stale names `Warnings & plan`, `Cache reuse` (stale-reference sweep) | 100 | fixed in `a55871ac`; the PRD decision log rows 25/26 keep their dated words |
+| P3 | `docs/design/graphite-mint/*.dc.html` | the design prototypes still say `Cache reuse`, `Warnings & plan` | 100 | left: dated design files, not the app |
+
+Checked, no finding: `w.repos` is always an array (`rust/crates/core/src/workspaces.rs:62`, so UX-10's `some()` cannot throw);
+`notSetUp` lists the same parts as the card footer (`KitView.jsx` `ProjectCard` `present` / `missing`).
+
+Verification Command on `a55871ac`: `npm test` 5 full runs: 4 × `Tests  2361 passed (2361)`, 1 × `1 failed | 2360 passed` (a different
+test each time is known for this suite, T163; the failing name was not captured and did not come back in 3 more runs); `npm run build`
+exit 0; `git status --short` empty.
+
+The first fresh reviewer (spawned on `e867d5d1`) was stopped by the Supervisor before it wrote anything, because these fixes changed
+code after its commit; a new reviewer runs on the new tip.
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | UX-04 name: `Cache hit ratio` everywhere | FACT | the API field is `cache_hit_ratio`; the Usage tile and Totals table already say it |
+| 2 | UX-06: nav `Scheduled jobs` and `Warnings and plan`, page h1 `Kit` | RULE | `JobsView.jsx` is must-not-touch; `Easy Kit` is the family link to the outside site |
+| 3 | UX-05: hide the rail's Plan limits on Watch, one `No plan limits yet.` | SIMPLER OPTION | Watch already shows limits per account with graphs |
+| 4 | UX-20: Live totals say `price not known for some sessions` | FACT | the live feed gives no model name for an unpriced session |
+| 5 | UX-35: new `Partly set up` badge, existing `chip-none` class | RULE | the guide: no new colour; the badge must agree with the footer |
+| 6 | UX-25: Brain not changed | RULE | `BrainView.jsx` is must-not-touch; it already shows the same `Read at` format |
+| 7 | Fix the two code-review P2s now, stop the first reviewer, spawn a new one | RULE | any code change after a review needs a new review |
+| 8 | Leave `unknown price` (Live rows, Watch) and other `abstained` words for a later ticket (cut list) | SAFER OPTION | the guide's vital slice is the listed findings only |
+
+Memory: `memory/learnings.md` — 2026-12-09 T177 entry (run the Supervisor's own code-review before the fresh reviewer; a Kit badge must
+use the footer's part list).
+
 ---
 
 ## Evidence
