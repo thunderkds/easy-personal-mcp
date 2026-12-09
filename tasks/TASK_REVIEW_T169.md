@@ -196,3 +196,29 @@ Assign is off on a built-in (the server would refuse the write), one Verificatio
 
 Verification Command: pass (63 files, 2353 tests, build ok). Real run at 1280 and 375: all six acceptance criteria hold. ux-evaluate: 12 pass.
 **PASS**
+
+## Evidence
+
+| Check | Result | Notes |
+|---|---|---|
+| review | ☑ pass | fresh reviewer PASS on `958b169b` (0 P0, 0 P1, 0 P2, 5 P3), commit `3eb8b9e9`; Supervisor code-review 0 P0/P1/P2, 1 P3 (the same stub leak as reviewer P3 5) |
+| Verification Command | ☑ pass | `Tests  2353 passed (2353)`, build ok, on `048d3b59` (Supervisor) and `958b169b` (reviewer) |
+| ux-evaluate | ☑ pass | 12 pass at 375 and 1280, Supervisor and reviewer each |
+| verify | ☐ | |
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | Assign to repositories is off on a built-in, with the same reason as Edit and Delete | SAFER OPTION | it opens the editor in `edit` mode; the server refuses a write of a built-in id; the guide's AC 3 says "(own flow)" |
+| 2 | The button reads "Copy" (was "Copy to my flows") | RULE | the guide's restated intent names the bar "New flow, Copy, Edit, Assign to repositories, Delete" |
+| 3 | The group labels are `h2`, styled as small labels; the outer `Flow` group stays | RULE | Surgical Changes: tests and the pressed-button focus key on the `Flow` group; an `h3` before the page's first `h2` would skip a level |
+| 4 | The 5 review P3s stay open for the owner (rust/README.md:111 stale "Copy to my flows", h2 level, 3-4 line empty text, lane EXCEEDS, test stub leak) | RULE | any code or doc change after the reviewed commit needs a new review; all are optional |
+| 5 | PRD FR-120 and README wording updated in the task | RULE | stale-reference sweep (code-review T259) |
+
+Memory: `memory/learnings.md` entry "a jump to a form section needs scrollIntoView, not focus alone; two equal primaries in an empty state (T169)".
+Not done: `companion-setup`, `settings-setup` (Stage 1 one-time setup, skipped in auto mode, rule 5); `rust/README.md:111` (review P3 1).
