@@ -12,6 +12,21 @@ const SIGNALS = [
   ['commands', 'Commands'],
 ]
 const NAME_MAX = 64
+/** T168: one line of help and an example for each field, by field key. */
+const HINT = {
+  'flow-name': 'Letters, digits, spaces and : . _ - ·, up to 64 characters. e.g. My release flow',
+  name: 'What happens in this step; letters, digits, spaces and : . _ - ·. e.g. Build',
+  parts: 'The pieces of the step, for your own reference; letters, digits, spaces and : . _ - ·. e.g. backend, api',
+  agents: 'Who works in this step. e.g. Supervisor, backend-developer',
+  'signal-stages': 'Easy kit stage ids. e.g. 3, 0.5',
+  'signal-skills': 'Skill names. e.g. tdd, code-review',
+  'signal-agents': 'Sub-agent types. e.g. Explore, qa-expert',
+  'signal-tools': 'Tool names. e.g. Edit, Bash',
+  'signal-commands': 'The first word of a shell command. e.g. cargo, npm',
+  after: 'The step the check comes after. e.g. 1. Plan',
+  before: 'The step that waits for the check, or no step at the end of the flow. e.g. 2. Build',
+  text: 'What the owner checks. e.g. Owner reviews the plan',
+}
 
 const list = (v) => (Array.isArray(v) ? v : [])
 /** The strings of a stored list, each once (a hand-edited file may hold one twice; a chip is one value). */
@@ -47,15 +62,31 @@ const stepDraft = (step) => ({
   parts: strings(step.parts),
   agents: strings(step.agents),
   signals: Object.fromEntries(SIGNALS.map(([kind]) => [kind, strings(step.signals?.[kind])])),
+  showSignals: SIGNALS.some(([kind]) => strings(step.signals?.[kind]).length > 0), // the form's own: Signals start open when the step holds one
 })
 
 function firstDraft(mode, flow, flows) {
   if (!flow) return { name: '', steps: [stepDraft({ id: '1' })], gates: [] }
+  const steps = list(flow.steps).map(stepDraft)
+  const end = (id) => (steps.some((s) => s.id === id) ? id : '') // a gate end that names no step of the flow is blank until the owner picks one
   return {
     name: mode === 'copy' ? copyName(flow.name, flows) : flow.name,
-    steps: list(flow.steps).map(stepDraft),
-    gates: list(flow.gates).map((g, key) => ({ key, after: g.after, before: g.before ?? '', text: g.text })),
+    steps,
+    gates: list(flow.gates).map((g, key) => ({ key, after: end(g.after), before: end(g.before ?? ''), text: g.text })),
   }
+}
+
+/** T168: what the form can tell before Save (the server still checks the rest): `{ id, where, message }`, `id` the field's. */
+function problems(draft, uid) {
+  const found = []
+  if (!draft.name.trim()) found.push({ id: `${uid}-name`, where: 'Flow name', message: 'Give the flow a name.' })
+  draft.steps.forEach((s, i) => {
+    if (!s.name.trim()) found.push({ id: `${uid}-step-${s.id}-name`, where: `Step ${i + 1}`, message: 'Give the step a name.' })
+  })
+  draft.gates.forEach((g, i) => {
+    if (!g.after) found.push({ id: `${uid}-gate-${g.key}-after`, where: `Gate ${i + 1}`, message: 'Choose the step it comes after.' })
+  })
+  return found
 }
 
 /** The body of `PUT /api/kit/flows/{id}`: only the keys the server takes. */
@@ -94,11 +125,22 @@ const loadRepos = () =>
     return data.workspaces.flatMap((w) => list(w.repos).map(folderName))
   })
 
-function Field({ id, label, wide, children }) {
+/** The `aria-describedby` of a field: its hint, and its error when it has one. */
+const describedBy = (id, error) => (error ? `${id}-hint ${id}-error` : `${id}-hint`)
+
+function Field({ id, label, hint, error, wide, children }) {
   return (
     <div className={wide ? 'field wide' : 'field'}>
       <label htmlFor={id}>{label}</label>
       {children}
+      <span id={`${id}-hint`} className="hint">
+        {hint}
+      </span>
+      {error && (
+        <span id={`${id}-error`} className="field-error">
+          {error}
+        </span>
+      )}
     </div>
   )
 }
@@ -112,9 +154,12 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
   const form = useRef(null)
   const savedId = useRef(mode === 'edit' ? flow.id : null) // once the flow is written, every later save goes to the same id
   const [draft, setDraft] = useState(() => firstDraft(mode, flow, flows))
+  const [starting, setStarting] = useState(mode === 'new') // T168: New flow first asks how to start
+  const [from, setFrom] = useState('')
+  const [tried, setTried] = useState(false) // after a Save the checks caught something, they follow every change
   const [assigned] = useState(() => (mode === 'edit' ? Object.keys(projects ?? {}).filter((repo) => projects[repo] === flow.id) : []))
   const [checked, setChecked] = useState(() => new Set(assigned))
-  const [focusOn, setFocusOn] = useState('flow-name')
+  const [focusOn, setFocusOn] = useState(mode === 'new' ? 'start' : 'flow-name')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const gateKey = useRef(draft.gates.length)
@@ -148,7 +193,7 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
     setDraft({ ...draft, steps })
     // the focus stays with the moved step: on the same button, or on the other one when this end is reached
     const end = at + by === 0 || at + by === steps.length - 1
-    setFocusOn(`${(by < 0) !== end ? 'left' : 'right'}:${step.id}`)
+    setFocusOn(`${(by < 0) !== end ? 'up' : 'down'}:${step.id}`)
   }
   function removeStep(id) {
     // a gate keeps its text; an end that named the removed step is blank until the owner picks another
@@ -171,9 +216,24 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
     setChecked(next)
   }
 
+  function begin(event) {
+    event.preventDefault()
+    const start = flows.find((f) => f.id === from)
+    const next = firstDraft(start ? 'copy' : 'new', start, flows)
+    gateKey.current = next.gates.length
+    setDraft(next)
+    setStarting(false)
+    setFocusOn('flow-name')
+  }
+
   async function save(event) {
     event.preventDefault()
     if (saving) return
+    if (problems(draft, uid).length > 0) {
+      setTried(true)
+      setFocusOn('problems')
+      return
+    }
     setSaving(true)
     setError(null)
     const id = savedId.current ?? newId(draft.name.trim(), flows)
@@ -201,24 +261,85 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
   }
   const title = mode === 'new' ? 'New flow' : mode === 'edit' ? 'Edit flow' : `Copy of ${flow.name}`
 
+  if (starting)
+    return (
+      <form ref={form} className="flow-editor" aria-labelledby={`${uid}-title`} onSubmit={begin}>
+        <h2 id={`${uid}-title`}>{title}</h2>
+        <fieldset className="flow-part flow-start">
+          <legend>How do you want to start?</legend>
+          <label>
+            <input type="radio" name={`${uid}-start`} data-focus="start" checked={from === ''} onChange={() => setFrom('')} />
+            Blank: one empty step
+          </label>
+          <fieldset className="group">
+            <legend>Or start from a flow</legend>
+            <p className="hint">Its steps and gates are copied into a new flow that you change; the flow itself stays as it is.</p>
+            {flows.map((f) => (
+              <label key={f.id}>
+                <input type="radio" name={`${uid}-start`} checked={from === f.id} onChange={() => setFrom(f.id)} />
+                {f.name}
+              </label>
+            ))}
+          </fieldset>
+        </fieldset>
+        <div className="actions">
+          <button type="submit" className="solid">
+            Continue
+          </button>
+          <button type="button" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    )
+
+  const found = tried ? problems(draft, uid) : []
+  const errorOf = Object.fromEntries(found.map((p) => [p.id, p.message]))
+  const invalid = (id) => (errorOf[id] ? { 'aria-invalid': true } : {})
+  const nameId = `${uid}-name`
+
   return (
     <form ref={form} className="flow-editor" aria-labelledby={`${uid}-title`} onSubmit={save} noValidate>
       <h2 id={`${uid}-title`}>{title}</h2>
-      <Field id={`${uid}-name`} label="Flow name">
-        <input id={`${uid}-name`} data-focus="flow-name" value={draft.name} autoComplete="off" aria-describedby={`${uid}-name-hint`} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-        <span id={`${uid}-name-hint`} className="hint">Names and parts: letters, digits, spaces and : . _ - ·, up to 64 characters.</span>
+      {found.length > 0 && (
+        <div role="region" aria-labelledby={`${uid}-problems`} className="flow-problems" tabIndex={-1} data-focus="problems">
+          <h3 id={`${uid}-problems`}>{found.length === 1 ? 'Fix 1 thing before saving' : `Fix ${found.length} things before saving`}</h3>
+          <ul>
+            {found.map((p) => (
+              <li key={p.id}>
+                <a
+                  href={`#${p.id}`}
+                  onClick={(e) => {
+                    e.preventDefault() // the page's hash holds the token and the route: a jump must not change it
+                    document.getElementById(p.id)?.focus()
+                  }}
+                >
+                  {`${p.where}: ${p.message[0].toLowerCase()}${p.message.slice(1)}`}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="flow-intro">
+        A flow is an ordered list of steps. A live session is drawn on the step whose signals match what it does: its stage, a skill, an agent type, a tool or a command. Gates are checks the owner makes between two steps. Fill in the sections in order, then save.
+      </p>
+      <h3>1. Name</h3>
+      <Field id={nameId} label="Flow name" hint={HINT['flow-name']} error={errorOf[nameId]}>
+        <input id={nameId} data-focus="flow-name" value={draft.name} autoComplete="off" aria-describedby={describedBy(nameId, errorOf[nameId])} {...invalid(nameId)} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       </Field>
-      <p className="hint">Pick a known value from a list field or type a new one; Enter or a comma adds it. Signals say what belongs to a step: letters, digits and : . _ - only.</p>
+      <h3>2. Steps</h3>
+      <p className="hint">Give each step a name. In a list field, pick a known value or type a new one; Enter or a comma adds it. Signals put a live session on the step: letters, digits and : . _ - only.</p>
       {draft.steps.map((step, i) => {
         const at = `${uid}-step-${step.id}`
         const input = (key, label, value, change, extra = {}) => (
-          <Field key={key} id={`${at}-${key}`} label={label}>
-            <input id={`${at}-${key}`} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setStep(step.id, (s) => change(s, e.target.value))} {...extra} />
+          <Field key={key} id={`${at}-${key}`} label={label} hint={HINT[key]} error={errorOf[`${at}-${key}`]}>
+            <input id={`${at}-${key}`} value={value} autoComplete="off" spellCheck={false} aria-describedby={describedBy(`${at}-${key}`, errorOf[`${at}-${key}`])} {...invalid(`${at}-${key}`)} onChange={(e) => setStep(step.id, (s) => change(s, e.target.value))} {...extra} />
           </Field>
         )
         const pickList = (key, label, values, change) => (
-          <Field key={key} id={`${at}-${key}`} label={label}>
-            <PickList id={`${at}-${key}`} values={values} options={options[key]} onChange={(next) => setStep(step.id, (s) => change(s, next))} />
+          <Field key={key} id={`${at}-${key}`} label={label} hint={HINT[key]}>
+            <PickList id={`${at}-${key}`} describedBy={describedBy(`${at}-${key}`)} values={values} options={options[key]} onChange={(next) => setStep(step.id, (s) => change(s, next))} />
           </Field>
         )
         return (
@@ -229,18 +350,19 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
               {pickList('parts', 'Parts', step.parts, (_, parts) => ({ parts }))}
               {pickList('agents', 'Agents', step.agents, (_, agents) => ({ agents }))}
             </div>
-            <fieldset className="group">
-              <legend>Signals</legend>
+            <details className="group signals" open={step.showSignals}>
+              <summary>Signals (optional)</summary>
+              <p className="hint">A live session that matches any of these is drawn on this step.</p>
               <div className="form-grid">
                 {SIGNALS.map(([kind, label]) => pickList(`signal-${kind}`, label, step.signals[kind], (s, v) => ({ signals: { ...s.signals, [kind]: v } })))}
               </div>
-            </fieldset>
+            </details>
             <div className="actions">
-              <button type="button" data-focus={`left:${step.id}`} aria-label={`Move left: step ${i + 1}`} disabled={i === 0} onClick={() => moveStep(i, -1)}>
-                Move left
+              <button type="button" data-focus={`up:${step.id}`} aria-label={`Move up: step ${i + 1}`} disabled={i === 0} onClick={() => moveStep(i, -1)}>
+                Move up
               </button>
-              <button type="button" data-focus={`right:${step.id}`} aria-label={`Move right: step ${i + 1}`} disabled={i === draft.steps.length - 1} onClick={() => moveStep(i, 1)}>
-                Move right
+              <button type="button" data-focus={`down:${step.id}`} aria-label={`Move down: step ${i + 1}`} disabled={i === draft.steps.length - 1} onClick={() => moveStep(i, 1)}>
+                Move down
               </button>
               <button type="button" className="danger" aria-label={`Remove step ${i + 1}`} onClick={() => removeStep(step.id)}>
                 Remove step
@@ -254,26 +376,28 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
           Add step
         </button>
       </div>
+      <h3>3. Gates (optional)</h3>
+      <p className="hint">A gate is a check the owner makes after one step, before the next one starts.</p>
       {draft.gates.map((gate, i) => {
         const at = `${uid}-gate-${gate.key}`
         return (
           <fieldset key={gate.key} className="flow-part">
             <legend>{`Gate ${i + 1}`}</legend>
             <div className="form-grid">
-              <Field id={`${at}-after`} label="After step">
-                <select id={`${at}-after`} data-focus={`gate:${gate.key}`} value={gate.after} onChange={(e) => setGate(gate.key, { after: e.target.value })}>
+              <Field id={`${at}-after`} label="After step" hint={HINT.after} error={errorOf[`${at}-after`]}>
+                <select id={`${at}-after`} data-focus={`gate:${gate.key}`} value={gate.after} aria-describedby={describedBy(`${at}-after`, errorOf[`${at}-after`])} {...invalid(`${at}-after`)} onChange={(e) => setGate(gate.key, { after: e.target.value })}>
                   <option value="">Choose a step</option>
                   {stepOptions}
                 </select>
               </Field>
-              <Field id={`${at}-before`} label="Before step">
-                <select id={`${at}-before`} value={gate.before} onChange={(e) => setGate(gate.key, { before: e.target.value })}>
+              <Field id={`${at}-before`} label="Before step" hint={HINT.before}>
+                <select id={`${at}-before`} value={gate.before} aria-describedby={describedBy(`${at}-before`)} onChange={(e) => setGate(gate.key, { before: e.target.value })}>
                   <option value="">No step (end of the flow)</option>
                   {stepOptions}
                 </select>
               </Field>
-              <Field id={`${at}-text`} label="Text" wide>
-                <input id={`${at}-text`} value={gate.text} autoComplete="off" onChange={(e) => setGate(gate.key, { text: e.target.value })} />
+              <Field id={`${at}-text`} label="Text" hint={HINT.text} wide>
+                <input id={`${at}-text`} value={gate.text} autoComplete="off" aria-describedby={describedBy(`${at}-text`)} onChange={(e) => setGate(gate.key, { text: e.target.value })} />
               </Field>
             </div>
             <div className="actions">
@@ -289,8 +413,8 @@ export default function FlowEditor({ mode, flow, flows, projects, onWritten, onS
           Add gate
         </button>
       </div>
-      <fieldset className="flow-part">
-        <legend>Repositories</legend>
+      <h3 id={`${uid}-repos`}>4. Repositories (optional)</h3>
+      <fieldset className="flow-part" aria-labelledby={`${uid}-repos`}>
         <p className="hint">A live session in a checked repository is drawn on this flow.</p>
         {stored.status === 'loading' && <p className="muted">Loading the repositories.</p>}
         {stored.status === 'error' && (

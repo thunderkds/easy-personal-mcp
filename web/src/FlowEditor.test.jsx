@@ -44,10 +44,17 @@ const add = (el, value) => {
   type(el, value)
   fireEvent.keyDown(el, { key: 'Enter' })
 }
+// T168: New flow opens on a start choice; Blank (the default) or a flow, then Continue
+const newFlow = (start) => {
+  click('New flow')
+  if (start) fireEvent.click(screen.getByRole('radio', { name: start }))
+  click('Continue')
+}
+const REPOS = '4. Repositories (optional)'
 const group = (name) => screen.getByRole('group', { name })
 const field = (groupName, label) => within(group(groupName)).getByLabelText(label)
 const writes = (f) => f.calls.filter((c) => c.init.method).map((c) => [c.init.method, c.url, c.init.body ? JSON.parse(c.init.body) : undefined])
-const repo = async (name) => within(group('Repositories')).findByRole('checkbox', { name: new RegExp(`^${name}( |$)`) })
+const repo = async (name) => within(group(REPOS)).findByRole('checkbox', { name: new RegExp(`^${name}( |$)`) })
 const chipsOf = (groupName, label) => within(field(groupName, label).closest('.picklist')).queryAllByRole('listitem').map((li) => li.querySelector('.chip-text').textContent)
 const optionsOf = (groupName, label) => {
   fireEvent.click(field(groupName, label))
@@ -66,7 +73,7 @@ afterEach(() => {
 describe('New flow (AC 5)', () => {
   it('sends the typed flow and the repo map, and picks the new flow', async () => {
     const f = await renderView()
-    click('New flow')
+    newFlow()
     expect(screen.getByLabelText('Flow name')).toHaveFocus()
     type(screen.getByLabelText('Flow name'), '  My process ')
     type(field('Step 1', 'Step name'), 'Look')
@@ -112,7 +119,7 @@ describe('New flow (AC 5)', () => {
 
   it('makes an id that no flow holds, and sends no repo map when no repo was changed', async () => {
     const f = await renderView()
-    click('New flow')
+    newFlow()
     type(screen.getByLabelText('Flow name'), 'Plain')
     type(field('Step 1', 'Step name'), 'One')
     await repo('company')
@@ -124,7 +131,7 @@ describe('New flow (AC 5)', () => {
   it("shows a 400's one line and keeps the form; the next save may use another id", async () => {
     let bad = true
     const f = await renderView({ refuse: () => (bad ? { status: 400, body: { error: 'flow x: name is missing or not valid' } } : null) })
-    click('New flow')
+    newFlow()
     type(screen.getByLabelText('Flow name'), '(x)')
     type(field('Step 1', 'Step name'), 'Kept')
     click('Save flow')
@@ -142,7 +149,7 @@ describe('New flow (AC 5)', () => {
   it('says the flow is saved when only the repo map is refused, and saves under the same id again', async () => {
     let bad = true
     const f = await renderView({ refuse: (method, path) => (bad && path === '/api/kit/flow-projects' ? { status: 400, body: { error: 'projects: a repo name is not valid' } } : null) })
-    click('New flow')
+    newFlow()
     type(screen.getByLabelText('Flow name'), 'Half')
     type(field('Step 1', 'Step name'), 'One')
     fireEvent.click(await repo('company-web'))
@@ -156,19 +163,19 @@ describe('New flow (AC 5)', () => {
     expect(writes(f).map(([, url]) => url)).toEqual(['/api/kit/flows/half', '/api/kit/flow-projects', '/api/kit/flows/half', '/api/kit/flow-projects'])
   })
 
-  it('moves steps left and right, removes them, and blanks a gate end that named a removed step', async () => {
+  it('moves steps up and down, removes them, and blanks a gate end that named a removed step', async () => {
     const f = await renderView()
     edit()
-    expect(button('Move left: step 1')).toBeDisabled()
-    expect(button('Move right: step 2')).toBeDisabled()
+    expect(button('Move up: step 1')).toBeDisabled()
+    expect(button('Move down: step 2')).toBeDisabled()
     click('Add step')
     type(field('Step 3', 'Step name'), 'Third')
-    click('Move left: step 3')
+    click('Move up: step 3')
     expect(field('Step 2', 'Step name')).toHaveValue('Third')
-    expect(button('Move left: step 2')).toHaveFocus()
-    click('Move left: step 2') // now first: its Move left is disabled, so focus goes to Move right
-    expect(button('Move right: step 1')).toHaveFocus()
-    click('Move right: step 1')
+    expect(button('Move up: step 2')).toHaveFocus()
+    click('Move up: step 2') // now first: its Move up is disabled, so focus goes to Move down
+    expect(button('Move down: step 1')).toHaveFocus()
+    click('Move down: step 1')
     click('Remove step 3') // "Do", which the gate names as its before end
     expect(button('Add step')).toHaveFocus()
     expect(field('Gate 1', 'Before step')).toHaveValue('')
@@ -195,22 +202,22 @@ describe('New flow (AC 5)', () => {
     await renderView({ workspaces, map: base({ projects: { gone: 'my-flow', elsewhere: 'plain' } }) })
     edit()
     await repo('company-web')
-    const boxes = within(group('Repositories')).getAllByRole('checkbox')
+    const boxes = within(group(REPOS)).getAllByRole('checkbox')
     expect(boxes.map((b) => b.parentElement.textContent.trim())).toEqual(['company', 'company-web', 'constructor', 'gone'])
     expect(boxes.map((b) => b.checked)).toEqual([false, false, false, true])
-    expect(within(group('Repositories')).queryByRole('textbox')).toBeNull()
+    expect(within(group(REPOS)).queryByRole('textbox')).toBeNull()
   })
 
   it('says how to add a repo when none is stored, and says when the list cannot be read', async () => {
     await renderView({ workspaces: { workspaces: [] } })
-    click('New flow')
-    expect(await within(group('Repositories')).findByText('Add a repository to a workspace on the Workspaces page to assign it here.')).toBeInTheDocument()
+    newFlow()
+    expect(await within(group(REPOS)).findByText('Add a repository to a workspace on the Workspaces page to assign it here.')).toBeInTheDocument()
   })
 
   it('still saves when the repo list cannot be read, and leaves the repo map alone', async () => {
     const f = await renderView({ workspaces: { workspaces: null } })
     edit()
-    expect(await within(group('Repositories')).findByRole('alert')).toHaveTextContent('Could not load the repositories')
+    expect(await within(group(REPOS)).findByRole('alert')).toHaveTextContent('Could not load the repositories')
     click('Save flow')
     await waitFor(() => expect(screen.queryByLabelText('Flow name')).toBeNull())
     expect(writes(f).map(([, url]) => url)).toEqual(['/api/kit/flows/my-flow'])
@@ -219,7 +226,7 @@ describe('New flow (AC 5)', () => {
   it('Cancel writes nothing and returns focus to the button that opened the form', async () => {
     const f = await renderView()
     click('New flow')
-    click('Cancel')
+    click('Cancel') // on the start choice
     expect(button('New flow')).toHaveFocus()
     expect(screen.getByRole('list', { name: 'Steps' })).toBeInTheDocument()
     expect(writes(f)).toEqual([])
@@ -232,6 +239,133 @@ describe('New flow (AC 5)', () => {
     const controls = [...document.querySelectorAll('.flow-editor input, .flow-editor select')]
     expect(controls.length).toBeGreaterThan(15)
     for (const el of controls) expect(el.labels.length, el.outerHTML).toBe(1)
+  })
+})
+
+describe('Guided New flow (T168)', () => {
+  const start = () => screen.getByRole('group', { name: 'How do you want to start?' })
+
+  it('opens on a start choice: Blank (chosen, focused) or a built-in or own flow; one primary Continue', async () => {
+    await renderView()
+    click('New flow')
+    const radios = within(start()).getAllByRole('radio')
+    expect(radios.map((r) => r.labels[0].textContent)).toEqual(['Blank: one empty step', 'Easy kit', 'Plain prompts (no kit)', 'My flow'])
+    expect(screen.getByRole('radio', { name: 'Blank: one empty step' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Blank: one empty step' })).toHaveFocus()
+    expect(within(start()).getByRole('group', { name: 'Or start from a flow' })).toBeInTheDocument()
+    expect(button('Continue')).toHaveClass('solid')
+    expect(screen.queryByLabelText('Flow name')).toBeNull()
+  })
+
+  it('Blank gives one empty step and puts the focus in Flow name (SC 2)', async () => {
+    await renderView()
+    newFlow()
+    expect(screen.getByLabelText('Flow name')).toHaveFocus()
+    expect(screen.getByLabelText('Flow name')).toHaveValue('')
+    expect(field('Step 1', 'Step name')).toHaveValue('')
+    expect(screen.queryByRole('group', { name: 'Step 2' })).toBeNull()
+  })
+
+  it('a built-in flow fills the form as Copy does, and saves under a new id (SC 1)', async () => {
+    const f = await renderView()
+    newFlow('Easy kit')
+    expect(screen.getByLabelText('Flow name')).toHaveValue('Easy kit copy')
+    expect(screen.getByLabelText('Flow name')).toHaveFocus()
+    expect(field('Step 1', 'Step name')).toHaveValue('Stage 0 · Define')
+    expect(within(screen.getByRole('form')).getAllByRole('group', { name: /^Step \d$/ })).toHaveLength(6)
+    expect(field('Gate 1', 'After step')).toHaveValue('2')
+    click('Save flow')
+    await waitFor(() => expect(picked()).toHaveTextContent('Easy kit copy'))
+    expect(writes(f)[0][1]).toBe('/api/kit/flows/easy-kit-copy')
+    expect(writes(f)[0][2].steps).toHaveLength(6)
+  })
+
+  it('an own flow can be the start too; Copy to my flows skips the choice', async () => {
+    await renderView()
+    newFlow('My flow')
+    expect(screen.getByLabelText('Flow name')).toHaveValue('My flow copy')
+    expect(chipsOf('Step 1', 'Parts')).toEqual(['Read', 'Ask'])
+    click('Cancel')
+    click('Copy to my flows')
+    expect(screen.queryByRole('radio')).toBeNull()
+    expect(screen.getByLabelText('Flow name')).toHaveValue('Easy kit copy')
+  })
+
+  it('blanks a gate end that names a step the start flow does not hold', async () => {
+    const broken = { ...ownFlow, id: 'broken', name: 'Broken', gates: [{ after: '9', before: '2', text: 'Lost' }] }
+    await renderView({ map: base({ flows: [...workflow.flows, broken] }) })
+    newFlow('Broken')
+    expect(field('Gate 1', 'After step')).toHaveValue('')
+    expect(field('Gate 1', 'Before step')).toHaveValue('2')
+  })
+
+  it('says how a flow works and reads as numbered sections', async () => {
+    await renderView()
+    newFlow()
+    expect(screen.getByText(/A flow is an ordered list of steps/)).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['1. Name', '2. Steps', '3. Gates (optional)', '4. Repositories (optional)'])
+    expect(group(REPOS)).toBeInTheDocument()
+  })
+
+  it('gives every field a hint with an example, tied by aria-describedby (SC 4)', async () => {
+    await renderView()
+    edit()
+    await repo('company')
+    const fields = [...document.querySelectorAll('.flow-editor .field input, .flow-editor .field select')]
+    expect(fields.length).toBe(1 + 2 * 8 + 3)
+    for (const el of fields) {
+      const hint = (el.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+      expect(hint, el.id).toMatch(/e\.g\. \S/)
+    }
+    expect(field('Step 1', 'Skills')).toHaveAccessibleDescription(/e\.g\. tdd, code-review/)
+    for (const label of ['Step name', 'Parts']) expect(field('Step 1', label)).toHaveAccessibleDescription(/letters, digits, spaces and : \. _ - ·/i) // the server's rule for names and parts (review P3)
+    expect(field('Step 1', 'Tools')).toHaveAccessibleDescription(/e\.g\. Edit, Bash/)
+    expect(field('Gate 1', 'Text')).toHaveAccessibleDescription(/e\.g\. Owner reviews the plan/)
+  })
+
+  it('catches an empty name, a nameless step and a gate without After step before Save (SC 3)', async () => {
+    const f = await renderView()
+    newFlow()
+    click('Add step')
+    type(field('Step 2', 'Step name'), 'Named')
+    click('Add gate')
+    fireEvent.change(field('Gate 1', 'After step'), { target: { value: '' } })
+    click('Save flow')
+    const summary = screen.getByRole('region', { name: 'Fix 3 things before saving' })
+    expect(summary).toHaveFocus()
+    expect(summary).not.toHaveAttribute('role', 'alert') // the focus announces it once; a live region would speak again at every fix (review P3)
+    expect(within(summary).getByRole('heading')).toHaveTextContent('Fix 3 things before saving')
+    const links = within(summary).getAllByRole('link')
+    expect(links.map((a) => a.textContent)).toEqual(['Flow name: give the flow a name.', 'Step 1: give the step a name.', 'Gate 1: choose the step it comes after.'])
+    expect(screen.getByLabelText('Flow name')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Flow name')).toHaveAccessibleDescription(/Give the flow a name\./)
+    expect(field('Step 1', 'Step name')).toHaveAccessibleDescription(/Give the step a name\./)
+    expect(field('Step 2', 'Step name')).not.toHaveAttribute('aria-invalid')
+    expect(field('Gate 1', 'After step')).toHaveAccessibleDescription(/Choose the step it comes after\./)
+    fireEvent.click(links[1])
+    expect(field('Step 1', 'Step name')).toHaveFocus()
+    expect(window.location.hash).toBe('#secret-token')
+    expect(writes(f)).toEqual([])
+    type(screen.getByLabelText('Flow name'), 'Fixed')
+    expect(within(screen.getByRole('region', { name: 'Fix 2 things before saving' })).getAllByRole('link')).toHaveLength(2)
+  })
+
+  it('names the move buttons for the list (UX-28)', async () => {
+    await renderView()
+    edit()
+    expect(button('Move down: step 1')).toBeEnabled()
+    expect(button('Move up: step 2')).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /Move (left|right)/ })).toBeNull()
+  })
+
+  it('folds Signals under "Signals (optional)", open when the step holds a signal (UX-30)', async () => {
+    await renderView()
+    edit()
+    const fold = (name) => group(name).querySelector('details.signals')
+    expect(fold('Step 1').querySelector('summary')).toHaveTextContent('Signals (optional)')
+    expect(fold('Step 1')).toHaveAttribute('open')
+    click('Add step')
+    expect(fold('Step 3')).not.toHaveAttribute('open')
   })
 })
 
@@ -249,7 +383,7 @@ describe('Pick-or-type list fields (T166)', () => {
 
   it('is the same control in New flow, Edit and Copy to my flows', async () => {
     await renderView()
-    click('New flow')
+    newFlow()
     expect(within(group('Step 1')).getAllByRole('combobox')).toHaveLength(7)
     click('Cancel')
     edit()
@@ -336,7 +470,7 @@ describe('Edit, Delete and Copy to my flows (AC 6)', () => {
     expect(screen.getByLabelText('Flow name')).toHaveValue('Plain prompts no kit copy')
     expect(field('Step 1', 'Step name')).toHaveValue('Understand')
     expect((await repo('company')).checked).toBe(false)
-    expect(within(group('Repositories')).getByRole('checkbox', { name: 'company (now on My flow)' })).toBeInTheDocument()
+    expect(within(group(REPOS)).getByRole('checkbox', { name: 'company (now on My flow)' })).toBeInTheDocument()
     click('Save flow')
     await waitFor(() => expect(picked()).toHaveTextContent('Plain prompts no kit copy'))
     expect(writes(f)).toEqual([['PUT', '/api/kit/flows/plain-prompts-no-kit-copy', { ...workflow.flows[1], id: 'plain-prompts-no-kit-copy', name: 'Plain prompts no kit copy' }]])
