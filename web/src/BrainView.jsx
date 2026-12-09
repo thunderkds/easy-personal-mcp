@@ -1278,7 +1278,7 @@ function Status({ data, repos, reread, onOpen }) {
       <Chat data={data} reread={reread} onOpen={onOpen} />
       <p className="muted brain-loop">{loopLine(data.loop)}</p>
       <div className="actions brain-links">
-        <button type="button" onClick={write}>
+        <button type="button" className="primary" onClick={write}>
           Write to the brain
         </button>
         <button type="button" onClick={() => jump('brain-me')}>{`Needs me: ${waitingCount(data, repos)}`}</button>

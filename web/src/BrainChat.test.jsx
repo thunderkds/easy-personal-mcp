@@ -189,6 +189,7 @@ describe('criterion 6: 375 px and 1280 px', () => {
     expect(scrolled.mock.contexts[0]).toBe(chat())
     expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
     expect(box()).toHaveFocus()
+    expect(within(screen.getByRole('region', { name: 'Brain' })).getByRole('button', { name: 'Write to the brain' })).toHaveClass('primary') // the page's one primary action (B-a)
   })
 })
 
