@@ -246,3 +246,21 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 | 7 | Leave `JobEditor.jsx`/`FlowEditor.jsx` "Workspaces page" texts (cut list) | RULE | must-not-touch files of T173/T166 |
 
 Memory: nothing new yet (pending the reviewer and the auto verify run; updated at close-out)
+
+## Supervisor's fixes after review 1 (FAIL on `4536a623`, review commit `418b9abd`)
+
+| Review finding | Fix | Test first | Code |
+|---|---|---|---|
+| P1-1 Usage/Watch next steps below the fold (B-a) | Usage: `NoUsage` under the period buttons, above the cards; Totals keeps one plain muted line. Watch: the Plan limits and tasks steps under the intro line; the parts keep "No plan limits yet." / "No tasks yet." | `30e58fb2` (4 failing) | `4ac4bfb0` |
+| P2-1 Changes not scope-aware | `scopedOut` (a workspace chosen, it holds no repo, another does) → "No repository in this scope." + **Show all workspaces and accounts** (`onClearScope`) | `30e58fb2` | `4ac4bfb0` |
+| P3 Memory names half the cause | "They show here for kit memory, Claude Code memory of a confirmed account and easy-memory notes; the first ingest adds your projects." | none (text only; the line's start is pinned) | `4ac4bfb0` |
+| P3 "Pick a longer period" on All time; design artboard "(README)"; Agents 611 px sign-in line (fail older) | left, as recorded | | |
+
+On `4ac4bfb0`: `npm test` `Test Files  65 passed (65)`, `Tests  2386 passed (2386)`; `npm run build` `✓ built`. Real run (same rig, built page of
+`4ac4bfb0`): `/tmp/claude-1000/s/972422396583/scratchpad/t178rig/after2/` — `usage-375.png` shows the step and **Open First run** right
+under the period buttons; `watch-375.png` shows both steps above the Machine card; `scrollWidth` 375 / 1280 on Usage, Watch, Memory, Changes.
+A new fresh reviewer runs on the new commit (decision 8 below).
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 8 | Fix review 1's P1-1 and P2-1 (and the Memory P3) rather than waive B-a, then a new `Reviewer: T178` | RULE | B-a is a baseline UX check; the Changes edge case is the guide's own row; any code change needs a new review |
