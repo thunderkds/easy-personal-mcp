@@ -99,4 +99,155 @@ Screenshots (scratch): `/tmp/claude-1000/s/132083067259/scratchpad/shots/{empty,
 
 ## Reviewer
 
-(fresh context — to be filled)
+Reviewer: fresh context, Sonnet 5.5, 2026-12-09, from the repo only, on `bbbed085` (`main...bbbed085`). No `Skill` tool in this context:
+`skills/code-review/SKILL.md`, `skills/code-review/references/security-reviewer.md` and `skills/ux-evaluate/SKILL.md` were read and followed
+by hand (personas: correctness, testing, maintainability, standards, security, adversarial, over-engineering, ux-evaluate; no
+performance, migration or api persona: no query, schema or route in the diff). Nothing was changed except this file. Safety rule kept:
+only throwaway `HOME`/`XDG_CONFIG_HOME`/`EASY_PERSONAL_HOME`, empty agent root, fake `systemctl`/`journalctl`/`claude`/`easy-brain`/`crontab`
+first on `PATH`; the real `systemctl --user`, `easy-brain` and `claude` were never run; no hook or gate refused any command.
+
+### Verification output
+
+`(cd web && npm test && npm run build)`, exit 0:
+
+```
+ Test Files  63 passed (63)
+      Tests  2336 passed (2336)
+vite v8.3.5 building client environment for production...
+✓ 83 modules transformed.
+✓ built in 247ms
+(!) Some chunks are larger than 500 kB after minification.   <- the usual warning
+```
+
+`git status --short` empty after it. `npx vitest run src/JobsView.test.jsx` six times in a row: `Tests  22 passed (22)` each time (no flake seen).
+`python3 scripts/lane_check.py tasks/TASK_GUIDE_T173.md main...bbbed085`: `lane: C2, 6 files, 1105 lines, EXCEEDS (lines 1105 > 500);
+unpredicted: tasks/T173_drive.mjs, tasks/T173_real_run.sh, web/src/JobEditor.jsx, web/src/JobsView.test.jsx, web/src/app.css` (warn-only; most
+lines are the test file, the new form and the rig; `JobEditor.jsx` was named in the guide with "(+ `JobEditor.jsx`)"; raised to the Supervisor, no finding).
+Entry point `web/src/JobsView.jsx`: present. Stale-reference sweep: "No agent jobs found." now only in the guide's UX table and the changed
+test's negative assertion; README, `site/`, `docs/claude-md/` say nothing to update.
+
+### Reviewer's real run
+
+Own rig `/tmp/claude-1000/s/132083067259/scratchpad/reviewer/rig.sh` + `drive.mjs` (same safety shape as the Supervisor's; the fake `systemctl`
+also answers `list-timers` and `show` for an enabled job, so Next run and Last result show). The built binary of this worktree serves this branch's
+build; headless Chrome over CDP at 1280 and 375. Output (the same lines at both widths unless said):
+
+```
+empty text: Scheduled jobs run a command for you at set times, e.g. a daily summary of yesterday's sessions at 08:00.
+New job in first viewport: true        focus on open: Name
+hourly next runs: Wednesday, December 9 at 02:00 PM | ... 03:00 PM | ... 04:00 PM; time field present: false
+secret prompt: field error "prompt looks like it holds a secret; it is not saved" next to: Prompt; summary: Not saved: prompt looks like it holds a secret; it is not saved
+weekly next: Friday, December 11 at 05:30 PM | Friday, December 18 ... | Friday, December 25 ...
+card text: Secret check / What / Claude: “weekly look” in repo / When / Every Friday at 17:30 / Next run / ... / Last run / 10 d ago / Last result / ✗ 2 / Edit / Pause / Run now / Output / Delete
+dup name: a job with this name exists; aria-invalid on Name: true      focus after cancel (new): New job
+edit prefilled: name=Secret check prompt=weekly look kind=Ask Claude...,Weekly on day=fri time=17:30 repo=repo
+after edit (real PUT, systemctl daemon-reload + restart): focus Edit: Friday look; card ... Every Friday at 18:00
+confirm focus: Keep it       after delete focus: New job       sideways scroll: false on every shot at both widths
+under 44px at 375: none in the list, none in the form      font px at 375: label/hint/error/next-run/card text 16
+== unit files left: timers.target.wants (empty)
+```
+
+Then the Supervisor's `tasks/T173_real_run.sh` run by me into a scratch folder: next runs, custom refusal, focus after save, Output with the hidden line and its
+sentence, Pause (focus Resume), Run now ("Morning check started."; `systemctl --user start --no-block`), Delete (focus New job) all as in the
+Supervisor's block above; `disable --now`, `daemon-reload` seen; unit files left: none. Not run by me: no-user-systemd create (covered by the page test
+and the T172 route test only). Screenshots (scratch): `/tmp/claude-1000/s/132083067259/scratchpad/reviewer/shots/r-*-{375,1280}.png` and `.../shots2/`; the ones named below were read.
+
+### ux-evaluate (read by hand, own screenshots at 375 and 1280)
+
+| # | User story | Flow / state | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|---|
+| 1 | understand jobs | empty | 375 / 1280 | pass | `shots/r-empty-375.png`, `r-empty-1280.png` | two-line text with the 08:00 example, green New job under it, both in the first screen |
+| 2 | make a job | New job, fill, Save | 375 / 1280 | pass | `r-form-secret-*`, `r-list-*`, `r-edit-375` | filled form, Save job, then a card with "Job saved." and Next run |
+| 3 | check a job | a row | 375 / 1280 | pass | `r-list-*`, `shots2/output-375.png` | card shows Last run, Last result "✗ 2", Output opens the two lines and the hidden-line sentence |
+| 4 | phone | rows become cards | 375 | pass | `r-list-375.png`, `r-empty-375.png` | own job is a card, cron job is label/value rows, no sideways scroll (scrollWidth = width on every shot) |
+| UX-18 | scheduled table | 375 | 375 | pass (fixed) | `r-list-375.png` | foreign row is "Kind / Schedule / Next run / Last run / Last exit" label/value, nothing cut |
+| UX-07 | scheduled, empty | both | 375 / 1280 | pass (fixed) | `r-empty-*` | says what jobs do, an example and New job |
+| B-a | baseline | default | 375 / 1280 | pass | `r-empty-*`, `r-form-secret-*` | New job is the only filled button, in view; Save job at the form's end, sticky |
+| B-b | baseline | default | 375 / 1280 | pass | `r-list-*` | Scheduled jobs > Jobs made here > card title > facts > actions |
+| B-c | baseline | default | 375 / 1280 | pass | `r-edit-375`, `r-list-1280` | fieldsets, grid and hints of the flow editor; cards on one grid |
+| B-d | baseline | list, form | 375 | pass | rig line "under 44px at 375: none" | measured by getBoundingClientRect on buttons, selects, inputs, textarea, radio labels, both screens (at 1280 the buttons are 32 px high, not required) |
+| B-e | baseline | default | 375 | pass | rig font line | 16 px label, hint, error, next runs, card text; muted labels `rgb(140,149,144)` on the dark page read clearly |
+| B-f | baseline | empty, error, success | 375 / 1280 | pass | `r-empty-*`, `r-form-dup-375`, `r-list-375` | empty with its button, field error + summary, "Job saved."; loading is the existing Loading |
+| B-g | baseline | after an action | 375 / 1280 | pass | `r-list-375`, `shots2/output-375` | status line after save, pause, run, delete (rig lines) |
+| B-h | baseline | 375 | 375 | pass | all `*-375.png` | radios stack, grid is one column, no sideways scroll; the Repo select's closed text is cut (see P2 1), a native select, as the flow editor's |
+| B-i | baseline | default | 375 / 1280 | pass | `r-list-*` | one green accent, one button style and radius, Delete in the danger colour |
+
+ux-evaluate: 15 pass, 0 fail, 0 not checked, 0 not checkable. Overall: pass.
+
+### Findings
+
+#### P0 — Must Fix
+None.
+
+#### P1 — Should Fix
+None.
+
+#### P2 — Recommended
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/JobEditor.jsx` (and `JobsView.jsx:24`) | 179-186 | Failure scenario: the Repo select shows each repo as its full absolute path; the closed select clips the end at both widths (`r-form-secret-375.png`: `/tmp/claude-1000/s/1320830672…`; at 1280 the same). A real repo path such as `/home/<user>/workspace/pets/<owner>/<repo>` is cut before the repo name, so after choosing, the owner cannot see which repo is picked; two repos that share a long prefix look equal. The job card then shows only the folder name (`folderName`), so two repos with the same folder name in different parents are indistinguishable. | 75 (seen with a long temp path; real paths inferred) | Show the repo name first (e.g. `repo · /full/parent`) or the full path in a hint under the select; keep the full path as the value |
+| `tasks/TASK_GUIDE_T173.md` | 61, 66 | AC 2 and AC 6 still say "What to run = T166's control" and a layout "same as the workflow editor"; the code ships a three-radio group (Supervisor's choice 1, reasoned by D2 = A in `TASK_GUIDE_T172.md:34`). The intent holds (preset + its own fields, one line per preset; flow-editor classes reused), the letter does not. | 75 | Owner/Supervisor to accept the radio group and amend AC 2 in the guide (or record it as accepted), before merge |
+
+#### P3 — Optional
+| File | Line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| `web/src/JobsView.jsx` | 206-221 | `act()` calls `reload()` inside the same `try`: if the list read fails after a successful Pause/Resume/Delete, the page shows the reload error as if the action failed and keeps the old card (a deleted job stays; a second Delete gets "no such job"). `onSaved` handles this case with its own message, `act` does not. | 75 | Same wording as `onSaved`: "done, but the list could not be read again: …" |
+| `web/src/JobEditor.jsx` | 40-54, 192-199 | A saved `account` id that is no longer a confirmed Claude account has no `<option>`: the select shows "Default account" while the state keeps the id; Save then sends it and the server refuses at the Account field. Confusing, recoverable. | 75 | Add the job's own account as an option (as the repo does) or reset it with a hint |
+| `web/src/JobEditor.jsx` | 281-292 | The "Next runs" list is not in a live region; a screen-reader user changing the schedule is not told the preview changed (AC 5 does not require it). | 75 | `aria-live="polite"` on the list or its container |
+| `web/src/JobEditor.jsx` / `JobsView.jsx` | 38 / 81 | `fieldOf` is exported but used only inside `JobEditor.jsx`; `Output` reads a non-diff GET with `getDiff` (the name is the only reason; `getJson` has no status-code failure shape). | 100 | Drop the `export`; optional alias or comment for `getDiff` |
+| `web/src/JobsView.test.jsx` | 186-407 | Not covered: Hourly/Weekdays bodies, the older preview answer being dropped, the `repo`/`account`/`prompt` field mapping of `fieldOf`, Cancel from Edit giving focus to Edit, the reload-failure paths. The behaviours were seen working in the real run (hourly, secret prompt at the Prompt field, cancel focus) but are not pinned. | 75 | A few more page tests, test first |
+
+#### Needs validation
+None.
+
+#### Security review (by hand, `security-reviewer.md`)
+
+Boundary checked: a page in the owner's browser (the dashboard, token + Host/Origin guard of T172, unchanged) to routes that write unit files and run `systemctl`.
+The diff adds no route and no guard change; it calls T172's routes.
+
+| Lead | Verdict | Why |
+|---|---|---|
+| React text injection through job name, prompt, calendar, output lines, server error lines | rejected | all rendered as text nodes; no `dangerouslySetInnerHTML`, `innerHTML` or `href` from data in the diff |
+| CSS-selector injection through `data-focus` built from `job.id` (`JobsView.jsx:192`) | rejected | ids come from the server, which lists only 8-char lowercase-hex ids (`valid_id`, `jobs_write.rs:137`; `all_own` filters on it) |
+| A secret typed in the prompt kept or leaked by the page | rejected | prompt lives in React state only (no storage, no URL, no log); the preview call sends only the schedule; the server refuses a secret-looking prompt and its line does not echo it (`r-form-secret-*`) |
+| Output lines show a secret from the journal | rejected (server side) | lines are filtered by the server (`looks_secret`, shown as "(hidden: looks like a secret)", real run) and set as text in `<pre>`; the page says a line was hidden |
+| One-click Run now sends `confirmed: true` without a page prompt | note, not a finding | the click is the owner's, the button is named with the job; T172 needs `confirmed`, and the guide asks a confirmation only for Delete; Run now only starts the job the owner made |
+| Client builds the write body | rejected | `bodyOf` sends only the T172 fields; repo/account/prompt are left out for the non-claude presets, which the server would refuse; the server stays the validator |
+
+No security finding; no hardening note beyond the P3 above.
+
+### Supervisor's choices (checked)
+
+| Choice | Result |
+|---|---|
+| What to run is a radio group of the 3 presets, not T166's pick-or-type | Accepted as sound (D2 = A, `TASK_GUIDE_T172.md:34`; `Preset::ALL` has exactly claude/ingest/brain-next in `jobs_write.rs:68`); the free input is the Prompt. Letter of AC 2 / AC 6 differs: P2 2 |
+| Own jobs are cards at every width; foreign jobs keep the table with label/value rows under 40rem | Confirmed in `r-list-375.png`; UX-18 fixed; the six column texts and their test are unchanged |
+| Preview 300 ms after the last change, older answer dropped; refusal by the schedule field; save refusal by the field it names and once in the summary | Confirmed in the real run (custom refused, secret prompt at Prompt, dup name at Name, `aria-invalid`, one `role=alert`); the "older answer dropped" part has no test (P3) |
+| Run now one click with `confirmed: true`, only Delete asks | Matches T172's route and guide SC 4; seen in the run (`start --no-block`) |
+| List re-read after each action but not after Run now; focus rules | Confirmed: Pause to Resume, Run now stays, Delete to New job, Keep it to Delete, Save to Edit, Cancel to New job; the reload-failure side is P3 |
+| Accounts from `/api/accounts?by=account` (confirmed claude), repos from `/api/workspaces`, own repo kept on Edit | Same filter as `App.jsx:122`; stale-account case is P3 |
+| A hand-edited own job is read-only with its reason and no button | Confirmed by the page test (server answers 409 on writes, `jobs_routes.rs:230`) |
+| The old empty-message test was changed on purpose (pin-test pre-flight) | Accepted: text moved to the second section; the six column texts test is untouched |
+
+### Acceptance Criteria evidence
+
+| # | Criterion | Result | Evidence |
+|---|---|---|---|
+| 1 | Empty state text and primary New job | pass | page test "explains itself ..."; real run "empty text: Scheduled jobs run a command ..." and `r-empty-*` |
+| 2 | Form: Name; What to run over T172's presets with their fields; When radios with time/day/calendar; Next runs (3, plain words, from the server) | pass, letter differs | real run: hourly (no time field), daily 08:00, weekly Fri 17:30 each show 3 plain-word runs from `/api/jobs/preview`; presets are radios not T166's control: P2 2 |
+| 3 | Own row: name, what, when, next, last run, last result with code, Output, Edit/Pause/Run now/Delete (confirmed); foreign "Made outside this app", no actions | pass | card text line; "Keep it"/"Delete job" confirm; page test for foreign table without buttons |
+| 4 | Field errors by the field + one summary; server refusal as one line | pass | real run: Prompt, Name and Calendar errors by the field, "Not saved: ..." once; page tests for name, custom and run refusals |
+| 5 | Keyboard and screen reader: radio groups with legends, actions named with the job, focus after each action | pass (P3 live region) | `fieldset/legend` "What to run" and "When"; `Edit: <job>` etc.; rig focus lines at each action |
+| 6 | Same layout, hint style, button order as the workflow editor | pass, letter differs | reuses `flow-editor`, `field`, `hint`, `flow-save`, Save then Cancel; the What-to-run control is the radio group (P2 2) |
+
+### Success Criteria evidence
+
+| # | Given | Expect | Result |
+|---|---|---|---|
+| 1 | no jobs | the empty text and New job | pass: page test and real run |
+| 2 | Daily at 08:00, Save | the POST body of T172 | pass: page test asserts `{name, preset, repo, prompt, schedule: {kind: 'daily', at: '08:00'}, confirmed: true}`; real run posted it and got 201 |
+| 3 | Custom with a bad schedule | the server's line by the field; no job | pass: page test; real run "custom refused: schedule is not a calendar systemd can read", no unit file written |
+| 4 | Delete, then Keep it / Delete job | nothing / one DELETE, focus on New job | pass: page test; real run focus "New job"; `disable --now` + `daemon-reload` only after Delete job |
+| 5 | real run with fake systemd tools | create, pause, run now, delete work at 375/1280 | pass: my run of `tasks/T173_real_run.sh` (create, Output, pause, run now, delete) and my own rig (create, edit by PUT, dup name, delete), both widths, calls only on fakes, no unit files left |
+
+Verdict: PASS
