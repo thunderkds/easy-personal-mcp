@@ -124,6 +124,31 @@ Images (read): `/tmp/claude-1000/s/468204840835/scratchpad/rig/shots9/load-<w>x<
 log is about 106 px (the reviewer saw 102 with cards of 317; now the cards are 138 and scroll). A taller log on a phone needs the header
 facts behind a Details, as Live does: on the cut list.
 
+## Supervisor's fix round after the second review of `4b441504` (FAIL, P1 cards 3 px at 375x667)
+
+Test first: 4 new or changed assertions red (`Tests  4 failed | 19 passed (23)`), then the `min-height` one red on its own (`1 failed`).
+The P1 and P2-1, P2-2, P2-3, P3 (orphan doc line) are taken; my first fix-round table did show `494-497` and I missed it.
+- On a phone an open question goes first, as in Live (`appsession.css`: "something waits for the owner: it goes first"): the cards take up
+  to 45 % of the chat and the log may give up its room; the chat has no frame on a phone (its padding went to the cards).
+- The first screen is a `min-height`, not a fixed height: it fills the window when the parts fit and grows when they do not, so the chat
+  never runs over Needs me (a confirm step in the header; 320 px). The phone sum now counts the page's top padding (the box ended 9 px low).
+- *Windows and last report* is *Report and windows* (the report comes first on the page) and is shown on a phone, in one row with Needs me.
+- `PRD.md` FR-143 and FR-148 say the page's new order and the chat; listed in the guide's Files to change.
+- `npm test` `Test Files 61 passed (61)`, `Tests 2296 passed (2296)`; build ok. No Rust change.
+
+Real run, built page of this commit, one open question (`/tmp/claude-1000/s/468204840835/scratchpad/rig/load2.mjs`, images in `shots11/`, read):
+
+| Window | header | log | cards | box | box in view at load | with the Pause confirm open |
+|---|---|---|---|---|---|---|
+| 1280x900 | 144-266 | 336-432 | 444-716 | 728-851 | yes | chat ends 872, Needs me 896: no overlap |
+| 1280x720 | 144-266 | 336-432 | 444-536 | 548-671 | yes | 697 / 721: no overlap |
+| 375x812 | 217-365 | 377-441 | 449-643 | 651-809 | yes | 812 / 836: no overlap |
+| 375x667 | 217-365 | 377-377 (gives way) | 385-499 | 507-665 | yes | 812 / 836: no overlap (the page grows) |
+| 320x640 (not a guide size) | 217-417 | 429-429 | 437-551 | 559-717 | no: the page grows by 77 px | no overlap |
+
+Sideways 0 everywhere; no control under 44 px at 375. Still seen: at 375x667 the cards area (114 px) shows *Questions 1* and its note;
+the question and its options are one scroll inside the cards. At 1280x720 the first option is also one scroll inside the cards.
+
 ## Evidence
 
 Reviewer: fresh context, commit `e1dd51eb74f5d7aaf88a165659ae6198e484ae0d` (branch T171, tree clean at start). Scratch: `/tmp/claude-1000/s/468204840835/scratchpad/qa/`
