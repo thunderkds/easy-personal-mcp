@@ -209,8 +209,10 @@ describe('plan limits (AC1)', () => {
     stub({ '/api/limits/history': { interval_s: 60, accounts: [] } })
     const onOpenAgents = vi.fn()
     render(<WatchView onOpenAgents={onOpenAgents} />)
-    const line = await screen.findByText(/^No plan limits yet\./) // T177 UX-05: the rail's words for the same state
+    const line = await screen.findByText(/^No plan limits yet\. Add/) // T177 UX-05: the rail's words for the same state
     expect(line).toHaveClass('muted', 'empty-state')
+    expect(line.compareDocumentPosition(screen.getByRole('heading', { name: 'Machine' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy() // review P1-1: above the fold
+    expect(within(screen.getByRole('region', { name: 'Plan limits' })).getByText('No plan limits yet.')).toHaveClass('muted', 'empty-state')
     expect(line).toHaveTextContent('Add the status-line line on Agents.') // T178 UX-07: the next step
     fireEvent.click(within(line).getByRole('button', { name: 'Open Agents' }))
     expect(onOpenAgents).toHaveBeenCalledTimes(1)
@@ -282,8 +284,9 @@ describe('effectiveness table (AC1)', () => {
     stub({ '/api/effectiveness': { ...effectiveness, tasks: [], unattributed: { ...effectiveness.unattributed, tokens: 0, sessions: 0, good_results: 0, tokens_per_good_result: null } } })
     const onOpenFirstRun = vi.fn()
     render(<WatchView onOpenFirstRun={onOpenFirstRun} />)
-    const line = await screen.findByText(/^No tasks yet\./)
+    const line = await screen.findByText(/^No tasks yet\. A task/)
     expect(line).toHaveClass('muted', 'empty-state') // T178 UX-07: what to do next, with a link
+    expect(line.compareDocumentPosition(screen.getByRole('heading', { name: 'Machine' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy() // review P1-1: above the fold
     expect(line).toHaveTextContent('a branch whose name holds a task id') // a task is a branch with an id (effectiveness.rs), not a workspace
     fireEvent.click(within(line).getByRole('button', { name: 'Open First run' }))
     expect(onOpenFirstRun).toHaveBeenCalledTimes(1)

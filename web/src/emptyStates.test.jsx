@@ -94,13 +94,17 @@ describe('UX-07: empty tabs say what to do next', () => {
     expect(within(nav()).getByRole('button', { name: 'Workspaces' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('Usage: the Totals card says what to do and opens First run; the other cards keep one muted line', async () => {
+  it('Usage: the next step sits at the top, above the cards, and opens First run; the cards keep one muted line (review P1-1)', async () => {
     vi.stubGlobal('fetch', fakeFetch(emptyUsage))
     render(<App />)
-    const totals = (await screen.findByRole('heading', { name: 'Totals' })).closest('section')
-    const line = await within(totals).findByText(/^No usage recorded in this period\./)
+    const line = await screen.findByText(/^No usage recorded in this period\. Pick a longer period, or run the first ingest\./)
     expect(line).toHaveClass('empty-state')
     expect(within(line).getByRole('button', { name: 'Open First run' })).toBeInTheDocument()
+    const firstCard = await screen.findByRole('heading', { name: 'By day' })
+    expect(line.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(line.compareDocumentPosition(screen.getByRole('group', { name: 'Period' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    const totals = (await screen.findByRole('heading', { name: 'Totals' })).closest('section')
+    expect(within(totals).queryByRole('button', { name: 'Open First run' })).toBeNull()
     for (const el of screen.getAllByText('No usage recorded in this period.')) expect(el).toHaveClass('muted', 'empty-state')
   })
 
@@ -108,8 +112,7 @@ describe('UX-07: empty tabs say what to do next', () => {
     window.localStorage.setItem('easy-personal-scope', JSON.stringify({ workspace: 'work', account: '' }))
     vi.stubGlobal('fetch', fakeFetch({ ...emptyUsage, workspaces: withRepos }))
     render(<App />)
-    const totals = (await screen.findByRole('heading', { name: 'Totals' })).closest('section')
-    const line = await within(totals).findByText(/^No usage recorded in this period for this scope\./)
+    const line = await screen.findByText(/^No usage recorded in this period for this scope\./)
     expect(within(line).getByRole('button', { name: 'Show all workspaces and accounts' })).toBeInTheDocument()
   })
 })
@@ -123,6 +126,20 @@ describe('UX-08: Changes links to Workspaces', () => {
     expect(line).toHaveClass('empty-state')
     fireEvent.click(within(line).getByRole('button', { name: 'Open Workspaces' }))
     expect(within(nav()).getByRole('button', { name: 'Workspaces' })).toHaveAttribute('aria-current', 'page')
+  })
+})
+
+describe('review P2-1: Changes empty because of the scope', () => {
+  it('a chosen workspace with no repo, while another has one: says so and offers to show all', async () => {
+    window.localStorage.setItem('easy-personal-scope', JSON.stringify({ workspace: 'side', account: '' }))
+    vi.stubGlobal('fetch', fakeFetch({ workspaces: withRepos }))
+    render(<App />)
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Changes' }))
+    const line = await screen.findByText(/^No repository in this scope\./)
+    expect(line).toHaveClass('empty-state')
+    expect(screen.queryByText(/^Add a repository to a workspace/)).toBeNull()
+    fireEvent.click(within(line).getByRole('button', { name: 'Show all workspaces and accounts' }))
+    await waitFor(() => expect(screen.getByLabelText('workspace')).toHaveValue(''))
   })
 })
 
