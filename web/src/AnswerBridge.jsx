@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { getHooks, setHooks } from './api.js'
 import Loading from './Loading.jsx'
+import Empty from './Empty.jsx'
 import { useLoad } from './useLoad.js'
 
 // Settings, *Answer terminal sessions from the app* (T107, FR-113): per confirmed Claude account, on / off / changed by hand / binary moved.
@@ -57,7 +58,7 @@ function Confirm({ account, file, entries, error, saving, onUse, onCancel, headi
   )
 }
 
-function Accounts({ initial, byId }) {
+function Accounts({ initial, byId, onOpenAgents }) {
   const [listening, setListening] = useState(initial.listening) // the server says whether its socket is open; undefined (an older server) shows no note
   const [rows, setRows] = useState(initial.accounts)
   const [confirming, setConfirming] = useState(null) // the account id whose confirm step is open
@@ -87,7 +88,17 @@ function Accounts({ initial, byId }) {
     }
   }
 
-  if (rows.length === 0) return <p className="muted">No confirmed Claude account yet. Confirm one in Agents first.</p>
+  if (rows.length === 0) {
+    return (
+      <Empty>
+        No confirmed Claude account yet. Confirm one in{' '}
+        <button type="button" className="link-button" onClick={onOpenAgents}>
+          Agents
+        </button>{' '}
+        first.
+      </Empty>
+    )
+  }
   return (
     <ul className="bridge-accounts">
       {rows.map((a) => {
@@ -150,7 +161,7 @@ function Accounts({ initial, byId }) {
  * The Settings block. `accounts`: the page's account list, only for each account's folder. `focus`: bring the block into view and focus its heading. Nothing is drawn when the server has no
  * such route (the Python server); a failed load names itself and leaves the other settings alone.
  */
-export default function AnswerBridge({ accounts, focus = false }) {
+export default function AnswerBridge({ accounts, focus = false, onOpenAgents }) {
   const state = useLoad(getHooks, [])
   const heading = useRef(null)
   useEffect(() => {
@@ -177,7 +188,7 @@ export default function AnswerBridge({ accounts, focus = false }) {
           <p>Off by default. When it is on for an account, a Claude Code session open in a terminal that asks a question or asks for permission shows that prompt in the Live view, and your answer goes back to that session. With the app closed, the terminal asks as usual.</p>
           <p>A third entry, on the Stop event, lets you reply to a session that finished its turn and waits for you: the Live view shows a reply box while the session holds, and the terminal stays usable (Esc ends the hold). The same per-account switch turns on all three entries.</p>
           <p className="bridge-note">Sessions that were started before you turn this on are not covered. Start a new session.</p>
-          <Accounts initial={state.data} byId={byId} />
+          <Accounts initial={state.data} byId={byId} onOpenAgents={onOpenAgents} />
         </>
       )}
     </section>

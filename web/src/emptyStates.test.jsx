@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
 import AgentsView from './AgentsView.jsx'
 import Empty from './Empty.jsx'
+import { ToastProvider } from './Toast.jsx'
 import { emptyBreakdown, emptyOutliers, emptySessions, emptySummary, fakeFetch, statusLine, workspaceOverrides } from './test/fixtures.js'
 
 // T178: empty states that say what to do next, with a link or button (UX-07, 08, 09, 11, 12, 31). jsdom applies no CSS, so UX-12 pins the rule itself.
@@ -20,6 +21,10 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// AgentsView needs the toast host that App gives it.
+const render = (ui) => rtlRender(ui, ui.type === App ? undefined : { wrapper: ToastProvider })
+// Workspaces with their repos: `work` holds one, `side` none.
+const withRepos = { workspaces: [{ id: 2, name: 'work', is_orphan: false, repos: ['/w/app'] }, { id: 3, name: 'side', is_orphan: false, repos: [] }] }
 const nav = () => screen.getByRole('navigation', { name: 'Views' })
 const view = () => document.querySelector('#view')
 const emptyUsage = {
@@ -101,7 +106,7 @@ describe('UX-07: empty tabs say what to do next', () => {
 
   it('Usage in a scope: says the scope is why, and offers to show all', async () => {
     window.localStorage.setItem('easy-personal-scope', JSON.stringify({ workspace: 'work', account: '' }))
-    vi.stubGlobal('fetch', fakeFetch(emptyUsage))
+    vi.stubGlobal('fetch', fakeFetch({ ...emptyUsage, workspaces: withRepos }))
     render(<App />)
     const totals = (await screen.findByRole('heading', { name: 'Totals' })).closest('section')
     const line = await within(totals).findByText(/^No usage recorded in this period for this scope\./)
@@ -111,6 +116,7 @@ describe('UX-07: empty tabs say what to do next', () => {
 
 describe('UX-08: Changes links to Workspaces', () => {
   it('no repository: the line has an Open Workspaces link', async () => {
+    vi.stubGlobal('fetch', fakeFetch({ workspaces: { workspaces: [{ id: 3, name: 'side', is_orphan: false, repos: [] }] } }))
     render(<App />)
     fireEvent.click(within(nav()).getByRole('button', { name: 'Changes' }))
     const line = await screen.findByText(/^Add a repository to a workspace to read its changes here\./)
@@ -154,11 +160,14 @@ describe('UX-09 and UX-31: Agents', () => {
 
 describe('UX-11: in-app place names in Settings hints are links', () => {
   it('both "no confirmed Claude account" lines link to Agents', async () => {
-    vi.stubGlobal('fetch', fakeFetch({ ...workspaceOverrides(), accounts: { by: 'account', accounts: [] }, agentRun: { enabled: false, account: null, claude_found: true, running: false, started: null, last: null } }))
+    const base = fakeFetch({ ...workspaceOverrides(), accounts: { by: 'account', accounts: [] }, agentRun: { enabled: false, account: null, claude_found: true, running: false, started: null, last: null } })
+    const hooks = { command: '/x/easy-personal-rs hook ask', entries_text: '{}', accounts: [] }
+    vi.stubGlobal('fetch', async (url, init) => (String(url) === '/api/hooks' ? { ok: true, status: 200, json: async () => hooks } : base(url, init)))
     render(<App />)
     fireEvent.click(within(nav()).getByRole('button', { name: 'Settings' }))
     await screen.findByRole('heading', { level: 1, name: 'Settings' })
     await waitFor(() => expect(within(view()).getAllByText(/No confirmed Claude account yet\./)).toHaveLength(2))
+    for (const line of within(view()).getAllByText(/No confirmed Claude account yet\./)) expect(line).toHaveClass('muted', 'empty-state')
     const links = within(view()).getAllByRole('button', { name: 'Agents' })
     expect(links).toHaveLength(2)
     fireEvent.click(links[1])

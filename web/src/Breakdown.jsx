@@ -2,6 +2,7 @@ import { useState } from 'react'
 import Cost from './Cost.jsx'
 import { Compact, useTopN } from './Widgets.jsx'
 import { abstainedText, costFigure, fmt, totalTokens } from './format.js'
+import Empty from './Empty.jsx'
 
 const LABELS = { day: 'Day', model: 'Model', project: 'Project', tool: 'Tool' }
 const TITLES = { day: 'By day', model: 'By model', project: 'By project', tool: 'By tool' }
@@ -178,7 +179,7 @@ export default function Breakdown({ by, data }) {
   return (
     <section className="card" aria-labelledby={`h-${by}`}>
       <h2 id={`h-${by}`}>{TITLES[by]}</h2>
-      {empty && <p className="muted">No usage recorded in this period.</p>}
+      {empty && <Empty>No usage recorded in this period.</Empty>}
       {!empty && by === 'day' && <DayChart groups={data.groups} />}
       {!empty && by === 'project' && <ProjectBars groups={data.groups} />}
       {!empty && by === 'model' && <ModelTable groups={data.groups} />}

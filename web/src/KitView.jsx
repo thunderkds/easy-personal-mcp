@@ -5,6 +5,7 @@ import { fmt, localTime, percent } from './format.js'
 import { NO_SCOPE, scopedPath } from './Scope.jsx'
 import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
+import Empty, { NoProjects } from './Empty.jsx'
 import { Sparkline } from './Widgets.jsx'
 import WorkspaceKit, { workspaceKitPath } from './WorkspaceKit.jsx'
 
@@ -296,9 +297,9 @@ function DetailsTable({ projects }) {
   )
 }
 
-function Projects({ projects }) {
+function Projects({ projects, empty }) {
   const [open, setOpen] = useState(false)
-  if (projects.length === 0) return <p className="muted">No projects with usage on this machine.</p>
+  if (projects.length === 0) return empty
   return (
     <>
       <Cards projects={projects} />
@@ -319,7 +320,7 @@ function Projects({ projects }) {
 
 const UI_TONES = { passed: 'tone-accent', failed: 'tone-amber' } // the artboard: passed in mint, failed in amber
 
-function Ui({ ui }) {
+function Ui({ ui, onOpenWorkspaces }) {
   const { status: _status, first_utc, last_utc, ...counts } = ui
   const [passed, failed, other] = [counts.passed ?? 0, counts.failed ?? 0, counts.other ?? 0]
   const total = passed + failed + other
@@ -327,7 +328,9 @@ function Ui({ ui }) {
     <section aria-labelledby="h-ui">
       <h2 id="h-ui">easy-ui checks (overall)</h2>
       {ui.status !== 'ok' ? (
-        <p>no data</p>
+        <Empty action="Open Workspaces" onAction={onOpenWorkspaces}>
+          No easy-ui checks yet. Turn on easy-ui for a repo under Add-ons in Workspaces.
+        </Empty>
       ) : (
         <>
           <div className="kpi-strip ui-strip">
@@ -354,7 +357,7 @@ function Ui({ ui }) {
   )
 }
 
-export default function KitView({ scope = NO_SCOPE, period = '7', onOpenWorkspaces }) {
+export default function KitView({ scope = NO_SCOPE, period = '7', onOpenWorkspaces, onOpenFirstRun, onClearScope }) {
   const state = useLoad(() => load(scope), [scope.workspace, scope.account])
   // The by-workspace block (FR-087/088) reads in parallel with the page and never holds it up; the page's period and account, not its workspace filter.
   const byWorkspace = useLoad(() => getJson(workspaceKitPath(period, scope.account)), [period, scope.account])
@@ -382,9 +385,9 @@ export default function KitView({ scope = NO_SCOPE, period = '7', onOpenWorkspac
                 : 'How the agent kit, code index and verifier are doing in each project.'}
             </p>
             {state.data.gone > 0 && <p className="muted gone-note">{plural(state.data.gone, 'gone folder')} hidden</p>}
-            <Projects projects={state.data.projects} />
+            <Projects projects={state.data.projects} empty={<NoProjects scope={scope} onOpenFirstRun={onOpenFirstRun} onClearScope={onClearScope} />} />
           </section>
-          <Ui ui={state.data.ui} />
+          <Ui ui={state.data.ui} onOpenWorkspaces={onOpenWorkspaces} />
         </>
       )}
     </main>

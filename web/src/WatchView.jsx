@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import { compact, NO_LIMITS } from './format.js'
+import Empty from './Empty.jsx'
 
 const REFRESH_MS = 60_000 // the sampler interval
 const DAY_S = 86400
@@ -168,8 +169,14 @@ function Machine({ data, now }) {
 
 const limitClass = (v) => (v !== null && v !== undefined && v >= 90 ? 'limit-red' : undefined)
 
-function Limits({ data, now }) {
-  if (data.accounts.length === 0) return <p className="muted">{NO_LIMITS}</p>
+function Limits({ data, now, onOpenAgents }) {
+  if (data.accounts.length === 0) {
+    return (
+      <Empty action="Open Agents" onAction={onOpenAgents}>
+        {NO_LIMITS} Add the status-line line on Agents.
+      </Empty>
+    )
+  }
   const gapS = 2 * data.interval_s
   return (
     <div className="watch-accounts">
@@ -226,13 +233,15 @@ function Row({ task, line }) {
   )
 }
 
-function Effectiveness({ data }) {
+function Effectiveness({ data, onOpenWorkspaces }) {
   const { tasks, unattributed } = data
   const empty = tasks.length === 0 && unattributed.tokens === 0
   return (
     <>
       {empty ? (
-        <p className="muted">No tasks yet.</p>
+        <Empty action="Open Workspaces" onAction={onOpenWorkspaces}>
+          No tasks yet. Tasks show once sessions work on board tasks in a workspace repo.
+        </Empty>
       ) : (
         <div className="table-wrap table-frame">
           <table>
@@ -268,7 +277,7 @@ function Effectiveness({ data }) {
 }
 
 /** The Watch view (FR-100): 24 h machine status, 24 h plan limits per account and effectiveness per task. Read-only. */
-export default function WatchView() {
+export default function WatchView({ onOpenAgents, onOpenWorkspaces }) {
   const machine = useWatched('/api/machine')
   const limits = useWatched('/api/limits/history')
   const effectiveness = useWatched('/api/effectiveness')
@@ -281,10 +290,10 @@ export default function WatchView() {
         {(data) => <Machine data={data} now={now} />}
       </Part>
       <Part id="watch-limits" title="Plan limits" label="plan limits" read={limits}>
-        {(data) => <Limits data={data} now={now} />}
+        {(data) => <Limits data={data} now={now} onOpenAgents={onOpenAgents} />}
       </Part>
       <Part id="watch-effectiveness" title="Effectiveness" label="effectiveness" read={effectiveness}>
-        {(data) => <Effectiveness data={data} />}
+        {(data) => <Effectiveness data={data} onOpenWorkspaces={onOpenWorkspaces} />}
       </Part>
     </main>
   )

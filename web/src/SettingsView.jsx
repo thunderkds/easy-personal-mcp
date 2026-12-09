@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import AnswerBridge from './AnswerBridge.jsx'
 import { getAgentRun, getJson, setAgentRunAccount } from './api.js'
 import Loading from './Loading.jsx'
+import Empty from './Empty.jsx'
 import { useNotify } from './Toast.jsx'
 import { useLoad } from './useLoad.js'
 
@@ -212,13 +213,13 @@ function AgentRunAccount({ initial, accounts, onOpenAgents }) {
       <>
         {!setting.enabled && <p>Off. The app starts no agent run.</p>}
         {choices.length === 0 ? (
-          <p>
+          <Empty>
             No confirmed Claude account yet. Confirm one in{' '}
             <button type="button" className="link-button" onClick={onOpenAgents}>
               Agents
             </button>
             .
-          </p>
+          </Empty>
         ) : (
           <Picker accounts={choices} chooseRef={chooseRef} onChoose={setPending}>
             {changing && (
@@ -263,7 +264,7 @@ export default function SettingsView({ onOpenAgents, settingsAt = null }) {
       )}
       {state.status === 'ready' && agentRun === null && <p className="muted">No settings are available in this version of the app.</p>}
       {state.status === 'ready' && agentRun && <AgentRunAccount initial={agentRun} accounts={accounts.accounts} onOpenAgents={onOpenAgents} />}
-      {state.status === 'ready' && <AnswerBridge accounts={accounts.accounts.filter(isChoice)} focus={settingsAt === 'answer-bridge'} />}
+      {state.status === 'ready' && <AnswerBridge accounts={accounts.accounts.filter(isChoice)} focus={settingsAt === 'answer-bridge'} onOpenAgents={onOpenAgents} />}
     </main>
   )
 }

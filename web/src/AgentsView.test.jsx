@@ -533,7 +533,7 @@ describe('new account and remove (T132)', () => {
   const nameField = () => screen.getByLabelText('New account name')
   const createButton = () => screen.getByRole('button', { name: 'Create' })
 
-  it('AC6: the form sits above the list, with a hint, and Create is off until the name is valid', async () => {
+  it('AC6: the form sits below the list (T178 UX-31: found accounts first), with a hint, and Create is off until the name is valid', async () => {
     listStub()
     render(<AgentsView />)
     await screen.findByRole('listitem', { name: 'Claude default' })
@@ -541,7 +541,7 @@ describe('new account and remove (T132)', () => {
     expect(createButton()).toBeDisabled()
     fireEvent.change(nameField(), { target: { value: 'side' } })
     expect(createButton()).toBeEnabled()
-    expect(nameField().compareDocumentPosition(screen.getByRole('listitem', { name: 'Claude default' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(nameField().compareDocumentPosition(screen.getByRole('listitem', { name: 'Claude default' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
   })
 
   it.each(['Side', 'a b', '-side', 'a/b', '..', 'x'.repeat(31), 'é'])('AC6: %j is refused inline and nothing is sent', async (value) => {

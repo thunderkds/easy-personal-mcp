@@ -256,6 +256,20 @@ function Shell() {
     }
   }
 
+  // T178: a link in a view that opens another tab moves focus to that tab's heading, so a keyboard or screen reader follows it.
+  const [headingAsk, setHeadingAsk] = useState(0)
+  const openTab = useCallback((id) => {
+    setActive(id)
+    setMenuOpen(false)
+    setHeadingAsk((n) => n + 1)
+  }, [])
+  useEffect(() => {
+    if (headingAsk === 0) return
+    const heading = document.querySelector('#view h1')
+    if (!heading) return
+    heading.tabIndex = -1
+    heading.focus()
+  }, [headingAsk])
   const wantedUsed = useCallback(() => setWantedId(null), [])
   const openSession = useCallback((id) => {
     setWantedId(id)
@@ -387,11 +401,16 @@ function Shell() {
                 scope={scope}
                 options={options ?? null}
                 steps={firstRun}
-                onOpenAgents={() => setActive('agents')}
-                onOpenWorkspaces={() => setActive('workspaces')}
+                onOpenAgents={() => openTab('agents')}
+                onOpenWorkspaces={() => openTab('workspaces')}
+                onOpenFirstRun={() => openTab('first-run')}
+                onClearScope={() => {
+                  choose(NO_SCOPE)
+                  setHeadingAsk((n) => n + 1)
+                }}
                 onOpenSettings={openSettings}
                 settingsAt={settingsAt}
-                onOpenUsage={() => setActive('usage')}
+                onOpenUsage={() => openTab('usage')}
                 onNewSession={newAppSession}
                 onOpenAppSession={openAppSession}
                 onOpenSession={openSession}
