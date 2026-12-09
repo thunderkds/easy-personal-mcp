@@ -93,3 +93,21 @@ Pictures: `.../t179rig/before/`, `.../t179rig/after/` (`<tab>-<width>.png`). Not
 - Other `.primary` buttons that start something (NewSession's Review/Start, Settings Choose) were not moved to `.solid`; the guide names
   four actions.
 - Changes' `Project` picker lists repos, while its own notes still say "repository" (`ChangesView.jsx` filters line).
+
+### Supervisor's code-review (`code-review` Skill, 2026-12-09, diff `main...1f0a1b60`, Risk Low: no security-review)
+
+Scope: the 9 code files and `app.css` of `9239e624`, their tests, and the callers (`App.jsx` gives Live, Workspaces, Agents, Usage, Warnings,
+Board, Changes their props; `Timeline` and `SavedReports` are used once each). Lane: `lane: C2, 13 files, 259 lines, FITS`. Entry points:
+the eight tabs are reached from the nav (real run). Conditional reviewers: ux-evaluate (done above, pictures); security, performance,
+migration, api: not activated (classes, texts and one page line; no request, no route); over-engineering: one new constant (`SHOWN`, one
+entry) and one prop (`quiet`), no new module. Other `.solid` users (First run, Workflow, Jobs, flow and job editors) all sit in `main`, so
+the wider rule changes none of them. Stale-reference sweep: no doc names the old `project`/`Repository` labels, the `Command` label or the
+`Closed (will not do) (N)` header; PRD FR-037 and PROJECT_SPEC list the kit status `Closed (will not do)`, which is unchanged.
+
+| # | Sev | File | Finding | Conf | Action |
+|---|---|---|---|---|---|
+| 1 | P3 | `PRD.md:140` (FR-038) | FR-038 says the columns are "named by those statuses (the kit's terms, not new ones)"; the Closed column now shows `Closed, will not do` (same words, a comma for the brackets, as the guide's AC3 asks) | 75 | left for the owner: a one-word FR note if wanted |
+| 2 | P3 | `web/src/app.css` (`main button:hover`) | the Done header toggle still gets the raised hover background of every `main` button | 100 | left: cut list |
+| 3 | P3 | `web/src/ChangesView.jsx` | the `Project` picker lists repos; the page's own notes still say "repository" | 75 | left: cut list |
+
+No HTML report rendered (as T178: no recent task keeps one in `reports/`). 0 P0, 0 P1, 0 P2, 3 P3 (left).
