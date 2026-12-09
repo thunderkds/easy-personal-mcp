@@ -411,7 +411,7 @@ function Workflow({ loaded, live, now }) {
           ) : (
             <div className="flow-empty">
               <p className="muted">No flows of your own yet. An own flow is your list of steps and checks; the live sessions of the repositories you assign to it are drawn on it.</p>
-              <button type="button" className="solid" data-focus="first" onClick={() => edit('new', 'first')} {...off}>
+              <button type="button" data-focus="first" onClick={() => edit('new', 'first')} {...off}>
                 New flow
               </button>
             </div>

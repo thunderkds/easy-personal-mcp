@@ -567,10 +567,15 @@ describe('T169: flow groups, one action bar and the empty My flows', () => {
 
   it('Assign to repositories opens the editor with the focus on Repositories; Cancel goes back to it (SC 4, AC 3)', async () => {
     await renderView()
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled // jsdom has none
     click('My flow')
     click('Assign to repositories')
     expect(screen.getByRole('heading', { level: 2, name: 'Edit flow' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: REPOS })).toHaveFocus()
+    expect(scrolled.mock.contexts).toEqual([screen.getByRole('heading', { name: REPOS })]) // to the top: focus alone leaves it under the Save bar (real run)
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
+    delete Element.prototype.scrollIntoView
     expect(await repo('company')).toBeChecked()
     click('Cancel')
     expect(button('Assign to repositories')).toHaveFocus()
@@ -580,6 +585,7 @@ describe('T169: flow groups, one action bar and the empty My flows', () => {
     await renderView({ map: { ...workflow, projects: {} } })
     const mine = group('My flows')
     expect(mine).toHaveTextContent('No flows of your own yet.')
+    expect(within(mine).getByRole('button', { name: 'New flow' })).not.toHaveClass('solid') // the bar's New flow is the one primary (B-a)
     click('Easy kit')
     fireEvent.click(within(mine).getByRole('button', { name: 'New flow' }))
     expect(screen.getByRole('group', { name: 'How do you want to start?' })).toBeInTheDocument()

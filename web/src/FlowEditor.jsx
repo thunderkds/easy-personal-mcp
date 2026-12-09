@@ -173,7 +173,9 @@ export default function FlowEditor({ mode, flow, flows, projects, section, onWri
 
   useEffect(() => {
     if (focusOn === null) return
-    form.current.querySelector(`[data-focus="${focusOn}"]`)?.focus()
+    const el = form.current.querySelector(`[data-focus="${focusOn}"]`)
+    el?.focus()
+    if (focusOn === 'repos') el?.scrollIntoView?.({ block: 'start' }) // T169: focus alone leaves the section under the Save bar
     setFocusOn(null)
   }, [focusOn])
 
