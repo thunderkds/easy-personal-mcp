@@ -22,7 +22,7 @@ describe('right rail (HUN-121)', () => {
   it('AC5: renders the three cards with their headings', async () => {
     stub({ accounts: accountsStatus })
     render(<Rail scope={NO_SCOPE} />)
-    expect(await screen.findByRole('heading', { name: 'Cache reuse' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Cache hit ratio' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Next actions (3)' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Plan limits' })).toBeInTheDocument()
   })
@@ -51,14 +51,14 @@ describe('right rail (HUN-121)', () => {
   it('SC3: cache_hit_ratio null shows "no data" in the ring', async () => {
     stub({ summary: emptySummary })
     render(<Rail scope={NO_SCOPE} />)
-    expect(await screen.findByRole('img', { name: 'Cache reuse: no data' })).toBeInTheDocument()
-    expect(within(card('Cache reuse')).getByText('no data')).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Cache hit ratio: no data' })).toBeInTheDocument()
+    expect(within(card('Cache hit ratio')).getByText('no data')).toBeInTheDocument()
   })
 
   it('AC5: the ring is an SVG with role img and an aria-label naming the ratio', async () => {
     stub()
     render(<Rail scope={NO_SCOPE} />)
-    const ring = await screen.findByRole('img', { name: 'Cache reuse 91.8%, last 7 days' })
+    const ring = await screen.findByRole('img', { name: 'Cache hit ratio 91.8%, last 7 days' })
     expect(ring.tagName.toLowerCase()).toBe('svg')
   })
 
@@ -121,10 +121,10 @@ describe('right rail (HUN-121)', () => {
     expect(within(limits).queryByText('Claude bare')).toBeNull()
   })
 
-  it('no account has limits: "no data"', async () => {
+  it('no account has limits: "No plan limits yet." (T177 UX-05: the same words as on Watch)', async () => {
     stub({ accounts: { by: 'account', accounts: [{ id: 1, provider: 'claude', label: 'A', status: 'confirmed', status_line: statusLine() }] } })
     render(<Rail scope={NO_SCOPE} />)
-    await waitFor(() => expect(within(card('Plan limits')).getByText('no data')).toBeInTheDocument())
+    await waitFor(() => expect(within(card('Plan limits')).getByText('No plan limits yet.')).toBeInTheDocument())
   })
 
   it('a long account label is cut with an ellipsis and keeps its full text in title', async () => {
@@ -139,7 +139,7 @@ describe('right rail (HUN-121)', () => {
     vi.stubGlobal('fetch', async () => failing)
     render(<Rail scope={NO_SCOPE} />)
     await waitFor(() => {
-      for (const name of ['Cache reuse', 'Next actions', 'Plan limits']) expect(within(card(name)).getByText('no data')).toBeInTheDocument()
+      for (const name of ['Cache hit ratio', 'Next actions', 'Plan limits']) expect(within(card(name)).getByText('no data')).toBeInTheDocument()
     })
   })
 
@@ -147,7 +147,7 @@ describe('right rail (HUN-121)', () => {
     const base = fakeFetch({ accounts: accountsStatus })
     vi.stubGlobal('fetch', async (url, init) => (String(url).startsWith('/api/warnings') ? failing : base(url, init)))
     render(<Rail scope={NO_SCOPE} />)
-    expect(await screen.findByRole('img', { name: 'Cache reuse 91.8%, last 7 days' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Cache hit ratio 91.8%, last 7 days' })).toBeInTheDocument()
     await waitFor(() => expect(within(card('Next actions')).getByText('no data')).toBeInTheDocument())
   })
 
@@ -194,16 +194,16 @@ describe('cache reuse follows the app-wide period (HUN-196, FR-064)', () => {
   const withModels = (...groups) => ({ breakdowns: { ...breakdowns, model: { ...breakdowns.model, groups } } })
   // 21 / 1000 prompt tokens = 2.1 %
   const smallSummary = { ...summary, input_tokens: 79, cache_creation_input_tokens: 21, cache_read_input_tokens: 900, cache_hit_ratio: 0.9 }
-  const card = () => screen.getByRole('region', { name: 'Cache reuse' })
+  const card = () => screen.getByRole('region', { name: 'Cache hit ratio' })
 
   it('AC1: 7 days is the default; 30 days sends the 30-day since to both requests and names the period', async () => {
     const f = stub()
     const { rerender } = render(<Rail scope={NO_SCOPE} period="7" />)
-    await screen.findByRole('img', { name: 'Cache reuse 91.8%, last 7 days' })
+    await screen.findByRole('img', { name: 'Cache hit ratio 91.8%, last 7 days' })
     expect(Math.abs(Date.now() - 7 * DAY - sinceOf(cacheCalls(f)[0].url))).toBeLessThan(60000)
     f.calls.length = 0
     rerender(<Rail scope={NO_SCOPE} period="30" />)
-    await screen.findByRole('img', { name: 'Cache reuse 91.8%, last 30 days' })
+    await screen.findByRole('img', { name: 'Cache hit ratio 91.8%, last 30 days' })
     expect(within(card()).getByText('Share of prompt tokens read from cache, last 30 days.')).toBeInTheDocument()
     const calls = cacheCalls(f)
     expect(calls.map((c) => c.url.split('?')[0]).sort()).toEqual(['/api/usage/breakdown', '/api/usage/summary'])
@@ -213,7 +213,7 @@ describe('cache reuse follows the app-wide period (HUN-196, FR-064)', () => {
   it('AC1: All time sends no since in either request', async () => {
     const f = stub()
     render(<Rail scope={NO_SCOPE} period="all" />)
-    await screen.findByRole('img', { name: 'Cache reuse 91.8%, all time' })
+    await screen.findByRole('img', { name: 'Cache hit ratio 91.8%, all time' })
     const calls = cacheCalls(f)
     expect(calls).toHaveLength(2)
     expect(calls.map((c) => c.url).sort()).toEqual(['/api/usage/breakdown?by=model', '/api/usage/summary'])
@@ -222,40 +222,40 @@ describe('cache reuse follows the app-wide period (HUN-196, FR-064)', () => {
   it('AC3: "Written to cache" is cache creation over prompt tokens, one decimal (21 / 1000 = 2.1%)', async () => {
     stub({ summary: smallSummary })
     render(<Rail scope={NO_SCOPE} />)
-    expect(await within(await screen.findByRole('region', { name: 'Cache reuse' })).findByText('Written to cache 2.1%')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('region', { name: 'Cache hit ratio' })).findByText('Written to cache 2.1%')).toBeInTheDocument()
   })
 
   it('AC4: "Lowest" names the lowest-ratio model among groups with 20 or more messages', async () => {
     stub({ summary: smallSummary, ...withModels(model('claude-opus-5-5', 40, 10, 10, 980), model('claude-haiku-5-5', 20, 175, 25, 800), model('claude-sonnet-5-5', 30, 10, 20, 970)) })
     render(<Rail scope={NO_SCOPE} />)
-    expect(await within(await screen.findByRole('region', { name: 'Cache reuse' })).findByText('Lowest: claude-haiku-5-5 80.0%')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('region', { name: 'Cache hit ratio' })).findByText('Lowest: claude-haiku-5-5 80.0%')).toBeInTheDocument()
   })
 
   it('AC4: a group with 19 messages is ignored, even when it has the lowest ratio', async () => {
     stub({ summary: smallSummary, ...withModels(model('claude-opus-5-5', 40, 10, 10, 980), model('tiny', 19, 900, 0, 100), model('claude-sonnet-5-5', 30, 40, 20, 940)) })
     render(<Rail scope={NO_SCOPE} />)
-    expect(await within(await screen.findByRole('region', { name: 'Cache reuse' })).findByText('Lowest: claude-sonnet-5-5 94.0%')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('region', { name: 'Cache hit ratio' })).findByText('Lowest: claude-sonnet-5-5 94.0%')).toBeInTheDocument()
     expect(screen.queryByText(/tiny/)).toBeNull()
   })
 
   it('AC4: fewer than 2 qualifying groups leaves the "Lowest" line out (the written line stays)', async () => {
     stub({ summary: smallSummary, ...withModels(model('claude-opus-5-5', 40, 10, 10, 980), model('tiny', 19, 900, 0, 100)) })
     render(<Rail scope={NO_SCOPE} />)
-    await within(await screen.findByRole('region', { name: 'Cache reuse' })).findByText('Written to cache 2.1%')
+    await within(await screen.findByRole('region', { name: 'Cache hit ratio' })).findByText('Written to cache 2.1%')
     expect(screen.queryByText(/Lowest/)).toBeNull()
   })
 
   it('edge: an (unknown) model group is skipped for "Lowest" and does not count as a qualifying group', async () => {
     stub({ summary: smallSummary, ...withModels(model('claude-opus-5-5', 40, 10, 10, 980), model('(unknown)', 50, 900, 0, 100)) })
     render(<Rail scope={NO_SCOPE} />)
-    await within(await screen.findByRole('region', { name: 'Cache reuse' })).findByText('Written to cache 2.1%')
+    await within(await screen.findByRole('region', { name: 'Cache hit ratio' })).findByText('Written to cache 2.1%')
     expect(screen.queryByText(/Lowest/)).toBeNull()
   })
 
   it('AC5: no prompt tokens gives "no data" in the ring and no extra lines, no NaN or Infinity', async () => {
     stub({ summary: emptySummary, ...withModels(model('claude-opus-5-5', 40, 0, 0, 0), model('claude-haiku-5-5', 40, 0, 0, 0)) })
     render(<Rail scope={NO_SCOPE} />)
-    await screen.findByRole('img', { name: 'Cache reuse: no data' })
+    await screen.findByRole('img', { name: 'Cache hit ratio: no data' })
     expect(screen.queryByText(/Written to cache/)).toBeNull()
     expect(screen.queryByText(/Lowest/)).toBeNull()
     expect(card().textContent).not.toMatch(/NaN|Infinity/)
@@ -264,7 +264,7 @@ describe('cache reuse follows the app-wide period (HUN-196, FR-064)', () => {
   it('edge: a model group with no prompt tokens is skipped, never NaN', async () => {
     stub({ summary: smallSummary, ...withModels(model('claude-opus-5-5', 40, 10, 10, 980), model('empty', 40, 0, 0, 0), model('claude-sonnet-5-5', 30, 40, 20, 940)) })
     render(<Rail scope={NO_SCOPE} />)
-    expect(await within(await screen.findByRole('region', { name: 'Cache reuse' })).findByText('Lowest: claude-sonnet-5-5 94.0%')).toBeInTheDocument()
+    expect(await within(await screen.findByRole('region', { name: 'Cache hit ratio' })).findByText('Lowest: claude-sonnet-5-5 94.0%')).toBeInTheDocument()
     expect(card().textContent).not.toMatch(/NaN|Infinity/)
   })
 
@@ -272,7 +272,7 @@ describe('cache reuse follows the app-wide period (HUN-196, FR-064)', () => {
     const base = fakeFetch({ summary: smallSummary })
     vi.stubGlobal('fetch', async (url, init) => (String(url).startsWith('/api/usage/breakdown') ? failing : base(url, init)))
     render(<Rail scope={NO_SCOPE} />)
-    expect(await screen.findByRole('img', { name: 'Cache reuse 90.0%, last 7 days' })).toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'Cache hit ratio 90.0%, last 7 days' })).toBeInTheDocument()
     expect(within(card()).getByText('Written to cache 2.1%')).toBeInTheDocument()
     expect(screen.queryByText(/Lowest/)).toBeNull()
   })
@@ -302,7 +302,7 @@ describe('Rail and Usage ask the same question (HUN-228, NFR-013)', () => {
       </>,
     )
     await screen.findByRole('heading', { name: 'Totals' })
-    await screen.findByRole('img', { name: 'Cache reuse 91.8%, last 7 days' })
+    await screen.findByRole('img', { name: 'Cache hit ratio 91.8%, last 7 days' })
     vi.useRealTimers()
     const summaryUrls = urlsOf(f, '/api/usage/summary')
     expect(summaryUrls).toHaveLength(2) // one from Usage, one from the rail

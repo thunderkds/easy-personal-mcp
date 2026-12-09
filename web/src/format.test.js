@@ -27,7 +27,7 @@ describe('cost figure and abstained line (HUN-188 AC2)', () => {
     expect(costFigure(cost(2138.61, ['(unknown)', 'claude-opus-5']))).toBe('$2138.61')
   })
   it('lists abstained models in their own text; empty when none', () => {
-    expect(abstainedText(cost(1, ['(unknown)', 'claude-opus-5']))).toBe('abstained: (unknown), claude-opus-5')
+    expect(abstainedText(cost(1, ['(unknown)', 'claude-opus-5']))).toBe('price not known for (unknown), claude-opus-5')
     expect(abstainedText(cost(1))).toBe('')
   })
   it('never prints $0 for a missing total', () => {

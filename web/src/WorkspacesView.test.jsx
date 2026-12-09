@@ -615,6 +615,14 @@ describe('workspace form UX (HUN-200)', () => {
     expect(writes(fn)[0][2].color).toBeNull()
   })
 
+  it('T177 UX-33: the Color field shows the format, not a colour the picker beside it does not show', async () => {
+    stub()
+    const form = await openAdd()
+    const field = within(form).getByLabelText('Color')
+    expect(field).toHaveAttribute('placeholder', '#rrggbb')
+    expect(within(form).getByLabelText('Color picker')).toHaveValue('#000000')
+  })
+
   it('AC2: the picker shows the stored colour of an edited workspace', async () => {
     stub()
     render(<WorkspacesView />)

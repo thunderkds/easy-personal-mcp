@@ -32,13 +32,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// Every shown part set up, so only the rule under test decides (T177 UX-35: a part not set up gives "Partly set up").
+const setUp = (parts) => ({ kernel: { status: 'ok' }, context: { status: 'ok' }, verifier: { status: 'ok' }, git: { status: 'ok' }, ...parts })
+
 describe('projectHealth (AC2)', () => {
   it('flags a high tool-call failure rate and names the reason', () => {
     const health = projectHealth({ parts: { kernel: { status: 'ok', error_rate: 0.2 } } })
     expect(health).toEqual({ level: 'attention', text: 'Needs attention: 20% of tool calls failed' })
   })
   it('does not flag exactly 10%', () => {
-    expect(projectHealth({ parts: { kernel: { status: 'ok', error_rate: 0.1 } } }).level).toBe('healthy')
+    expect(projectHealth({ parts: setUp({ kernel: { status: 'ok', error_rate: 0.1 } }) }).level).toBe('healthy')
   })
   it('flags a stale code index, and names both reasons when both apply', () => {
     expect(projectHealth({ parts: { context: { status: 'ok', stale: true } } }).text).toBe('Needs attention: code index is out of date')
@@ -46,7 +49,7 @@ describe('projectHealth (AC2)', () => {
     expect(both.text).toBe('Needs attention: 50% of tool calls failed; code index is out of date')
   })
   it('is healthy with data and no problem, and ignores a null error rate or unknown freshness', () => {
-    const parts = { kernel: { status: 'ok', error_rate: null }, context: { status: 'ok', stale: null } }
+    const parts = setUp({ kernel: { status: 'ok', error_rate: null }, context: { status: 'ok', stale: null } })
     expect(projectHealth({ parts })).toEqual({ level: 'healthy', text: 'Healthy' })
   })
   it('says "No kit data" when nothing has data (no data, abstained or absent)', () => {
@@ -450,7 +453,7 @@ describe('part "not in use" (HUN-226)', () => {
 
   it('AC2: projectHealth ignores a "not in use" part: alone it gives "No kit data", with a healthy kernel "Healthy"', () => {
     expect(projectHealth({ parts: { context: NOT_IN_USE } })).toEqual({ level: 'none', text: 'No kit data' })
-    expect(projectHealth({ parts: { kernel: { status: 'ok', error_rate: 0 }, context: NOT_IN_USE } })).toEqual({ level: 'healthy', text: 'Healthy' })
+    expect(projectHealth({ parts: setUp({ kernel: { status: 'ok', error_rate: 0 }, context: NOT_IN_USE }) })).toEqual({ level: 'healthy', text: 'Healthy' })
   })
   it('AC2: a "not in use" part never adds the stale reason, even if a stale flag came with it', () => {
     const health = projectHealth({ parts: { kernel: { status: 'ok', error_rate: 0.5 }, context: { status: 'not in use', stale: true } } })
@@ -466,7 +469,8 @@ describe('part "not in use" (HUN-226)', () => {
       expect(card(name)).not.toHaveTextContent(/Code index|code index|easy-context|stale|out of date/)
     }
     expect(card('alpha')).toHaveTextContent('Not set up here: Verifier')
-    expect(card('alpha')).toHaveTextContent('Healthy')
+    expect(card('alpha')).toHaveTextContent('Partly set up') // T177 UX-35: not "Healthy" while a part is not set up
+    expect(card('alpha')).not.toHaveTextContent('Healthy')
     expect(card('delta')).toHaveTextContent('Agent kit (tool calls the kit traced) — 9 kit tasks')
     expect(card('delta')).toHaveTextContent('Verifier score — 82/100')
     expect(card('delta')).not.toHaveTextContent('Not set up here')
@@ -485,7 +489,7 @@ describe('part "not in use" (HUN-226)', () => {
   it('mixed: only the "not in use" project hides the part; the column and the intro stay while another project has it', async () => {
     await renderView(withProjects(unused('alpha'), project('delta')))
     expect(card('alpha')).not.toHaveTextContent(/Code index|out of date/)
-    expect(card('alpha')).toHaveTextContent('Healthy')
+    expect(card('alpha')).toHaveTextContent('Partly set up') // its verifier is not set up (T177 UX-35)
     expect(card('delta')).toHaveTextContent('Code index (easy-context) — indexed 2 days ago, fresh')
     expect(screen.getByText('How the agent kit, code index and verifier are doing in each project.')).toBeInTheDocument()
     await openDetails()
