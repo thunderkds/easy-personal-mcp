@@ -244,3 +244,37 @@ The cause in the record (the view changes from a fetch answer outside `act`; wha
 - The BrainView flake: not seen in my 10 full runs, so its cause is the Supervisor's reading, not mine.
 - The `verify` row (the auto verify run, not mine) and `npm run lint` (no such script in `web/package.json`).
 - The app itself, the Rust server, `cargo` and `pytest`: not run (page tests only, nothing in the diff outside `web/src/*.test.jsx`).
+
+## Supervisor code-review (`code-review` Skill, after review 1; `main...0be52d78`)
+
+Scope: `web/src/LiveTerm.test.jsx`, `web/src/FlowEditor.test.jsx` (code), plus this record and the board row. `lane: C1, 2 files, 8 lines, FITS`.
+Entry point `cd web && npm test`: runs both files. Stale-reference sweep: hits only in T162 and later review records (history) and the T163 board
+row (updated at close). Other tests of the two files checked for the same race: the Dock-back tests are deterministic (`FakeChannel` delivers
+inside `act`, `web/src/test/fakeChannel.js:14`); line 116 opens by a click (inside `act`). Conditional reviewers: none (no UI, API, security
+or new function in the diff). Findings: P0 0, P1 0, P2 0, P3 0 new (review 1's two P3s stand: optional, and the BrainView row is for the
+owner or the brain). No fix applied.
+
+## Demonstration
+
+- **BEFORE** (on `c1912ef7`, the base, before `544c3a70`): the forced-timing probe with today's asserts: `TypeError: Cannot read properties
+  of undefined (reading 'url')` (LiveTerm) and `expect(element).toHaveFocus()` failed (FlowEditor); `Tests  2 failed (2)`.
+- **AFTER** (`544c3a70`): the same probe with the waits as committed: `Tests  2 passed (2)`; each file 30 of 30; full suite 9 of 10
+  (Supervisor, the miss in `BrainView.test.jsx`, out of scope) and 10 of 10 (reviewer).
+- **DELTA**: 3 asserts now wait for the effect they read (2 in `FlowEditor.test.jsx`, 1 in `LiveTerm.test.jsx`); no assert removed,
+  no timeout or config changed, page code unchanged.
+- **WITNESS**: review 1 (`0be52d78`), fresh context, its own probe and red checks.
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+| # | Decision | How | Reason |
+|---|---|---|---|
+| 1 | Fix the tests, not the page (no `useLayoutEffect` for the focus or the socket) | RULE | guide Out of scope: page change only for a real timing bug; in a browser both effects run right after the paint |
+| 2 | Include "asks once before it deletes" | RULE | AC 4: same cause, proven by the reviewer's probe |
+| 3 | Do not keep the probe as a named test; keep its text in this record | SIMPLER OPTION | it would pin React's effect scheduling, not page behaviour; guide SC 1 "if it is cheap" |
+| 4 | Leave the `BrainView.test.jsx:1287` flake to a later ticket, no board row added by this session | RULE | AC 4 (other files are a later ticket) and "work only ticket T163" |
+
+Memory: `memory/learnings.md` entry "2026-12-10 — a fetch-driven render runs its effects after `findBy*` may resolve (T163)"
