@@ -1,5 +1,5 @@
 # PROJECT_KANBAN.md
-**Last updated**: 2026-12-08
+**Last updated**: 2026-12-10
 
 > Board cache, pulled from the board by `python3 scripts/board_sync.py pull`. Do not edit it by hand:
 > the board is the source of truth, and the next pull overwrites this file.
@@ -10,11 +10,11 @@
 
 ### Todo
 - [ ] **T174** — Board tab — move a task to another column by drag or "Move to…", only where the kit flow allows | Supervisor | C3 | Risk: High | P2 | guide `tasks/TASK_GUIDE_T174.md` (2026-12-08); Depends on none; owner request 2026-12-08 via the brain, (f) board moves; amends PRD FR-037; waits for owner decisions D1-D2; tag [ticket]; added by the Supervisor
-- [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T163.md` (2026-12-10); Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor
 
 ### In Progress
 
 ### Ready for Review
+- [ ] **T163** — The flaky page tests `LiveTerm.test.jsx` "the page asked to open a started terminal session (wantedApp term:<id>): its panel opens once it is listed" and `FlowEditor.test.jsx` "sends the typed flow and the repo map, and picks the new flow" | Supervisor | C1 | Risk: Low | P2 | guide `tasks/TASK_GUIDE_T163.md` (2026-12-10); Depends on none; found in T162's 10 full `npm test` runs (each failed once: `web/src/LiveTerm.test.jsx:169`, `web/src/FlowEditor.test.jsx:57`; neither file touched by T162); owner's word 2026-12-07: a later ticket, not fixed in T162; added by the T162 Supervisor | started 2026-12-10 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T163`, branch `T163` from `main` (`499e7076`) | Ready for Review 2026-12-10: review 1 PASS on `e48eee51` (0 P0, 0 P1, 0 P2, 2 P3), `tasks/TASK_REVIEW_T163.md`; cause: the socket / focus come from a `useEffect` after a fetch-driven render, the tests now wait for them (test files only, page unchanged); each file 30 of 30; full suite 9 of 10 (Supervisor, 1 miss in out-of-scope `BrainView.test.jsx:1287`) and 10 of 10 (reviewer); verify row open for the auto run
 
 ### Done
 - [x] **T179** — UX fixes 4 — one look for actions, sections and filters | Supervisor | C2 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T179.md` (2026-12-08); Depends on T178; owner request (b) 2026-12-08 via the brain, UI/UX scan findings UX-13, 14 (part), 23, 24, 32; added by the Supervisor | started 2026-12-09 ([admin], nothing pushed): worktree `.easy-brain/worktrees/easy-personal-mcp/T179`, branch `T179` from `main` (`b6469996`) | code `9239e624` (tests first `e0f3f1a9`); Supervisor code-review 0 P0, 0 P1, 0 P2, 3 P3; ux-evaluate pass at 375 and 1280 | Ready for Review 2026-12-09: review 1 PASS on `ebb8bb35` by a fresh reviewer (`6ea410c0`; 0 P0, 0 P1, 0 P2, 5 P3 open), `tasks/TASK_REVIEW_T179.md`; web 2402 of 2402, build ok | auto verify pass on `9eb028eb` (hook row `39c33cf8`) | merged `b20a0c5f` by the brain (review PASS on `ebb8bb35`, verify pass on `9eb028eb`) | Done 2026-12-09; open for the owner: the review's 5 P3 and the Supervisor's 3 P3 (Done header 7 px lower; FR-038 wording for `Closed, will not do`; Changes `Project` picker lists repos; older controls under 44 px at 375; two New flow buttons on an empty Workflow), `tasks/TASK_REVIEW_T179.md`. Not pushed
