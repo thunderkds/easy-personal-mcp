@@ -172,7 +172,8 @@ describe('starting one (AC 1, AC 6)', () => {
     mount([], { wantedApp: 'term:t9', onWantedAppUsed })
     expect(await screen.findByRole('region', { name: /^Terminal session in / })).toBeInTheDocument()
     expect(onWantedAppUsed).toHaveBeenCalled()
-    expect(FakeSocket.last.url).toBe('ws://localhost:3000/api/term/t9')
+    // T163: the panel opens from the fetched list (outside act), so its socket effect may run just after the region shows
+    await waitFor(() => expect(FakeSocket.last?.url).toBe('ws://localhost:3000/api/term/t9'))
   })
 })
 
