@@ -271,12 +271,12 @@ Mode: auto
 
 Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 
-| # | Decision | How | Reason |
-|---|---|---|---|
-| 1 | Fix the tests, not the page (no `useLayoutEffect` for the focus or the socket) | RULE | guide Out of scope: page change only for a real timing bug; in a browser both effects run right after the paint |
-| 2 | Include "asks once before it deletes" | RULE | AC 4: same cause, proven by the reviewer's probe |
-| 3 | Do not keep the probe as a named test; keep its text in this record | SIMPLER OPTION | it would pin React's effect scheduling, not page behaviour; guide SC 1 "if it is cheap" |
-| 4 | Leave the `BrainView.test.jsx:1287` flake to a later ticket, no board row added by this session | RULE | AC 4 (other files are a later ticket) and "work only ticket T163" |
+1. Fix the tests, not the page (no `useLayoutEffect` for the focus or the socket) — RULE: `tasks/TASK_GUIDE_T163.md` § Out of scope (a page change only for a real timing bug; in a browser both effects run right after the paint)
+2. Include "asks once before it deletes" in the fix — RULE: `tasks/TASK_GUIDE_T163.md` § Acceptance Criteria, AC 4 (same cause, proven by the reviewer's probe)
+3. Do not keep the forcing probe as a named test; keep its text in this record — SAFER OPTION: it would pin React's effect scheduling, not page behaviour; guide SC 1 "keep the forcing step as a named test if it is cheap" ⚠ decided for you — please review
+4. Leave the `BrainView.test.jsx:1287` flake to a later ticket, no board row added by this session — RULE: `tasks/TASK_GUIDE_T163.md` § Acceptance Criteria, AC 4, and the owner's "Work only ticket T163"
 
+Checks: `npx vitest run` of the two files 30 of 30 each (Supervisor and reviewer); full web suite 9 of 10 (Supervisor; the miss in out-of-scope `BrainView.test.jsx:1287`) and 10 of 10 (reviewer); `npm run build` ok; `check_static: ok`; forced probe red on the base, green on `544c3a70`; red checks on a broken page; `code-review` (Supervisor) and review 1 PASS on `e48eee51` (0 P0, 0 P1, 0 P2, 2 P3); auto verify pass on `d29b76c2` (log `.claude/verify-runs/T163-d29b76c28213.log`); no real run of the app (test files only), auto-checked, not /verify
 Memory: `memory/learnings.md` entry "2026-12-10 — a fetch-driven render runs its effects after `findBy*` may resolve (T163)"
 Paused: done not moved — Gate 5: no test run in memory/event-trace/T163.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
+Not done: merge (admin: after the auto verify pass) — the merge gate refuses `[admin]` merges from a worktree session (memory `admin-merge-gate-worktree-bug`), so the merge is the owner's: `git -C /home/hungnguyenhuu/workspace/pets/hungnguyen111/easy-personal-mcp merge --no-ff T163 -m "Merge branch 'T163'"`; auto verify: pass on `d29b76c2`; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours); a board row for the `BrainView.test.jsx:1287` flake (yours or the brain's)
