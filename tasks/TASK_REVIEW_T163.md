@@ -157,8 +157,90 @@ describe('T163 forced timing', () => {
 
 ## Evidence
 
-> Filled by the reviewer.
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass / ☐ fail | no new test; two asserts of `web/src/LiveTerm.test.jsx:176` (`await waitFor(() => expect(FakeSocket.last?.url).toBe('ws://localhost:3000/api/term/t9'))`) and `web/src/FlowEditor.test.jsx:112` and `:533` (focus asserts inside `waitFor`) now wait for the effect. The panel, `onWantedAppUsed` and every other assert of both tests are unchanged (`git diff main...HEAD -- web/`: 3 test lines changed, 0 removed asserts). The forcing step is not kept as a named test (guide SC 1 "if cheap"): see P3 1 |
+| Verification command run | ☑ pass / ☐ fail | run in pieces: `cd web && npx vitest run` (10 times, below): `Test Files  66 passed (66)`, `Tests  2402 passed (2402)` each time; `npm run build`: `✓ built in 223ms`, exit 0; `python3 scripts/check_static.py`: `check_static: ok`, exit 0; `git status --short` empty after it |
+| Negative cases hold | ☑ pass / ☐ fail | forced probe (red then green) and 3 red checks, each page file restored from a copy and `cmp` equal, `git status --short` empty after: see "Red checks" |
+| verify | ☐ pending | the auto verify run is not mine; left open |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass / ☐ fail | scope = the 2 test files + the page code each drives: `LiveView.jsx` effect `wantedApp` (about 800-811), `TermPanel.jsx` connection effect (`new WebSocket`), `WorkflowView.jsx` `focusOn` effect (324-328) and its three callers (`ask`, `remove`, `onSaved` / `onCancel`). `web/src/test/*`, `web/package.json`, `web/vite.config.*`, `rust/`, `src/`, `.claude/`: not in the diff. The diff also has `PROJECT_KANBAN.md` (the board row move, Supervisor) and the record |
+| Full smoke suite still green (no regression) | ☑ pass / ☐ fail | 10 of 10 full runs `Tests  2402 passed (2402)`, 66 files; no Rust or Python file in the diff, so `cargo` and `pytest` not run |
+| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☑ N/A | not part of the guide's verification command |
+| **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☑ N/A | test files only; no page file in the diff |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | ☐ pass / ☐ fail / ☑ N/A | no CSS or page change |
+| **UI: Responsiveness at target viewports** | ☐ pass / ☐ fail / ☑ N/A | no page change |
+
+**Forced probe of my own** (`/tmp/claude-1000/s/086351941290/scratchpad/reviewer-T163/probe.test.jsx`, put in `web/src/`, run, removed, `git status --short` empty): a wait that resolves at the earliest MutationObserver callback (right after React's commit, before its passive effects), then today's assert (`REV_FIXED=0`) or the new `waitFor` assert (`REV_FIXED=1`), on `544c3a70`'s page code:
+
+| Case | `REV_FIXED=0` (the old assert) | `REV_FIXED=1` (the new wait) |
+|---|---|---|
+| LiveTerm wantedApp `term:t9` | `× TypeError: Cannot read properties of undefined (reading 'url')` | passes |
+| Save flow, focus on the picked flow | `× expect(element).toHaveFocus()` | passes |
+| Delete flow ("asks once before it deletes"), focus on New flow | `× expect(element).toHaveFocus()` | passes |
+| Total | `Tests  3 failed (3)` | `Tests  3 passed (3)` |
+
+The cause in the record (the view changes from a fetch answer outside `act`; what the test reads next comes from a passive effect) is thus reproduced by me for all three tests, AC 4's "asks once before it deletes" included. I did not see a natural failure: see "What I could not check".
+
+**Red checks** (the new waits still fail on a broken page; each page file restored from a copy, `cmp` equal, `git status --short` empty):
+
+| # | Change | Result |
+|---|--------|--------|
+| 1 | `TermPanel.jsx` socket path `/api/term/` to `/api/wrong/` | `× the page asked to open a started terminal session (wantedApp term:<id>)...` 10020 ms (the wait times out; it does not pass on a wrong URL); `Tests  2 failed \| 22 passed (24)` (the other is `opening a terminal session shows the terminal panel and attaches`) |
+| 2 | `WorkflowView.jsx` focus effect: `document.querySelector(...)?.focus()` replaced by `void 0` | `× sends the typed flow and the repo map, and picks the new flow` 10358 ms; `× asks once before it deletes`; plus 3 more focus tests (`Cancel writes nothing...`, `Assign to repositories...`, `with no own flows...`); `Tests  5 failed \| 37 passed (42)` |
+| 3 | `LiveView.jsx` `onWantedAppUsed?.()` replaced by `void 0` | `× the page asked to open a started terminal session (wantedApp term:<id>)...` 20 ms; `Tests  1 failed \| 23 passed (24)` (the unwaited `onWantedAppUsed` assert still bites) |
+
+**Loops of my own** (script files in my scratch folder, `loop.sh`, `par.sh`, `full.sh`):
+
+- SC 2: `npx vitest run src/LiveTerm.test.jsx` 30 times: **30 of 30** `Tests  24 passed (24)`; `src/FlowEditor.test.jsx` 30 times: **30 of 30** `Tests  42 passed (42)`.
+- A loaded machine: both files together, 6 processes at once, 3 rounds (18 runs): `Tests  66 passed (66)` in all 18.
+- SC 3: the full `npx vitest run` 10 times in a row (the 10 runs together used about 990 % CPU, i.e. a loaded machine): **10 of 10** `Tests  2402 passed (2402)`, `Test Files  66 passed (66)`; no failing name.
+
+---
 
 ## Independent review
 
-> Filled by the reviewer.
+**Reviewer**: qa-expert, fresh context, 2026-12-10, alone, from the repo only. **Commit reviewed**: `e48eee5104c5e7461705e8ccaedd72b37dac895f` (`main...e48eee51`: `PROJECT_KANBAN.md`, `tasks/TASK_REVIEW_T163.md`, `web/src/FlowEditor.test.jsx`, `web/src/LiveTerm.test.jsx`; the code change itself is `544c3a70`, 3 lines of 2 test files). The `Skill` tool was not used; `code-review` was followed by hand from `.claude/skills/code-review/SKILL.md`. Risk Low: no `security-review`. Files-must-not-touch: none touched (`.claude/`, `rust/`, `src/`, `web/vite.config.*`, `web/package.json`). Pin-test pre-flight: `web/src/test/*` not in the diff.
+
+**Verdict: PASS.** P0: 0, P1: 0, P2: 0, P3: 2, needs validation: 0. Phase 4 (apply fixes): not done, nothing at P0 or P1.
+
+### Findings
+
+| # | Sev | File:line | Finding | Conf | Action |
+|---|-----|-----------|---------|------|--------|
+| 1 | P3 | `tasks/TASK_REVIEW_T163.md` (Cause, test-first steps) | Neither the Supervisor nor I saw a natural failure of the two named tests (the Supervisor's 6 baseline runs and 10 loop runs, my 30 + 30 + 18 + 10 runs, also under load). The cause is proven by forcing the timing (my probe fails the old asserts with the TypeError and the focus failure, and passes the new waits), not by catching the flake. The fix is sound by reading (an effect after a commit is not ordered with what the DOM shows) but "0 failures" over these loops would have held before the fix too. The forcing step is not kept as a test, by the guide's "if cheap" (it would pin React's effect scheduling) | 75 | Optional: none, or watch the next full runs of later tickets |
+| 2 | P3 | `tasks/TASK_REVIEW_T163.md` (Later ticket) | A third flaky test was found by the Supervisor, `web/src/BrainView.test.jsx:1287` "says when the target is gone at the click, and gives the focus to its heading" (1 failure in 10 full runs; none in my 10). Different cause by the Supervisor's reading (a read landing between the click and the `status` assert), not shown by me. It is listed as a later ticket, as AC 4 allows for other tests, but no board row exists yet | 75 | The owner or the brain adds the board row; not for this ticket |
+
+### Acceptance Criteria
+
+| # | Verdict | Evidence (mine) |
+|---|---|---|
+| 1 | pass | the record's cause is written; my probe reproduces it for the LiveTerm test and for both focus asserts (3 red on the old asserts, 3 green with the waits); see P3 1 for what is not shown |
+| 2 | pass | `LiveTerm.test.jsx:172-176` still asserts the region, `onWantedAppUsed` (red check 3 fails when it is not called) and the URL `ws://localhost:3000/api/term/t9` (red check 1 fails on a wrong path); 30 of 30 plus 18 loaded runs green |
+| 3 | pass | the diff changes only the focus assert after Save (to `waitFor`); the earlier focus asserts (Flow name, Step 2 Step name), chips, the two writes, the pick, heading, status and headers are unchanged; red check 2 fails the test when the focus does not move; 30 of 30 |
+| 4 | pass | "asks once before it deletes" has the same cause (my probe, "Delete focus") and the same fix (`FlowEditor.test.jsx:533`); the other focus asserts of the file follow a click (`fireEvent`, inside `act`) and are not after a fetch answer; no other `FlowEditor.test.jsx` name failed in my 40 + 18 runs; the BrainView flake is listed, not fixed, with its reason |
+| 5 | pass | `git diff main...HEAD -- web/`: no assert removed; two asserts wrapped in `waitFor` with the default timeout, no timeout or retry setting changed, no `web/vite.config.*` / `package.json` change; 10 of 10 full runs `2402 passed` |
+
+### Success Criteria
+
+| # | Verdict | Evidence (mine) |
+|---|---|---|
+| 1 | pass, by forcing | red on the old asserts and green with the waits, in my own probe (three cases); the Supervisor's probe in the record gives the same; not kept as a named test (P3 1) |
+| 2 | pass | 30 of 30 for each file; also 18 of 18 with 6 processes at once |
+| 3 | pass | 10 of 10 full runs, `Tests  2402 passed (2402)`. The Supervisor's own count was 9 of 10 with one `BrainView.test.jsx` failure outside this ticket (P3 2); mine was 10 of 10, so that flake is rare, not gone |
+
+### Edge Case Checklist
+
+| Case | Verdict | Evidence |
+|---|---|---|
+| A test that waits must still fail when the page is really broken | pass | red checks 1 and 2: the wait times out (about 10 s) on a wrong socket path and on no focus move; red check 3 for the hand-off |
+| Fake timers with the 2 s polls and `waitFor` | pass (n/a) | no fake timers added; default `waitFor` |
+| The fix runs the same alone and in the full suite | pass | alone 30 of 30 and loaded 18 of 18; full 10 of 10 |
+| Pin-test pre-flight | pass | `web/src/test/*` and every other test file untouched by the diff |
+| Stale references: grep the board and records for "T163" | pass | the hits in T162, T168, T169, T173, T177, T178 records and `TASK_GUIDE_T168.md` are history; the board row names the two tests, unchanged |
+
+### What I could not check
+
+- A natural failure of the two tests before the fix: none came in any run of mine (P3 1). The proof is the forced timing, with a probe of my own.
+- The BrainView flake: not seen in my 10 full runs, so its cause is the Supervisor's reading, not mine.
+- The `verify` row (the auto verify run, not mine) and `npm run lint` (no such script in `web/package.json`).
+- The app itself, the Rust server, `cargo` and `pytest`: not run (page tests only, nothing in the diff outside `web/src/*.test.jsx`).
