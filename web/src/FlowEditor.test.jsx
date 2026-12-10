@@ -108,7 +108,8 @@ describe('New flow (AC 5)', () => {
       ['PUT', '/api/kit/flow-projects', { company: 'my-flow', elsewhere: 'plain', 'company-web': 'my-process' }],
     ])
     expect(picked()).toHaveTextContent('My process')
-    expect(picked()).toHaveFocus()
+    // T163: the save's answer closes the form outside act; the view moves the focus in an effect that may run just after that render
+    await waitFor(() => expect(picked()).toHaveFocus())
     expect(screen.getByRole('heading', { level: 2, name: 'My process' })).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Flow saved.')
     for (const c of f.calls) {
@@ -529,7 +530,7 @@ describe('Edit, Delete and Copy (AC 6)', () => {
     click('Delete flow')
     await waitFor(() => expect(screen.queryByRole('button', { name: 'My flow' })).toBeNull())
     expect(writes(f)).toEqual([['DELETE', '/api/kit/flows/my-flow', undefined]])
-    expect(within(group('Flow actions')).getByRole('button', { name: 'New flow' })).toHaveFocus()
+    await waitFor(() => expect(within(group('Flow actions')).getByRole('button', { name: 'New flow' })).toHaveFocus()) // T163: focus moves in an effect, as after Save
     expect(screen.getByRole('status')).toHaveTextContent('Flow deleted.')
   })
 
