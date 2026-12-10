@@ -163,7 +163,7 @@ describe('T163 forced timing', () => {
 | Verification command run | ☑ pass / ☐ fail | run in pieces: `cd web && npx vitest run` (10 times, below): `Test Files  66 passed (66)`, `Tests  2402 passed (2402)` each time; `npm run build`: `✓ built in 223ms`, exit 0; `python3 scripts/check_static.py`: `check_static: ok`, exit 0; `git status --short` empty after it |
 | Negative cases hold | ☑ pass / ☐ fail | forced probe (red then green) and 3 red checks, each page file restored from a copy and `cmp` equal, `git status --short` empty after: see "Red checks" |
 | tests | ☑ pass | Supervisor, on `146b4051`'s tree, under the active task: `npx vitest run src/LiveTerm.test.jsx src/FlowEditor.test.jsx`: `Test Files  2 passed (2)`, `Tests  66 passed (66)`; full suite loops above |
-| verify | ☐ pending | the auto verify run is not mine; left open |
+| verify | ☑ pass | auto-run by hook, session 11e7bae9-a050-4072-a1de-d872092e7ee2, commit d29b76c282133fbea7b1f52991f0a384bc2f72ed, log .claude/verify-runs/T163-d29b76c28213.log — pass; done not moved: Gate 5: no test run in memory/event-trace/T163.jsonl |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass / ☐ fail | scope = the 2 test files + the page code each drives: `LiveView.jsx` effect `wantedApp` (about 800-811), `TermPanel.jsx` connection effect (`new WebSocket`), `WorkflowView.jsx` `focusOn` effect (324-328) and its three callers (`ask`, `remove`, `onSaved` / `onCancel`). `web/src/test/*`, `web/package.json`, `web/vite.config.*`, `rust/`, `src/`, `.claude/`: not in the diff. The diff also has `PROJECT_KANBAN.md` (the board row move, Supervisor) and the record |
 | Full smoke suite still green (no regression) | ☑ pass / ☐ fail | 10 of 10 full runs `Tests  2402 passed (2402)`, 66 files; no Rust or Python file in the diff, so `cargo` and `pytest` not run |
 | **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☑ N/A | not part of the guide's verification command |
@@ -279,3 +279,4 @@ Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
 | 4 | Leave the `BrainView.test.jsx:1287` flake to a later ticket, no board row added by this session | RULE | AC 4 (other files are a later ticket) and "work only ticket T163" |
 
 Memory: `memory/learnings.md` entry "2026-12-10 — a fetch-driven render runs its effects after `findBy*` may resolve (T163)"
+Paused: done not moved — Gate 5: no test run in memory/event-trace/T163.jsonl; report incomplete: decision line; report incomplete: Checks:; report incomplete: Not done:
