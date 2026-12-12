@@ -62,6 +62,8 @@ Script file `loops.sh` in the Supervisor's scratch folder, one run after another
 ## Later ticket (cut list)
 
 - None from this file (the probe above). The guide's cut list stays: a sweep of other web test files for a click right after `show()`.
+- From review 1 (P2 1): `web/src/WorkspacesView.test.jsx:654-655` "AC4: the Confirm/Cancel plan comes after the form action buttons and gets
+  focus", 1 failure in the reviewer's 20 full runs; T163's class (focus from an effect after a fetch-driven render); for the owner or the brain.
 
 ---
 
@@ -162,6 +164,40 @@ So the cause in the record (a pending effect of the first data render clears the
 - Whether the machine load of my loops matches the one where the flake came; load average was 2 to 6 during my runs.
 - A gate refusal: one of my commands (a script written with `git -C "$W" show main:...` in a heredoc plus a here-script call) was refused by `pre_bash`: "Auto-mode gate — cannot push/merge: cannot tell: the command may run git push, merge or pull in a hidden form (a `$`, brace, glob, quote, backslash, redirect or backtick between or in the git word and its verb ...)". I rewrote it as a script file with no `git -C $VAR` and it ran; nothing was bypassed.
 
+## Supervisor code-review (`code-review` Skill, after review 1; `main...ec7bd0a4`)
+
+Scope: `web/src/BrainView.jsx` (`NeedsMe`), `web/src/BrainView.test.jsx`, plus this record and the board row. `lane: C1, 2 files, 26 lines, FITS`.
+Entry point `cd web && npx vitest run src/BrainView.test.jsx`: runs both tests. Stale-reference sweep: no `setGone` left; `BrainView.test.jsx:1287`
+only in T163's records and `memory/learnings.md` (history), the T181 guide and the board row (updated at close, review 1's P3 2).
+Correctness: `data` is `useBrain`'s `state.data`; it gets a new object only from a read (`end({ status: 'ready', data, ... })`) or an action's
+`reread` (`{ ...s.data, ...change }`); a failed read keeps `...s`, so the same `data`, as the old `[data]` effect also did not fire. So "the next
+read ends the note" holds as before. `useEffect` is still used elsewhere in the file. Conditional reviewers: none (no API, security,
+data or new function). Findings: P0 0, P1 0, P2 0, P3 0 new; review 1's P2 1 (another file) is a later ticket, P3 2 handled at close, P3 3
+left (harmless, and a test change now would need a new review). No fix applied.
+
 ## Demonstration
 
-(after the review)
+- **BEFORE** (on `1ca1fd8a`, the base, before `edb6cebd`): the forced-timing probe (every `show()` at the earliest commit):
+  `× says when the target is gone at the click, and gives the focus to its heading`, `Unable to find an accessible element with the role
+  "status"`; the new named test red 3 of 3 (`Tests  1 failed | 19 passed | 153 skipped (173)` for the block).
+- **AFTER** (`edb6cebd`): the same probe, whole file: `Tests  173 passed (173)`; the file 30 of 30 (Supervisor and reviewer); full suite
+  10 of 10 (Supervisor) and 19 of 20 (reviewer; the miss in `WorkspacesView.test.jsx`, another file, P2 1).
+- **DELTA**: `NeedsMe` keeps the read with its note and shows it only while that read is current (3 lines, no effect); one new test forces
+  the timing; no assert removed, no timeout or config changed.
+- **WITNESS**: review 1 (`57a050b9`), fresh context, its own probe, 4 red checks and loops.
+
+## Auto decisions
+
+Mode: auto
+
+Tag `[admin]`, Risk Low: the Supervisor decides alone, each with its reason.
+
+1. Fix the page (`NeedsMe`), not the test — RULE: `tasks/TASK_GUIDE_T181.md` § Acceptance Criteria, AC 3 (the note was ended by a late effect of the read it was made on, proven by the forced probe)
+2. Tie the note to the read by identity instead of a `[data]` effect — SAFER OPTION: no effect means no effect ordering to race; same rule "the next read ends the note", 3 lines; red checks 1-4 bite
+3. Keep the forcing step as a named test — RULE: `tasks/TASK_GUIDE_T181.md` § Success Criteria, SC 1 ("keep the forcing step as a named test if it is cheap"): a plain MutationObserver wait, no page internals
+4. Leave `WorkspacesView.test.jsx:654-655` (review 1 P2 1) to a later ticket; no board row added by this session — RULE: `tasks/TASK_GUIDE_T181.md` AC 4 (other causes are listed, not fixed) and the owner's "Work only ticket T181" ⚠ decided for you — please review
+5. Leave review 1's P3 3 (the uncleared 5 s guard timer) — SAFER OPTION: harmless, and any test change now needs a new review
+
+Checks: `npx vitest run src/BrainView.test.jsx` 30 of 30 (Supervisor and reviewer); full web suite 10 of 10 (Supervisor) and 19 of 20 (reviewer; the miss in `WorkspacesView.test.jsx`, not this diff); `npm run build` ok; `check_static: ok`; forced probe red on the base, green on `edb6cebd`; red checks on a broken page; `code-review` (Supervisor) and review 1 PASS on `ec7bd0a4` (0 P0, 0 P1, 1 P2 elsewhere, 2 P3); no real run of the app (page tests only), auto-checked, not /verify
+Memory: `memory/learnings.md` entry "2026-12-12 — a note tied to the read it was made on needs no effect (T181)"
+Not done: merge (admin: after the auto verify pass; from this worktree the merge gate refuses, memory `admin-merge-gate-worktree-bug`); push (none: `[admin]` allows only after the merge); auto verify: started after the board move; later ticket for the owner or the brain: `web/src/WorkspacesView.test.jsx:654-655` "AC4: the Confirm/Cancel plan ... gets focus" (T163's class, wait for the focus effect); readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
