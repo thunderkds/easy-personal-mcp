@@ -1,5 +1,5 @@
 # PROJECT_KANBAN.md
-**Last updated**: 2026-12-10
+**Last updated**: 2026-12-12
 
 > Board cache, pulled from the board by `python3 scripts/board_sync.py pull`. Do not edit it by hand:
 > the board is the source of truth, and the next pull overwrites this file.
@@ -9,7 +9,7 @@
 ## Board
 
 ### Todo
-- [ ] **T181** — The flaky page test `BrainView.test.jsx` "says when the target is gone at the click, and gives the focus to its heading" | Supervisor | C1 | Risk: Low | P3 | guide none yet; Depends on none; found in T163's 10 full `npx vitest run` runs (failed once at `web/src/BrainView.test.jsx:1287`, `Unable to find an accessible element with the role "status"`; 0 of the reviewer's 10 runs); cause by reading, not proven: a list read landing between the click and the assert ends the note; see `tasks/TASK_REVIEW_T163.md` "Later ticket"; added by the T163 Supervisor
+- [ ] **T181** — The flaky page test `BrainView.test.jsx` "says when the target is gone at the click, and gives the focus to its heading" | Supervisor | C1 | Risk: Low | P3 | guide `tasks/TASK_GUIDE_T181.md` (2026-12-12); Depends on none; found in T163's 10 full `npx vitest run` runs (failed once at `web/src/BrainView.test.jsx:1287`, `Unable to find an accessible element with the role "status"`; 0 of the reviewer's 10 runs); cause by reading, not proven: a list read landing between the click and the assert ends the note; see `tasks/TASK_REVIEW_T163.md` "Later ticket"; added by the T163 Supervisor
 - [ ] **T174** — Board tab — move a task to another column by drag or "Move to…", only where the kit flow allows | Supervisor | C3 | Risk: High | P2 | guide `tasks/TASK_GUIDE_T174.md` (2026-12-08); Depends on none; owner request 2026-12-08 via the brain, (f) board moves; amends PRD FR-037; waits for owner decisions D1-D2; tag [ticket]; added by the Supervisor
 
 ### In Progress
