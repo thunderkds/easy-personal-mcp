@@ -1291,6 +1291,26 @@ describe('the approval box (T149, FR-149)', () => {
       expect(within(me()).queryByRole('status')).toBeNull() // the next read ends the note
     })
 
+    it('keeps the note of a click made right after a read, before that read is done drawing (T181)', async () => {
+      stub(answer([item({ id: 'Q1', repo: 'a', ticket: 'T5' })], { text: 'x', lines: [] }))
+      render(<BrainView />)
+      // the earliest moment the list shows: a MutationObserver callback, after the read's commit and before its effects (a loaded full run's timing)
+      const go = await new Promise((resolve, reject) => {
+        const find = () => {
+          const button = document.querySelector('.brain-me button')
+          if (button) (watch.disconnect(), resolve(button))
+        }
+        const watch = new MutationObserver(find)
+        watch.observe(document.body, { childList: true, subtree: true })
+        setTimeout(() => (watch.disconnect(), reject(new Error('no item in 5 s'))), 5000)
+      })
+      const real = document.getElementById.bind(document)
+      const found = vi.spyOn(document, 'getElementById').mockImplementation((id) => (id === 'brain-q-Q1' ? null : real(id)))
+      await act(async () => fireEvent.click(go))
+      found.mockRestore()
+      expect(within(me()).getByRole('status')).toHaveTextContent('Q1 · a · T5 is gone from the page.')
+    })
+
     it('says "Nothing waits for you." only when all can be read and nothing waits', async () => {
       await show(answer([item({ state: 'answered' })], { text: 'a: x' }))
       expect(me()).toHaveTextContent(/^Needs meNothing waits for you\.$/)

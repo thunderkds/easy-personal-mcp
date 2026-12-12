@@ -842,14 +842,14 @@ function waitingCount(data, repos) {
  * *Questions*. It reads nothing itself.
  */
 function NeedsMe({ data, repos }) {
-  const [gone, setGone] = useState(null)
-  useEffect(() => setGone(null), [data]) // the next read ends the note
+  const [note, setNote] = useState(null)
+  const gone = note?.on === data ? note.text : null // the next read ends the note; no effect, so a late effect of the last read cannot end it (T181)
   const items = waitingItems(data, repos)
   const unknown = notKnown(data, items)
   const go = (item) => {
     const found = document.getElementById(item.target)
     const there = found && (item.line === undefined || found.textContent === item.line) ? found : null
-    setGone(there ? null : `${item.text} is gone from the page.`)
+    setNote(there ? null : { text: `${item.text} is gone from the page.`, on: data })
     const to = there ?? document.getElementById(item.home)
     to?.scrollIntoView({ block: 'start' }) // never smooth: nothing moves for a reader who asks for less motion
     const area = to?.closest('.session-prompts') // a card in the chat: its own area scrolls to it, the page to the area (T171)
