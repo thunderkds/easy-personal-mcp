@@ -134,16 +134,16 @@ No session tag: this is not an auto-mode run. The owner's message said to decide
 
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass (AC 1-7) / ☑ fail (AC 8) | `web/src/WorkflowView.test.jsx`: AC 1-7 each have a test (table below), red against `main`'s page code. AC 8 lost coverage: the diff deletes 7 unrelated tests that are not in the Supervisor's list (finding P1-1); 3 of 4 mutations of the edge/gate `active`/`idle` classes and the start-card text survive. AC 9 has no jsdom test (real app only) |
-| Verification command run | ☑ pass | `(cd web && npm test && npm run build)` in `wt-T183` at `eb3bec59`: `Test Files  66 passed (66)`, `Tests  2402 passed (2402)`, `Duration  22.05s`, `✓ built in 211ms` (only the usual chunk-size warning) |
-| Negative cases hold | ☑ pass | `main`'s `WorkflowView.jsx` checked out over the page, `npx vitest run src/WorkflowView.test.jsx`: `Tests  10 failed \| 50 passed (60)`; the 10 are the new or changed geometry tests (e.g. `expected 8.94 to be greater than or equal to 16`, `expected [ 'left', 'right' ] to deeply equal [ 'bottom' ]`, `expected 4 to be 3`); restored with `git checkout eb3bec59 -- web/src/WorkflowView.jsx`, tree clean. Not red on old code: `centres each gate pill on its edge` (the old code centred too; the Supervisor says so). Reverse check: `main`'s whole test file against the new page: `Tests  5 failed \| 56 passed (61)`, only the 5 old-geometry tests fail, so the 7 deleted tests would still pass |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | Review 2, `79fac87f`: `web/src/WorkflowView.test.jsx`: AC 1-7 each have a test (table in review 2), red against `main`'s page code (10 tests fail there). AC 8 is covered again: the seven dropped tests are back unchanged; of 18 mutations of the page, 17 are killed (M1, M2, M3, M11 included), the one survivor is the gate `aria-expanded`, a gap `main` has too (P3-2). AC 9 has no jsdom test (real app only) |
+| Verification command run | ☑ pass | Review 2: `(cd web && npm test && npm run build)` in `wt-T183` at `79fac87f`: `Test Files  66 passed (66)`, `Tests  2409 passed (2409)`, `Duration  19.96s`, `✓ built in 266ms` (only the usual chunk-size warning) |
+| Negative cases hold | ☑ pass | Review 2: `main`'s `WorkflowView.jsx` checked out over the page: 10 tests fail (the new geometry, port, arrow, room and end-mark tests, plus `puts every node in one column ...` and `wraps the row ...`); restored by `git checkout 79fac87f -- web/src/WorkflowView.jsx`, tree clean. My mutations M1 to M20 (list in review 2): 17 of 18 real ones killed, M15 survives (older gap), M20 no-op control passes. Reverse: `main`'s whole test file against the new page: `Tests  5 failed \| 56 passed (61)`, the 5 old-geometry tests the Supervisor replaced on purpose |
 | verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row] |
-| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | `git diff main...eb3bec59`: `web/src/WorkflowView.jsx`, `web/src/app.css`, `web/src/WorkflowView.test.jsx`, `PRD.md` (FR-118) plus this review file; grep of the repo for `workflow-port`, `workflow-edge`, `columnsFor`, `PILL_ROOM`, `BEND`, `port to port`: no other source or test file uses them. `lane_check`: `lane: C2, 4 files, 330 lines, FITS` |
-| Full smoke suite still green (no regression) | ☑ pass | the same run: 66 files, 2402 tests, all passed (the suite is green because 7 tests were deleted, see P1-1) |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | Review 2: `git diff main...79fac87f`: `web/src/WorkflowView.jsx`, `app.css`, `WorkflowView.test.jsx`, `PRD.md` (FR-118) plus this file; the page code is identical to `eb3bec59`; grep of `web/src` for `workflow-port`, `workflow-edge`, `columnsFor`, `expectPortToPort`: only the page and its test |
+| Full smoke suite still green (no regression) | ☑ pass | the same run: 66 files, 2409 tests, all passed (2402 + the 7 restored) |
 | **Companion score (easy-verifier)** | ☑ N/A | no easy-verifier tool was run by the reviewer (not offered in this spawn) |
-| **UI: Visual regression (diff or verdict pasted)** | ☑ pass | own rig, built page of `eb3bec59`, headless Chrome over CDP (9631, 9632), 375 and 1280, flows Easy kit, Plain prompts, own flow `Rig flow` (117-char gate, 2 gates on one edge, gate after the last step): smallest pill-to-card distance 20 px at both widths; edges that run behind a card 0 at all 6 runs; arrowheads on every edge into a card (6 of 7, 5 of 5, 5 of 6); edge lengths Easy kit 1280 `188,423,188,471,188,471,188`, 375 `46,44,44,92,92,92,92`. Images read (not committed): `/tmp/claude-1000/s/650196464614/scratchpad/t183-review/shots/canvas-{easy-kit,rig-flow}-{375,1280}.png`. No before image taken by the reviewer: the before numbers are the Supervisor's |
-| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass | the diff uses `var(--color-faint)`, `--color-accent`, `--color-muted`, `--color-bg`, `--space-3`, `--fs-label` only; no new colour or font; no `context-stroke` (grep: 0 hits in `app.css` and `WorkflowView.jsx`); `999px` and `50%` radii are literals, with precedent in `app.css` (lines 520, 568, 859, 975) |
-| **UI: Responsiveness at target viewports** | ☑ pass | 375: `scrollWidth` 375 / `innerWidth` 375, 0 targets under 44 px (cards 200x68, pills 148x52), graph 240 px centred 51.5 / 51.5 in the canvas, panel opens 4 px under a tapped step and under a tapped gate, inside the page; 1280: `scrollWidth` 1265 / `innerWidth` 1280 (no sideways scroll), two columns, graph centred 30.5 / 30.5 (Easy kit) and 38 / 38 (Plain, Rig flow) |
+| **UI: Visual regression (diff or verdict pasted)** | ☑ pass | Review 2, own rig, built page of `79fac87f`, Chrome over CDP (9641 to 9649), 375 and 1280, flows Easy kit, Plain prompts, own Rig flow, Solo, Solo gate, Long gate (12 runs): smallest pill-to-card distance 20 px (Long gate 28.3 at 1280); 0 of 61 sampled points per edge inside a card; every edge starts and ends on its expected port point; an arrowhead on every edge into a card; pill centre 0 px from its edge; edge lengths Easy kit 1280 `188,423,188,471,188,471,188`, 375 `46,44,44,92,92,92,92`. Images read (not committed): `/tmp/claude-1000/s/650196464614/scratchpad/t183-review2/shots/*.png`. No before image taken by the reviewer: the before numbers are the Supervisor's |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass | Review 2: the diff uses `var(--color-faint)`, `--color-accent`, `--color-muted`, `--color-bg`, `--space-3`, `--fs-label` only; no new colour or font; no `context-stroke` (0 hits in `app.css` and `WorkflowView.jsx`); `999px` and `50%` radii are literals with precedent in `app.css` |
+| **UI: Responsiveness at target viewports** | ☑ pass | Review 2: 375: `scrollWidth` 375 / 375 on 6 flows, 0 targets under 44 px, graph 240 px centred 51.5 / 51.5 in the canvas, panel 4 px under a tapped step and gate, inside the page; 1280: `scrollWidth` 1265 / 1280 (no sideways scroll), two columns, graph centred 30.5 / 30.5 (Easy kit) and 38 / 38 (others) |
 
 ---
 
@@ -251,6 +251,151 @@ Counts: P0 0, P1 1, P2 0, P3 2. Reason: the page change and its geometry tests a
 ## Independent review 2
 
 > Filled by the second fresh-context reviewer (`Reviewer: T183`), on the commit that holds the fix above.
+
+Reviewer: T183, review 2, fresh context, commit `79fac87f`, range `main...79fac87f`, worktree `wt-T183`. Risk Low: no security-review. The page code
+(`WorkflowView.jsx`, `app.css`, `PRD.md`) is byte-identical to review 1's `eb3bec59` (`git diff eb3bec59 79fac87f` touches only this file and
+`WorkflowView.test.jsx`), but I judged the whole diff again and did not reuse review 1's numbers. Personas: correctness, testing, maintainability,
+standards, ux-evaluate (UI diff). `agents/qa-expert.md` is not in the repo: the file is `agents/qa.md` (it holds the same role), read instead.
+
+### Findings
+
+#### P0 - Must fix
+None.
+
+#### P1 - Should fix
+None. Review 1's P1-1 is closed: the seven tests are back, unchanged from `main`, and they bite (mutations below).
+
+#### P2 - Recommended
+None.
+
+#### P3 - Optional
+| # | File:line | Finding | Confidence | Action |
+|---|---|---|---|---|
+| P3-1 | `web/src/app.css` `.workflow-sub`, `.workflow-gate` (`--fs-label`) | ux-evaluate B-e: pill and card sub-line text is 14 px at 375, under the 16 px of the baseline. Not from this diff (font untouched); the Supervisor's table says `fail (older)` since review 1 | 100 | Leave; debt for the owner to decide (as review 1) |
+| P3-2 | `web/src/WorkflowView.jsx` gate `<button aria-expanded={panel.open === key}>`, no test | Mutation M15 (gate `aria-expanded` removed) leaves `Tests  67 passed (67)`: `ties the node to its panel with aria-expanded` pins the step card only. The same gap is on `main` (test line 606 there), and this diff did not touch that attribute, so it is not caused by T183 | 100 | Accept; a later test may pin it |
+| P3-3 | `web/src/app.css` `.workflow-graph .workflow-gate` | A three-line gate text in the 148x52 capsule (own flow, 110-character gate: "Is the request / clear enough / to plan from,…") sits about 3 px from the capsule's curved top and bottom; read in `rig-1280-canvas.png` it is not clipped and stays legible. Cosmetic only | 60 | Leave; if the owner minds, give the pill 56 px (touches the gap constants) |
+| P3-4 | `PRD.md` FR-118, first sentences | "one horizontal line of nodes joined by arrows, gates as small markers" is older than the "Drawing" sentence this diff rewrote; the rows wrap into a grid and gates are capsules. The guide scopes only the "Drawing" sentence | 75 | Leave; same note as review 1's sweep |
+
+Mutation tests of `WorkflowView.jsx` (each: one string replaced, `npx vitest run src/WorkflowView.test.jsx` run, the file then restored by
+`git checkout 79fac87f -- web/src/WorkflowView.jsx`; the tree was clean after the last run; script `t183-review2/mutate.mjs` in my scratch folder). Baseline `Tests  67 passed (67)`:
+
+| # | Mutation | Result |
+|---|---|---|
+| M1 | edge class fixed `workflow-edge idle` | `Tests  2 failed \| 65 passed (67)` killed |
+| M2 | gate class fixed `workflow-gate idle` | `Tests  1 failed \| 66 passed (67)` killed |
+| M3 | start edge never active (`i === 0 ? false`) | `1 failed \| 66 passed` killed |
+| M4 | a `workflow-port left` put back in every card | `1 failed \| 66 passed` killed |
+| M5 | arrowhead removed (`markerEnd={undefined}`) | `1 failed \| 66 passed` killed |
+| M6 | arrowhead also into the end mark | `1 failed \| 66 passed` killed |
+| M7 | arrowhead marker always the idle one | `1 failed \| 66 passed` killed |
+| M8 | `PILL_ROOM` 20 to 10 | `4 failed \| 63 passed` killed |
+| M9 | row-change edge leaves the card middle, not its bottom | `7 failed \| 60 passed` killed |
+| M10 | end mark that starts a row back in its own column | `1 failed \| 66 passed` killed |
+| M11 | start card text fixed to "no live stream" | `2 failed \| 65 passed` killed |
+| M12 | pill x in the gap off by a half-step | `4 failed \| 63 passed` killed |
+| M13 | `ROW_GATE` room 20 to 8 | `3 failed \| 64 passed` killed |
+| M14 | node `active` always false | `3 failed \| 64 passed` killed |
+| M15 | gate `aria-expanded` removed | `67 passed` SURVIVED (P3-2, older gap) |
+| M17 | one-column edge 5 px off the middle | `4 failed \| 63 passed` killed |
+| M18 | start card port always on the bottom | `1 failed \| 66 passed` killed |
+| M19 | a port on the last card too | `1 failed \| 66 passed` killed |
+| M20 | no-op control (an extra constant) | `67 passed` as it must |
+
+Review 1's survivors (edge class, gate class, start edge never active, start-card text) are all killed now (M1, M2, M3, M11).
+
+Two more runs, both restored (`git status`: only the untracked `.cargo/`): `main`'s `WorkflowView.jsx` under the branch's tests: 10 tests fail (the geometry, port,
+arrow, room and end-mark tests, plus `puts every node in one column ...` and `wraps the row ...`), so the new tests are red on the old drawing; `main`'s whole
+test file under the branch's page: `Tests  5 failed | 56 passed (61)`, the 5 being the old-geometry tests the Supervisor replaced on purpose (listed above).
+
+`it(` names, `main` against `79fac87f`: 59 on `main`, 65 here. Missing from the branch: `draws every edge from the right port of its source to the left port of its target ...`,
+`never puts a gate pill on a card, at two columns (T180 UX-26)`, `never puts a gate pill on a card in one column ... (T180 UX-26)`: all three are in the Supervisor's
+"changed on purpose" list and each has a stricter successor (`draws an edge in a row ...` and `draws every edge of one column ...`; the two `keeps ... room ...` tests).
+`puts every node in one column on a narrow canvas` and `wraps the row to the canvas width ...` keep their names and changed their body (listed). 59 - 3 + 9 new = 65.
+The seven tests review 1 found dropped are present with unchanged text (the diff shows no removed line for them). No `.only` or `.skip` was added (one `it.each`-like hit exists on both sides).
+
+### Verification Command (`cd web && npm test && npm run build`, in `wt-T183` at `79fac87f`)
+
+```
+ Test Files  66 passed (66)
+      Tests  2409 passed (2409)
+   Duration  19.96s (tests 69%, environment 25%, setup 4%, import 2%, transform 1%)
+✓ built in 266ms
+```
+(the build prints only the usual chunk-size warning; the first run printed the same counts before the build)
+
+### Acceptance Criteria
+
+Real app = my own rig (`/tmp/claude-1000/s/650196464614/scratchpad/t183-review2/`), the built page of `79fac87f`, Chrome over CDP (9641 to 9649), measured with
+`getBoundingClientRect` and 61 sampled points per edge (`getPointAtLength`). Flows: Easy kit, Plain prompts, own `Rig flow` (5 steps, a 110-character gate, 2 gates on one
+edge, a gate after the last step), `Solo` (one step, no gate), `Solo gate` (one step, one gate after it), `Long gate` (a 110-character gate, 3 steps).
+
+| # | Criterion | Test (all in `web/src/WorkflowView.test.jsx`) | Real app | Status |
+|---|---|---|---|---|
+| 1 | pill >= 16 px from every card, 2 columns and 1 column | `keeps at least 16 px of room ... at two columns (T183 W-1)`, `keeps the room and centres the pills in one column ... (T183 W-2)`, three-column test; red on `main`'s page | smallest pill-to-card distance 20 px at 1280 and 375 on Easy kit, Rig flow and Solo gate; Long gate 28.3 (1280) and 20 (375) | pass |
+| 2 | in-row edge: right-middle to left-middle | `draws an edge in a row from the right-middle ...` (`expectEdges`) | every in-row edge starts and ends on those points (0.6 px), length 188 | pass |
+| 3 | row-change edge: bottom-middle to top-middle, only in the gap and between the two middles | same test; every coordinate incl. control points is checked | every row-change edge starts and ends on the bottom/top middles, `inGap` and `betweenMiddles` true, 0 of 61 sampled points inside any card, in all 12 flow-and-width runs; lengths Easy kit 1280 `188,423,188,471,188,471,188` | pass |
+| 4 | one column: one straight line down the middle | `draws every edge of one column as one straight line down the middle ... (T183 W-4)` | 375: every edge is a bottom-to-top line, `46,44,44,92,92,92,92`, `startOK`/`endOK` true | pass |
+| 5 | a port only where an edge leaves; none on a last card with no gate | `gives a card a port only where an edge leaves it ...` | Easy kit 1280 `right,bottom,right,bottom,right,bottom,right`; 375 all `bottom`; Plain and Solo last card `-` (no port) | pass |
+| 6 | arrowhead (`marker-end`) on every edge into a card, state colour, none into the end mark | `ends every edge into a card in an arrowhead of the edge's own state ...` | `marker-end` on 6 of 7 (Easy kit), 5 of 5 (Plain), 5 of 6 (Rig flow), 1 of 1 (Solo), 1 of 2 (Solo gate); the edge to the end mark has none; idle marker fill = the idle edge stroke `rgb(110, 119, 114)`. Active state seen only in a class probe (see below) | pass |
+| 7 | pill centred on its edge | `centres each gate pill on its edge ...`, `puts an end mark that starts a row ...`, one-column test | distance of each pill centre to the nearest point of an edge path: 0 px for all pills on Easy kit, Rig flow (incl. the `2 gates` pill, in a row at 1280 and between rows at 375), Solo gate, Long gate | pass |
+| 8 | nothing else changes: Steps list, names, `aria-expanded`, Tab order, panel, whole gate text, counts, classes | the seven restored tests plus `ties the node to its panel with aria-expanded`, `shows the whole gate text in its pill`, panel tests; M1, M2, M3, M11, M14 kill the class and text mutations | panel under a tapped step and under a tapped gate: 4 px under it, inside the page, `aria-expanded="true"`, at 1280 (left 311, right 511 of 1280) and 375 (left 88, right 288 of 375) | pass (the only gap is P3-2, older) |
+| 9 | 375: no sideways scroll, no target under 44 px; 1280: graph centred | none (jsdom has no layout) | 375: `scrollWidth` 375 of 375 on every flow, 0 cards or pills under 44 px (cards 200x68, start 200x64, pills 148x52), graph 240 px centred 51.5 / 51.5 in the canvas. 1280: `scrollWidth` 1265 (no sideways scroll; the page is narrower than the window by its scroll bar), graph 628 px centred 30.5 / 30.5 (Easy kit, canvas 689) and 38 / 38 (others, canvas 704) | pass (measured only; the same note as review 1's P3-2) |
+
+### Edge cases (guide checklist)
+
+| Edge case | Covered by | Result |
+|---|---|---|
+| one step, no gate | `Solo` on the real app (375 and 1280): start card, one card, one edge with an arrowhead, no port on the last card | pass |
+| two or more gates on one edge, in a row and at a row change | Rig flow: the `2 gates` pill is in a row at 1280 and between two rows at 375; pill centre 0 px from the edge, 20 px of room; existing test `draws the gates of one edge as one pill ...` | pass |
+| a gate after the last step (end mark), in a row and at a row change | Easy kit 1280: end dot in a row; Rig flow 1280 and Solo gate at both widths: the dot is under the last card, one straight line, no run back (`puts an end mark that starts a row ...` as test) | pass |
+| a gate whose step the flow lacks | the real server refuses such an own flow (`flows.json is not valid: ... after must name a step of this flow`), so it cannot be drawn there; the page test `follows the route: ... a gate whose step is unknown` still passes | pass in the page test only |
+| an extra stage node of easy-kit | existing `gives a stage id the route lacks its own node at the end of easy-kit`; no geometry assertion, and not seen on the real app (the rig has no such session) | pass in the page test only |
+| three or more columns | `keeps the room and the edges in the gap at three columns ...` (width 1100); the app's canvas is at most 704 px in my window | pass in the page test only |
+| a 110-character gate | Rig flow and Long gate at both widths: clamped to three lines, not clipped, room 20 px or more (P3-3) | pass |
+| pin-test pre-flight | grep of `workflow-port`, `workflow-edge`, `columnsFor`, `expectPortToPort` in `web/src`: only `WorkflowView.test.jsx` and the page files | pass |
+| WebKitGTK: no Chrome-only feature | grep `context-stroke` in `app.css` and `WorkflowView.jsx`: 0; plain `marker`, `Q`/`L` paths, `text-wrap: balance` degrades to the old wrap | pass by reading; not run in WebKitGTK |
+
+### ux-evaluate (own rig, 375 and 1280, images read)
+
+Images read (not committed), full paths start `/tmp/claude-1000/s/650196464614/scratchpad/t183-review2/shots/`: `easykit-{1280,375}-canvas.png`, `rig-{1280,375}-canvas.png`,
+`rig-1280-probe.png`, `plain-1280-canvas.png`, `sologate-375-canvas.png`, `longgate-1280-canvas.png`, `easykitP-1280-panel-step.png`, `easykitP-375-panel-gate.png`.
+The server ran only as the spawn prompt said (`env -i`, temp `HOME`, empty `EASY_PERSONAL_AGENT_ROOT`, temp `EASY_PERSONAL_HOME` with a copy of `rust/parity/store-v11.sqlite`
+and my `flows.json`, `PATH=/usr/bin:/bin`, `--no-ingest`); the real easy-brain was never run, `POST /api/brain/state` never called, no token printed; my server was stopped by its PID, my Chrome processes ended (0 left).
+
+| # | User goal | Flow / state | Width | Verdict | Screenshot | Reason |
+|---|---|---|---|---|---|---|
+| 1 | follow the flow from start to end | Easy kit, two columns | 1280 | pass | `easykit-1280-canvas.png` | each line is short (188 / 423 / 471 px) and ends in an arrowhead at the next card; row-change lines leave a bottom port, run in the gap and enter a top side; none runs behind or along a card (0 of 61 points per edge inside a card) |
+| 2 | follow the flow on a phone | Easy kit, one column | 375 | pass | `easykit-375-canvas.png` | one straight dashed line down the middle between cards; each gate capsule sits on it with 20 px above and below |
+| 3 | tell a gate from a step | both | 375 / 1280 | pass | `easykit-*`, `rig-*`, `longgate-1280-canvas.png` | a gate is a capsule with centred mono text on the line; cards are rectangles with a tile; the end is a small round dot on the line |
+| 4 | see who works on a step | tap a step, tap a gate | 375 / 1280 | pass | `easykitP-1280-panel-step.png`, `easykitP-375-panel-gate.png` | the panel opens 4 px under the tapped step or gate, inside the page, `aria-expanded="true"`, `scrollWidth` 375 / 1265 |
+| B-a | one primary action in view | default | 375 / 1280 | pass | `easykitP-1280-panel-step.png` | "New flow" stays the one solid button; unchanged by the diff |
+| B-b | hierarchy | default | 375 / 1280 | pass | same | title, hint, picker, actions, flow name, drawing: one order |
+| B-c | spacing, one grid | default | 375 / 1280 | pass | `easykit-*`, `rig-*` | cards on one grid, pills centred on their edges with 20 px room, graph centred |
+| B-d | touch targets >= 44 px | default | 375 | pass | measured | 0 cards or pills under 44 px on 6 flows (cards 200x68, pills 148x52) |
+| B-e | text >= 16 px | default | 375 | fail (older) | `easykit-375-canvas.png` | pill and sub-line text is 14 px (the page's mono label size), titles 16 px; not from this diff (P3-1) |
+| B-f | named states | empty "My flows" | 375 / 1280 | not checked | - | my rig always holds own flows, and the diff does not touch the picker or its empty state |
+| B-g | feedback after an action | tap a gate | 375 / 1280 | pass | `easykitP-375-panel-gate.png` | the panel shows the whole gate text under the pill |
+| B-h | phone layout | default | 375 | pass | `easykit-375-canvas.png` | one column for the phone, `scrollWidth` 375, nothing clipped |
+| B-i | one visual language | default | 375 / 1280 | pass | all | the page's accent, muted and faint tokens only; no new colour or font |
+
+ux-evaluate (reviewer 2): 11 pass, 1 fail (older, B-e), 1 not checked (B-f), 0 not checkable. No fail is caused by this diff.
+
+Working look: I could not make a live session in my temp home, so I did what the Supervisor did, in the screenshot only: set the classes the page sets
+(`active` on an edge and its pill, `working` on its card, the `-active` marker) in `rig-1280-probe.png`. It shows the accent edge, an accent arrowhead, an accent pill and
+card. This proves the CSS for those classes; the real class logic is covered by the page tests (M1, M2, M3, M7, M14 kill its mutations).
+
+Seen and left alone (older): an open panel covers the card or pill under it (`easykitP-1280-panel-step.png`); on Plain prompts two steps share the tile letter "C" (the guide's cut list).
+
+### What I could not check
+- A step with a working agent on the real app (no live session in the rig): only the class probe and the page tests.
+- WebKitGTK, the app window: only Chrome ran; markers, `text-wrap: balance` and the capsule radius are read from the code.
+- Three columns or more on the real app (the canvas is at most 704 px at 1280); the page test covers them at width 1100.
+- A gate whose step the flow lacks, and an extra stage node of easy-kit, on the real app (the server refuses the first in an own flow; the second needs a live session).
+- The empty "My flows" state (B-f), and the Supervisor's before images (I took none; the before numbers are the Supervisor's).
+- `verify`, the merge gate and the board row: the Supervisor's.
+
+Review verdict: PASS
+Counts: P0 0, P1 0, P2 0, P3 4. Verification Command: `Test Files  66 passed (66)`, `Tests  2409 passed (2409)`, build fine. Acceptance Criteria 1 to 9 pass (AC 9 measured on the real app only); ux-evaluate 11 pass, 1 fail (older), 1 not checked, 0 not checkable.
 
 ## Demonstration
 
