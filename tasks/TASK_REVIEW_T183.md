@@ -397,6 +397,15 @@ Seen and left alone (older): an open panel covers the card or pill under it (`ea
 Review verdict: PASS
 Counts: P0 0, P1 0, P2 0, P3 4. Verification Command: `Test Files  66 passed (66)`, `Tests  2409 passed (2409)`, build fine. Acceptance Criteria 1 to 9 pass (AC 9 measured on the real app only); ux-evaluate 11 pass, 1 fail (older), 1 not checked, 0 not checkable.
 
+## After review 2 (Supervisor)
+
+- Review 2 passed on `79fac87f` (P0 0, P1 0, P2 0, P3 4). No code or test line changed after that commit: the commits after it hold this record and `memory/` only.
+- The four P3 findings are left as they are: the 14 px label size and the FR-118 first sentences are older and outside the guide; the gate `aria-expanded` test gap is also on `main`; the 3 px at the capsule ends is cosmetic. None is turned into a ticket without the owner.
+- HTML report: `reports/code-review_T183_20261213T160642.html` (git-ignored): Risk 8, Quality 92, Effort 10.
+- Hook warning at both reviewer spawns: `PROJECT_SPEC.md` has no `## Readiness` section (the owner's to fill or waive).
+- **Memory**: `memory/learnings.md` and `memory/decisions.md`, one entry each (2026-12-13, T183).
+- **Not done**: no merge and no push (the request carried no tag); a working agent on the real app, WebKitGTK and three columns on the real app were not checked; the .deb built on 2026-12-13 is from `c6763db3` and does not hold this change.
+
 ## Demonstration
 
 **BEFORE** (real app, `main` `c6763db3`, captured 2026-12-13 07:14 +0700, before the first implementation commit; `wfrig/shots/before-1280.json`, `before-375.json`):
