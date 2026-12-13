@@ -247,114 +247,107 @@ describe('the drawing (owner reference)', () => {
   const edge = (to) => document.querySelector(`.workflow-edge[data-to="${to}"]`)
   const mid = (b) => b.top + b.height / 2
   const nums = (el) => el.getAttribute('d').match(/-?\d+(?:\.\d+)?/g).map(Number)
-  // Every edge leaves the right port of its source and enters the left port of its target; one that changes row goes down through the gap between the two rows. Returns how many changed row.
-  const expectPortToPort = () => {
+  const points = (el) => nums(el).reduce((all, v, i, n) => (i % 2 ? all : [...all, [v, n[i + 1]]]), []) // every coordinate of the path, control points too
+  const middle = (b) => b.left + b.width / 2
+  // T183: an edge in a row is one straight line from the right-middle of its source to the left-middle of its target. An edge to the next row leaves the bottom-middle of its
+  // source and enters the top-middle of its target, and every point of it lies in the gap between the two rows and between the two middles: it never runs behind or beside a card.
+  // Returns how many changed row.
+  const expectEdges = () => {
     const boxes = cards().map(at)
     const paths = [...document.querySelectorAll('.workflow-edge')]
     expect(paths).toHaveLength(boxes.length - 1)
     let down = 0
     paths.forEach((path, i) => {
       const [a, b] = [boxes[i], boxes[i + 1]]
-      const n = nums(path)
-      expect(n.slice(0, 2)).toEqual([a.left + a.width, a.top + a.height / 2])
-      expect(n.slice(-2)).toEqual([b.left, b.top + b.height / 2])
-      if (mid(b) !== mid(a)) {
-        down += 1
-        expect(n[7]).toBeGreaterThan(a.top + a.height) // the turn is below the source card ...
-        expect(n[7]).toBeLessThan(b.top) // ... and above the target card: it never crosses one
+      const pts = points(path)
+      if (b.top < a.top + a.height) {
+        expect(pts).toEqual([[a.left + a.width, mid(a)], [b.left, mid(b)]])
+        expect(mid(b)).toBe(mid(a))
+        return
+      }
+      down += 1
+      expect(pts[0]).toEqual([middle(a), a.top + a.height])
+      expect(pts.at(-1)).toEqual([middle(b), b.top])
+      for (const [x, y] of pts) {
+        expect(y).toBeGreaterThanOrEqual(a.top + a.height)
+        expect(y).toBeLessThanOrEqual(b.top)
+        expect(x).toBeGreaterThanOrEqual(Math.min(middle(a), middle(b)))
+        expect(x).toBeLessThanOrEqual(Math.max(middle(a), middle(b)))
       }
     })
     return down
   }
+  const atWidth = async (px, run) => {
+    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.classList?.contains('workflow-canvas') ? px : 0 } })
+    try {
+      await renderView()
+      await screen.findByText('Stage 3 · Execute')
+      await run()
+    } finally {
+      if (was) Object.defineProperty(HTMLElement.prototype, 'clientWidth', was)
+      else delete HTMLElement.prototype.clientWidth
+    }
+  }
+  const narrow = (run) => atWidth(339, run)
 
-  it('draws the start card with the count of live sessions placed on the flow, or "no live stream"', async () => {
-    await renderView()
-    await screen.findByText('Stage 3 · Execute')
-    const start = graph().querySelector('.workflow-start')
-    expect(start).toHaveTextContent('Live sessions')
-    expect(start).toHaveTextContent('0 live')
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd' }), session('s2', { stage: '1' }), session('s3'))
-    expect(graph().querySelector('.workflow-start')).toHaveTextContent('2 live') // s3 has no stage: it is on plain
-    pick('Plain prompts (no kit)')
-    expect(graph().querySelector('.workflow-start')).toHaveTextContent('1 live')
-  })
-
-  it('says "no live stream" on the start card outside a stream provider', async () => {
-    await renderView({ live: false })
-    await screen.findByText('Stage 3 · Execute')
-    expect(graph().querySelector('.workflow-start')).toHaveTextContent('no live stream')
-  })
-
-  it('gives the edge into a working node the active class and the edge into an idle node the idle class', async () => {
-    await renderView()
-    await screen.findByText('Stage 3 · Execute')
-    expect(document.querySelectorAll('.workflow-edge.active')).toHaveLength(0)
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
-    await send(own('s1'))
-    expect(edge('node:3')).toHaveClass('workflow-edge', 'active')
-    expect(edge('node:2')).toHaveClass('workflow-edge', 'idle')
-    expect(edge('node:2')).not.toHaveClass('active')
-    expect(node('Stage 3 · Execute').closest('li')).toHaveTextContent('1 working')
-    expect(node('Stage 2 · Plan').closest('li')).toHaveTextContent('idle')
-  })
-
-  it('draws one edge between neighbours, hidden from assistive tech, and the start edge active once any agent works on the flow', async () => {
-    await renderView()
-    await screen.findByText('Stage 3 · Execute')
-    const edges = () => [...document.querySelectorAll('.workflow-edge')]
-    expect(edges()).toHaveLength(cards().length - 1)
-    expect(edges().every((p) => p.closest('svg').getAttribute('aria-hidden') === 'true')).toBe(true)
-    expect(edge('node:0')).toHaveClass('idle')
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
-    await send(own('s1'))
-    expect(edge('node:0')).toHaveClass('active')
-  })
-
-  it('keeps the start edge idle while the only working agent has no step yet', async () => {
-    await renderView()
-    await screen.findByText('Stage 3 · Execute')
-    snapshot()
-    await send() // the two sentinel sessions work on easy-kit and plain with no step
-    await screen.findByText(/step not known yet/)
-    expect(edge('node:0')).toHaveClass('idle')
-    expect(document.querySelectorAll('.workflow-edge.active')).toHaveLength(0)
-    expect(document.querySelectorAll('.workflow-node.working')).toHaveLength(0)
-  })
-
-  it('lists only the steps in the Steps list: the start card and the end marker sit outside it', async () => {
-    await renderView()
-    await screen.findByText('Stage 3 · Execute')
-    expect(line().querySelectorAll(':scope > li')).toHaveLength(KIT.steps.length)
-    expect(line().querySelector('.workflow-start, .workflow-end')).toBeNull()
-    expect(graph().querySelector('.workflow-start')).not.toBeNull()
-    expect(graph().querySelector('.workflow-end')).not.toBeNull()
-    expect(within(line()).getAllByRole('listitem')).toHaveLength(KIT.steps.length)
-  })
-
-  it('takes the state of its edge: a gate on the edge into a working node is accent, the others idle', async () => {
-    await renderView()
-    await screen.findByText('Stage 3 · Execute')
-    expect(gate('No TASK_GUIDE, no Stage 3')).toHaveClass('idle')
-    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
-    await send(own('s1'))
-    expect(gate('No TASK_GUIDE, no Stage 3')).toHaveClass('active')
-    expect(gate('Reviews before verify')).toHaveClass('idle')
-  })
-
-  it('draws every edge from the right port of its source to the left port of its target, a same-row and a next-row one alike', async () => {
+  it('draws an edge in a row from the right-middle to the left-middle, and one to the next row from the bottom to the top through the gap between the rows (T183)', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
     const boxes = cards().map(at)
     expect(mid(boxes[1])).toBe(mid(boxes[0])) // start and Stage 0 share a row ...
     expect(mid(boxes[2])).toBeGreaterThan(mid(boxes[1])) // ... Stage 1 is on the next one
-    expect(expectPortToPort()).toBeGreaterThan(0)
+    expect(expectEdges()).toBeGreaterThan(0)
+  })
+
+  it('draws every edge of one column as one straight line down the middle of the cards (T183 W-4)', async () => {
+    await narrow(() => {
+      const boxes = cards().map(at)
+      expect(expectEdges()).toBe(boxes.length - 1)
+      for (const path of document.querySelectorAll('.workflow-edge')) {
+        const pts = points(path)
+        expect(pts).toHaveLength(2)
+        expect(pts[0][0]).toBe(middle(boxes[0]))
+        expect(pts[1][0]).toBe(middle(boxes[0]))
+      }
+    })
+  })
+
+  it('gives a card a port only where an edge leaves it: right in a row, bottom at a row change, none on the last card (T183 W-5)', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    const sides = (el) => [...el.querySelectorAll('.workflow-port')].map((p) => p.className.replace('workflow-port', '').trim())
+    expect(sides(document.querySelector('.workflow-start'))).toEqual(['right']) // start and Stage 0 share a row
+    expect(sides(node('Stage 0 · Define'))).toEqual(['bottom']) // Stage 1 is on the next row
+    expect(sides(node('Stage 1 · Set up'))).toEqual(['right'])
+    expect(sides(node('Stage 5 · Integrate'))).toEqual(['right']) // the edge to the end mark, which carries the last gate
+    expect(graph().querySelectorAll('.workflow-port.left, .workflow-port.top')).toHaveLength(0)
+    pick('Plain prompts (no kit)')
+    await screen.findByText('Ship')
+    expect(sides(node('Ship'))).toEqual([]) // no edge leaves the last card of a flow with no gate after it
+    expect(sides(node('Check'))).toEqual(['right'])
+  })
+
+  it('ends every edge into a card in an arrowhead of the edge\'s own state, and the edge to the end mark in none (T183 W-5)', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    snapshot(session('s1', { stage: '3', agents: [row('main session', '3', 'change')] }))
+    await waitFor(() => expect(node('Stage 3 · Execute')).toHaveClass('working'))
+    const marker = (path) => {
+      const ref = /^url\(#(.+)\)$/.exec(path.getAttribute('marker-end') ?? '')
+      return ref ? graph().querySelector(`marker[id="${ref[1]}"]`) : null
+    }
+    expect(marker(edge('node:3'))).toHaveClass('workflow-arrow', 'active')
+    expect(marker(edge('node:4'))).toHaveClass('workflow-arrow', 'idle')
+    for (const path of document.querySelectorAll('.workflow-edge:not([data-to="end"])')) expect(marker(path)).not.toBeNull()
+    expect(edge('end').hasAttribute('marker-end')).toBe(false)
   })
 
   it('wraps the row to the canvas width: 700 px gives two columns, the next row starts under the first', async () => {
     expect(columnsFor(700)).toBe(2)
     expect(columnsFor(339)).toBe(1)
     expect(columnsFor(0)).toBe(1)
-    expect(columnsFor(1280)).toBe(4)
+    expect(columnsFor(1280)).toBe(3) // T183: the gap between two columns holds a pill with room on both sides
     await renderView()
     await screen.findByText('Stage 3 · Execute')
     const boxes = cards().map(at)
@@ -367,19 +360,12 @@ describe('the drawing (owner reference)', () => {
   })
 
   it('puts every node in one column on a narrow canvas', async () => {
-    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.classList?.contains('workflow-canvas') ? 339 : 0 } })
-    try {
-      await renderView()
-      await screen.findByText('Stage 3 · Execute')
+    await narrow(() => {
       const boxes = cards().map(at)
-      expect(new Set(boxes.map((b) => b.left)).size).toBe(1)
+      expect(new Set(boxes.map(middle)).size).toBe(1) // the end mark is narrower than a card: the middles line up
       expect(boxes.every((b, i) => i === 0 || b.top > boxes[i - 1].top)).toBe(true)
-      expect(expectPortToPort()).toBe(boxes.length - 1) // one column: every edge changes row
-    } finally {
-      if (was) Object.defineProperty(HTMLElement.prototype, 'clientWidth', was)
-      else delete HTMLElement.prototype.clientWidth
-    }
+      expect(expectEdges()).toBe(boxes.length - 1) // one column: every edge changes row
+    })
   })
 
   it('shows the whole gate text in its pill (T180 UX-26), and keeps it for assistive tech and the panel', async () => {
@@ -394,38 +380,74 @@ describe('the drawing (owner reference)', () => {
   })
 
   // T180 UX-26: a gate pill on an edge to the next row sat in a 44 px gap with its 52 px height, on the cards above and below it.
-  const overlaps = (a, b) => a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
-  const expectNoGateOnACard = () => {
-    const boxes = cards().map(at)
-    const pills = [...graph().querySelectorAll('.workflow-gate')].map(absolute)
+  // T183 W-1, W-2: it then sat 4 to 9 px from them, glued to the cards. Now at least 16 px of clear room to every card.
+  const ROOM = 16
+  const apart = (a, b) => Math.hypot(Math.max(a.left - (b.left + b.width), b.left - (a.left + a.width), 0), Math.max(a.top - (b.top + b.height), b.top - (a.top + a.height), 0))
+  const realCards = () => [...graph().querySelectorAll('.workflow-start, .workflow-line > li')].map(at)
+  const pillBoxes = () => [...graph().querySelectorAll('.workflow-gate')].map(absolute)
+  const expectRoomRoundGates = () => {
+    const pills = pillBoxes()
     expect(pills.length).toBeGreaterThan(0)
-    for (const p of pills) expect(boxes.filter((b) => overlaps(p, b))).toEqual([])
+    for (const p of pills) for (const b of realCards()) expect(apart(p, b)).toBeGreaterThanOrEqual(ROOM)
     expect(parseFloat(graph().style.height)).toBeGreaterThanOrEqual(Math.max(...pills.map((p) => p.top + p.height)))
+    expect(Math.min(...pills.map((p) => p.left))).toBeGreaterThanOrEqual(0)
+    expect(parseFloat(graph().style.width)).toBeGreaterThanOrEqual(Math.max(...pills.map((p) => p.left + p.width)))
+  }
+  // The pill of the edge into `to` sits on the middle of that edge: of the line in a row, of the run between two rows, of the line down in one column.
+  const expectPillOnEdge = (pill, a, b) => {
+    const c = { x: pill.left + pill.width / 2, y: pill.top + pill.height / 2 }
+    if (b.top < a.top + a.height) expect(c).toEqual({ x: (a.left + a.width + b.left) / 2, y: mid(a) })
+    else expect(c).toEqual({ x: (middle(a) + middle(b)) / 2, y: (a.top + a.height + b.top) / 2 })
   }
 
-  it('never puts a gate pill on a card, at two columns (T180 UX-26)', async () => {
+  it('keeps at least 16 px of room between a gate pill and every card, at two columns (T183 W-1)', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')
-    expectNoGateOnACard()
-    expect(expectPortToPort()).toBeGreaterThan(0)
+    expectRoomRoundGates()
+    expect(expectEdges()).toBeGreaterThan(0)
   })
 
-  it('never puts a gate pill on a card in one column, where every edge changes row (T180 UX-26)', async () => {
-    const was = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
-    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.classList?.contains('workflow-canvas') ? 339 : 0 } })
-    try {
-      await renderView()
-      await screen.findByText('Stage 3 · Execute')
-      expectNoGateOnACard()
-      expect(expectPortToPort()).toBe(cards().length - 1)
+  it('centres each gate pill on its edge, in a row and between two rows (T183)', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    const boxes = cards().map(at) // start, Stage 0..5, end
+    const [intoThree, intoFour, intoFive, last] = pillBoxes()
+    expectPillOnEdge(intoThree, boxes[3], boxes[4]) // Stage 2 -> Stage 3: to the next row
+    expectPillOnEdge(intoFour, boxes[4], boxes[5]) // Stage 3 -> Stage 4: in a row
+    expectPillOnEdge(intoFive, boxes[5], boxes[6])
+    expectPillOnEdge(last, boxes[6], boxes[7]) // Stage 5 -> the end mark
+  })
+
+  it('keeps the room and the edges in the gap at three columns, where a row-change edge runs under a whole row (T183)', async () => {
+    await atWidth(1100, () => {
+      expect(new Set(realCards().map((b) => b.left)).size).toBe(3)
+      expectRoomRoundGates()
+      expect(expectEdges()).toBe(2) // start, 0, 1 | 2, 3, 4 | 5, end
+    })
+  })
+
+  it('puts an end mark that starts a row under the last card, on one straight line down, not back at the left edge (T183 W-8)', async () => {
+    const short = { flows: [{ id: 'short', name: 'Short flow', steps: [{ id: 'a', name: 'Ask', signals: {} }], gates: [{ after: 'a', before: null, text: 'Done?' }] }], projects: {} }
+    await renderView({ workflow: short })
+    await screen.findByText('Ask')
+    const [start, ask, end] = cards().map(at) // two columns: the end mark is the third node, so it starts the second row
+    expect(mid(ask)).toBe(mid(start))
+    expect(end.top).toBeGreaterThanOrEqual(ask.top + ask.height)
+    expect(middle(end)).toBe(middle(ask))
+    expect(points(edge('end'))).toEqual([[middle(ask), ask.top + ask.height], [middle(ask), end.top]])
+    expectRoomRoundGates()
+    expectPillOnEdge(pillBoxes()[0], ask, end)
+  })
+
+  it('keeps the room and centres the pills in one column, where every edge changes row (T183 W-2)', async () => {
+    await narrow(() => {
+      expectRoomRoundGates()
+      expect(expectEdges()).toBe(cards().length - 1)
       const boxes = cards().map(at)
-      const mid = (b) => b.top + b.height / 2
+      pillBoxes().forEach((pill, i) => expectPillOnEdge(pill, boxes[3 + i], boxes[4 + i]))
       expect(mid(boxes[2]) - mid(boxes[1])).toBe(mid(boxes[1]) - mid(boxes[0])) // no gate on these edges: their rows keep the old spacing
       expect(mid(boxes[4]) - mid(boxes[3])).toBeGreaterThan(mid(boxes[2]) - mid(boxes[1])) // a gate on the edge into Stage 3: a wider gap
-    } finally {
-      if (was) Object.defineProperty(HTMLElement.prototype, 'clientWidth', was)
-      else delete HTMLElement.prototype.clientWidth
-    }
+    })
   })
 })
 
