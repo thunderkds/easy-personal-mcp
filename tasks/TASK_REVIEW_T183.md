@@ -404,7 +404,7 @@ Counts: P0 0, P1 0, P2 0, P3 4. Verification Command: `Test Files  66 passed (66
 - HTML report: `reports/code-review_T183_20261213T160642.html` (git-ignored): Risk 8, Quality 92, Effort 10.
 - Hook warning at both reviewer spawns: `PROJECT_SPEC.md` has no `## Readiness` section (the owner's to fill or waive).
 - **Memory**: `memory/learnings.md` and `memory/decisions.md`, one entry each (2026-12-13, T183).
-- **Not done**: no merge and no push (the request carried no tag); a working agent on the real app, WebKitGTK and three columns on the real app were not checked; the .deb built on 2026-12-13 is from `c6763db3` and does not hold this change.
+- **Not done**: no push. Merged `69f9f701` on 2026-12-13 after the owner typed "merge T183 [admin]" (auto verify pass on `e3da9327`; the merge gate let it through from the main checkout); a working agent on the real app, WebKitGTK and three columns on the real app were not checked; the .deb built on 2026-12-13 is from `c6763db3` and does not hold this change.
 
 ## Demonstration
 
