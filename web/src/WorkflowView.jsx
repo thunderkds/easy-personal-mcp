@@ -101,16 +101,16 @@ function usePanel() {
 }
 
 // The drawing (owner reference 2026-11-17): fixed node sizes, positions computed here so the edges meet the ports. The row wraps to the canvas width so the whole flow shows.
-const PAD = 20 // room round the graph for an edge to turn back on the first and last column
-const GAP = 132 // between two cards of a row; a gate pill sits on the edge in it
+const PAD = 20 // room left and right of the graph
 const ROW = 112 // the height of one row
 const CARD = { w: 200, h: 68 } // the title wraps to two lines (T121 F13)
 const START = { w: CARD.w, h: 64 }
-const END = { w: 8, h: 8 } // the end of the trailing edge a last gate sits on
-const PILL = { w: 124, h: 52 } // a gate pill shows up to three lines of the gate's text (T121 N6); a longer one is clamped, its panel shows it whole
-const PILL_ROOM = 8 // between a gate pill and the cards above and below it (T180 UX-26)
+const END = { w: 10, h: 10 } // the end of the trailing edge a last gate sits on
+const PILL = { w: 148, h: 52 } // a gate pill shows up to three lines of the gate's text (T121 N6); a longer one is clamped, its panel shows it whole
+const PILL_ROOM = 20 // clear room between a gate pill and every card round it (T183: at 4 to 9 px the pill looked glued to the cards)
+const GAP = PILL.w + 2 * PILL_ROOM // between two cards of a row; a gate pill sits on the edge in it
 const ROW_GATE = CARD.h + PILL.h + 2 * PILL_ROOM // the height of a row whose edge to the next row carries a gate: the pill fits in the gap
-const BEND = 28 // how far an edge pushes out of a port before it turns
+const TURN = 12 // the radius of an edge's turn
 const PANEL_GAP = 4 // between a node and its panel
 const FALLBACK_WIDTH = 700 // the canvas width when it cannot be measured (tests, no layout)
 
@@ -121,18 +121,18 @@ export const columnsFor = (width) => Math.max(1, Math.floor((width - 2 * PAD + G
 const monogram = (step, own, at) => (own ? String(at + 1) : step.id.length <= 3 ? step.id : step.name.charAt(0).toUpperCase())
 
 /**
- * One edge from the right port of a node to the left port of the next. Within a row it is one gentle cubic. To the next row it goes out of the right port, turns
- * down and runs left through the gap between the two rows, then turns down again into the left port: it never crosses a card. The two halves meet in the middle of the gap.
+ * One edge from a node to the next (T183). Within a row it is a straight line from the right-middle of the source to the left-middle of the target. To the next row it
+ * leaves the bottom-middle of the source, turns into the gap between the two rows, runs there to above the target and turns down into its top-middle: it never runs
+ * behind or beside a card. In one column that is one straight line down.
  */
 function curve(a, b) {
-  const x1 = a.x + a.w
-  if (b.row === a.row) {
-    const dx = (b.x - x1) / 2
-    return `M ${x1} ${a.cy} C ${x1 + dx} ${a.cy}, ${b.x - dx} ${b.cy}, ${b.x} ${b.cy}`
-  }
-  const xm = (x1 + b.x) / 2
-  const ym = (a.cy + b.cy) / 2
-  return `M ${x1} ${a.cy} C ${x1 + BEND} ${a.cy}, ${x1 + BEND} ${ym}, ${xm} ${ym} C ${b.x - BEND} ${ym}, ${b.x - BEND} ${b.cy}, ${b.x} ${b.cy}`
+  if (b.row === a.row) return `M ${a.x + a.w} ${a.cy} L ${b.x} ${b.cy}`
+  const [ax, ay, bx, by] = [a.x + a.w / 2, a.y + a.h, b.x + b.w / 2, b.y]
+  if (ax === bx) return `M ${ax} ${ay} L ${bx} ${by}`
+  const ym = (ay + by) / 2
+  const r = Math.min(TURN, Math.abs(bx - ax) / 2, (by - ay) / 2)
+  const dx = Math.sign(bx - ax) * r
+  return `M ${ax} ${ay} L ${ax} ${ym - r} Q ${ax} ${ym}, ${ax + dx} ${ym} L ${bx - dx} ${ym} Q ${bx} ${ym}, ${bx} ${ym + r} L ${bx} ${by}`
 }
 
 /** The canvas width, kept up to date; `FALLBACK_WIDTH` when it has none. */
@@ -152,6 +152,7 @@ function useWidth(ref) {
 }
 
 function Line({ flow, placed, working, live, panel, panelId }) {
+  const arrow = `arrow-${useId().replace(/[^a-z0-9]/gi, '')}` // the two arrowhead markers of this drawing: `<arrow>-idle`, `<arrow>-active`
   const canvas = useRef(null)
   const width = useWidth(canvas)
   const steps = [...stepsOf(flow), ...(flow.id === KIT ? extraSteps(flow, placed) : [])]
@@ -176,9 +177,14 @@ function Line({ flow, placed, working, live, panel, panelId }) {
   nodes.forEach((node, i) => {
     node.row = Math.floor(i / cols)
     if (i > 0 && i % cols === 0) top += node.gates.length > 0 ? ROW_GATE : ROW
-    node.x = PAD + (i % cols) * (CARD.w + GAP)
+    const wrapped = i > 0 && node.row !== nodes[i - 1].row // the edge into this node comes down from the row above
     node.cy = top + ROW / 2
-    node.y = node.cy - node.h / 2
+    // The end mark is smaller than a card: in a row it sits at the left of its place, on the line of the cards' middles. When it starts a row it sits under the last card,
+    // where a card's top would be, below that card's middle: one line down, not a run back to the first column.
+    const col = wrapped && node.kind === 'end' ? (i - 1) % cols : i % cols
+    node.x = PAD + col * (CARD.w + GAP) + (wrapped ? (CARD.w - node.w) / 2 : 0)
+    node.y = wrapped && node.kind === 'end' ? node.cy - CARD.h / 2 : node.cy - node.h / 2
+    if (i > 0) nodes[i - 1].out = wrapped ? 'bottom' : 'right' // the side the edge to the next node leaves from: the only port of a card
   })
   const graphW = 2 * PAD + cols * CARD.w + (cols - 1) * GAP
   const graphH = top + ROW
@@ -194,8 +200,10 @@ function Line({ flow, placed, working, live, panel, panelId }) {
       .map((e) => {
         const all = e.to.gates
         const key = `gate:${all.map((g) => g.key.slice('gate:'.length)).join(',')}`
-        const mx = (e.from.x + e.from.w + e.to.x) / 2
-        const my = (e.from.cy + e.to.cy) / 2
+        // the middle of the edge: of the line in a row, of the run between two rows
+        const down = e.to.row !== e.from.row
+        const mx = down ? (e.from.x + e.from.w / 2 + e.to.x + e.to.w / 2) / 2 : (e.from.x + e.from.w + e.to.x) / 2
+        const my = down ? (e.from.y + e.from.h + e.to.y) / 2 : e.from.cy
         const many = all.length > 1 ? `${all.length} gates` : null
         return (
           <button
@@ -216,14 +224,27 @@ function Line({ flow, placed, working, live, panel, panelId }) {
     <div className="workflow-canvas" ref={canvas}>
       <div className="workflow-graph" style={{ width: graphW, height: graphH }}>
         <svg className="workflow-edges" width={graphW} height={graphH} aria-hidden="true" focusable="false">
+          <defs>
+            {['idle', 'active'].map((state) => (
+              <marker key={state} id={`${arrow}-${state}`} className={`workflow-arrow ${state}`} viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+                <path d="M 0 0.5 L 8 4 L 0 7.5 Z" />
+              </marker>
+            ))}
+          </defs>
           {edges.map((e) => (
-            <path key={e.to.key} className={`workflow-edge ${e.active ? 'active' : 'idle'}`} data-to={e.to.key} d={curve(e.from, e.to)} />
+            <path
+              key={e.to.key}
+              className={`workflow-edge ${e.active ? 'active' : 'idle'}`}
+              data-to={e.to.key}
+              d={curve(e.from, e.to)}
+              markerEnd={e.to.kind === 'end' ? undefined : `url(#${arrow}-${e.active ? 'active' : 'idle'})`}
+            />
           ))}
         </svg>
         <div className="workflow-start" style={box(start)}>
           <span className="workflow-start-title">Live sessions</span>
           <span className="workflow-sub">{live ? `${sessions} live` : 'no live stream'}</span>
-          <span className="workflow-port right" aria-hidden="true" />
+          {start.out && <span className={`workflow-port ${start.out}`} aria-hidden="true" />}
         </div>
         <ol className="workflow-line" aria-label="Steps">
           {nodes
@@ -240,13 +261,12 @@ function Line({ flow, placed, working, live, panel, panelId }) {
                     aria-controls={panel.open === node.key ? panelId : undefined}
                     {...panel.bind(node.key)}
                   >
-                    <span className="workflow-port left" aria-hidden="true" />
                     <span className="workflow-tile" aria-hidden="true">{monogram(step, isOwn(flow), at)}</span>
                     <span className="workflow-text" aria-hidden="true">
                       <span className="workflow-title">{step.name}</span>
                       <span className="workflow-sub">{n > 0 ? `${n} working` : 'idle'}</span>
                     </span>
-                    <span className="workflow-port right" aria-hidden="true" />
+                    {node.out && <span className={`workflow-port ${node.out}`} aria-hidden="true" />}
                   </button>
                   {gatesOf(node)}
                 </li>
