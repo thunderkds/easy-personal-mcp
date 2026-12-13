@@ -291,6 +291,80 @@ describe('the drawing (owner reference)', () => {
   }
   const narrow = (run) => atWidth(339, run)
 
+  it('draws the start card with the count of live sessions placed on the flow, or "no live stream"', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    const start = graph().querySelector('.workflow-start')
+    expect(start).toHaveTextContent('Live sessions')
+    expect(start).toHaveTextContent('0 live')
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd' }), session('s2', { stage: '1' }), session('s3'))
+    expect(graph().querySelector('.workflow-start')).toHaveTextContent('2 live') // s3 has no stage: it is on plain
+    pick('Plain prompts (no kit)')
+    expect(graph().querySelector('.workflow-start')).toHaveTextContent('1 live')
+  })
+
+  it('says "no live stream" on the start card outside a stream provider', async () => {
+    await renderView({ live: false })
+    await screen.findByText('Stage 3 · Execute')
+    expect(graph().querySelector('.workflow-start')).toHaveTextContent('no live stream')
+  })
+
+  it('gives the edge into a working node the active class and the edge into an idle node the idle class', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    expect(document.querySelectorAll('.workflow-edge.active')).toHaveLength(0)
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
+    await send(own('s1'))
+    expect(edge('node:3')).toHaveClass('workflow-edge', 'active')
+    expect(edge('node:2')).toHaveClass('workflow-edge', 'idle')
+    expect(edge('node:2')).not.toHaveClass('active')
+    expect(node('Stage 3 · Execute').closest('li')).toHaveTextContent('1 working')
+    expect(node('Stage 2 · Plan').closest('li')).toHaveTextContent('idle')
+  })
+
+  it('draws one edge between neighbours, hidden from assistive tech, and the start edge active once any agent works on the flow', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    const edges = () => [...document.querySelectorAll('.workflow-edge')]
+    expect(edges()).toHaveLength(cards().length - 1)
+    expect(edges().every((p) => p.closest('svg').getAttribute('aria-hidden') === 'true')).toBe(true)
+    expect(edge('node:0')).toHaveClass('idle')
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
+    await send(own('s1'))
+    expect(edge('node:0')).toHaveClass('active')
+  })
+
+  it('keeps the start edge idle while the only working agent has no step yet', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    snapshot()
+    await send() // the two sentinel sessions work on easy-kit and plain with no step
+    await screen.findByText(/step not known yet/)
+    expect(edge('node:0')).toHaveClass('idle')
+    expect(document.querySelectorAll('.workflow-edge.active')).toHaveLength(0)
+    expect(document.querySelectorAll('.workflow-node.working')).toHaveLength(0)
+  })
+
+  it('lists only the steps in the Steps list: the start card and the end marker sit outside it', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    expect(line().querySelectorAll(':scope > li')).toHaveLength(KIT.steps.length)
+    expect(line().querySelector('.workflow-start, .workflow-end')).toBeNull()
+    expect(graph().querySelector('.workflow-start')).not.toBeNull()
+    expect(graph().querySelector('.workflow-end')).not.toBeNull()
+    expect(within(line()).getAllByRole('listitem')).toHaveLength(KIT.steps.length)
+  })
+
+  it('takes the state of its edge: a gate on the edge into a working node is accent, the others idle', async () => {
+    await renderView()
+    await screen.findByText('Stage 3 · Execute')
+    expect(gate('No TASK_GUIDE, no Stage 3')).toHaveClass('idle')
+    snapshot(session('s1', { stage: '3', stage_skill: 'tdd', agents: [row('main session', '3', 'change')] }))
+    await send(own('s1'))
+    expect(gate('No TASK_GUIDE, no Stage 3')).toHaveClass('active')
+    expect(gate('Reviews before verify')).toHaveClass('idle')
+  })
+
   it('draws an edge in a row from the right-middle to the left-middle, and one to the next row from the bottom to the top through the gap between the rows (T183)', async () => {
     await renderView()
     await screen.findByText('Stage 3 · Execute')

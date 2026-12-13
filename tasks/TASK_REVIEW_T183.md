@@ -101,7 +101,7 @@ Screenshots read (scratchpad `wfrig/shots/`, full paths start `/tmp/claude-1000/
 | B-b | baseline | default | 375 / 1280 | pass | same | title, hint, picker, actions, flow name, drawing: one order (unchanged) |
 | B-c | baseline | default | 375 / 1280 | pass | same | cards on one grid, pills centred on their edges, 20 px room, graph centred |
 | B-d | baseline | default | 375 | pass | measured | no card or pill under 44 px (cards 200×68, pills 148×52) |
-| B-e | baseline | default | 375 | pass (older size) | same | pill and sub-line text is the page's mono label size, unchanged by this task |
+| B-e | baseline | default | 375 | fail (older) | same | pill and sub-line text is 14 px, the page's mono label size, unchanged by this task; corrected after review 1 (P3-1), it was written "pass (older size)" |
 | B-f | baseline | empty "My flows" | 375 / 1280 | pass | `before-easy-kit-*` | unchanged by this task |
 | B-g | baseline | tap a gate | 375 | pass | `after-easy-kit-panel-gate-375.png` | the panel shows the gate text |
 | B-h | baseline | default | 375 | pass | `after-easy-kit-375.png` | one column made for the phone, `scrollWidth` 375 |
@@ -238,6 +238,19 @@ Review verdict: FAIL
 Counts: P0 0, P1 1, P2 0, P3 2. Reason: the page change and its geometry tests are sound (10 new or changed tests red on the old code, full suite `2402 passed`, no problem on the real app at 375 and 1280), but 7 tests that guard AC 8 were deleted without being listed, and three mutations of the edge and gate `active`/`idle` classes pass the suite. Putting the 7 tests back from `main` (they pass on the new code) clears it.
 
 ---
+
+## After review 1 (Supervisor)
+
+- **P1-1, fixed.** The seven tests are back in `web/src/WorkflowView.test.jsx`, copied unchanged from `main` (lines 270-343 there), in the same `describe`. I dropped them by mistake when I rewrote the geometry tests; nothing in the guide asked for it. No page code changed.
+  - `npx vitest run src/WorkflowView.test.jsx`: `Tests  67 passed (67)` (60 + 7).
+  - With the edge class and the gate class fixed to `idle` in `WorkflowView.jsx`: `Tests  3 failed | 64 passed (67)` — the three restored class tests fail. The page file was put back after the run.
+  - Verification Command: `Test Files  66 passed (66)`, `Tests  2409 passed (2409)`, build fine (only the usual chunk-size warning).
+- **P3-1, accepted, not changed.** The B-e row of my UX table now says `fail (older)`. The 14 px label size is used across the page and is not from this diff; changing it is outside this guide.
+- **P3-2, accepted, not changed.** AC 9 stays measured on the real app only: jsdom has no layout, so a test of the centring would only test the mock.
+
+## Independent review 2
+
+> Filled by the second fresh-context reviewer (`Reviewer: T183`), on the commit that holds the fix above.
 
 ## Demonstration
 
