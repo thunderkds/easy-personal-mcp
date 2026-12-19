@@ -122,3 +122,39 @@ implementing agent alone]
 - **P3-2** Shot `T185-2-2b-memory-open-printed-*` shows the Supervisor's scratch path (`/tmp/claude-1000/.../T185rig/...`) inside the fake's printed line. Harmless (a fake, a temp folder); noted only because the PNG is committed.
 
 Observations, no action: Memory *Open* runs without an `Ask` (AC 3 asks only for Forget, Accept, Reject and the switch; it matches T184's View). The Supervisor's P2 (the `ux-evaluate` skill not run) is met by this review: 16 of 28 shots viewed, the verdict is in the Evidence UI rows. Not re-run: the leak suite (`rust/parity/leak_rust.py`, needs `rust/parity/.venv`); the Supervisor reported 0 hits and the leak change in the diff is only the route's labels. No real easy-brain, tmux or claude was run; the app was not started (the Supervisor's real-run shots were judged instead).
+
+
+## Review 2 (reviewer, T185, commit 19e21154, 2026-12-19)
+
+**Verdict: PASS** (0 P0, 0 P1, 0 P2, 3 P3). Fresh context, from the repo only; covers the fixes since 289001ff.
+
+### Review 1 findings
+
+| Finding | Handled? | Evidence |
+|---------|----------|----------|
+| P2-1 one-word cells break mid-word at 1280 | yes | `BrainView.jsx` wraps Memory Type, Learned State and Learned Kind in `<span className="brain-word">`; `brain.css` adds `.brain-word { white-space: nowrap; }`. Viewed `T185-2-2a-memory-1280.png` (Type `feedback`, `project`, `reference` whole) and `T185-2-4a-learned-1280.png` (State `proposed`, `accepted`, `rejected`, Kind `rule`, `habit` whole; Text column still wraps at spaces). Viewed `T185-2-2a-memory-375.png` and `T185-2-4a-learned-375.png`: label/value cards, no horizontal overflow, words whole. |
+| P2-2 guide AC 1 `why` | yes, amendment accepted | Guide AC 1 now reads `{id, repo, at, asked, chosen}` with the dated reason ("`easy-brain decision list` prints the chosen text, not a reason; Auto decision 2, reviewer P2-2"). Acceptable: the criterion's intent (show each decision's content by repo, newest first) is kept; the old word named a field easy-brain does not print, so `why` was unbuildable; the change was disclosed (Auto decision 2, PRD, README) and is a one-word rename, not a narrowing; every other part of AC 1 is unchanged. |
+| P3-1 citation line | yes | `../easy-brain/src/core/decisions.rs` line 136 is `"{}  {}  {place}  {}{answers}  > {first}",` (checked with `sed -n 125,145p`). Auto decision 2 cites 136. |
+
+### Scope of the change
+
+`git diff --stat 289001ff 19e21154`: 15 files = 10 re-taken PNGs in `docs/design/brain-parity/shots/`, `tasks/TASK_GUIDE_T185.md` (AC 1, one cell), `tasks/TASK_REVIEW_T185.md`, `web/src/BrainView.jsx` (+5 -3, the three span wraps), `web/src/brain.css` (+1). No Rust, no other code changed. Not touched Rust tests remain valid.
+
+### Auto decisions block
+
+Numbered 1 to 6 in order (the 6/5 swap from the earlier commit is fixed). Cited paths exist: decision 1 `tasks/TASK_GUIDE_T185.md:52` (line 52 is the quoted `**Depends on**: T184 ...`), 2 and 5 `../easy-brain/src/core/decisions.rs:136`, 3 the guide's AC 1, 4 `docs/design/brain-parity/user-steps.md` § 2 (the quoted sentence is line 40), 6 `CLAUDE.md` Hard-Stop Gate 1 (quoted sentence present).
+
+### Rerun
+
+- `npm test -- src/BrainView.test.jsx` (from `web/`) -> `Test Files 1 passed (1)`, `Tests 193 passed (193)`.
+- `npm run build` -> built, only the chunk-size warning as before.
+- Rust and the rest of web not rerun: no Rust or other web file changed since review 1 (full suites were green there).
+
+### Findings
+
+- **P0**, **P1**, **P2**: none.
+- **P3-1** In the Memory table at 1280 a long note name still breaks mid-word (`feedback_sma/ll_tickets.md`, shot 2-2a). It is a long file name in a narrow Note column, not a one-word label, and a name has no space to break at; acceptable, and the 375 layout shows names whole-ish (breaks at `_`).
+- **P3-2** Auto decision 5 is a record of the review-1 fixes, but its FACT cites `decisions.rs:136`, which supports only the P3-1 part of it. The path and line are real and the block is complete; the FACT is loosely matched to the decision.
+- **P3-3** The report still ends with a `Paused:` line from an earlier auto-mode check ("decision 1 (`FACT`) is a choice ... must be `DEBATED` with exactly 2 Advocates named", report 2d2863fedf88). Decision 1 (build on branch T184 while T184 waits for the owner's merge) is a forced consequence of the guide's `Depends on: T184`, and its citation has the `path:line "quoted text"` shape, but the hook's line is not cleared by anything in these commits. It is the Supervisor's call (or the hook's rerun) whether to leave it, mark decision 1 DEBATED, or let the hook rewrite it; I did not edit it.
+
+Not run: the app, leak suite, real easy-brain, tmux, claude. `verify` row left for the hook. Not merged, not pushed.
