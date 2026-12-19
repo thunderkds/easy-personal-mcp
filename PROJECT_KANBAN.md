@@ -9,7 +9,6 @@
 ## Board
 
 ### Todo
-- [ ] **T184** — Brain tab parity 1 — windows and tickets (ready tickets, Start, Send, Close, Recover, View) | implementer | C3 | Risk: High | P1 | guide `tasks/TASK_GUIDE_T184.md` (2026-12-19); Depends on none; owner request 2026-12-19 [admin] (Brain tab parity with Brain Assistant, slice 1 of 4; "work them in order"); user steps `docs/design/brain-parity/user-steps.md`; added by the Supervisor
 - [ ] **T185** — Brain tab parity 2 — brain records (Memory, Decisions by repo, Learned) | implementer | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T185.md` (2026-12-19); Depends on T184; owner request 2026-12-19 [admin] (Brain tab parity with Brain Assistant, slice 2 of 4; "work them in order"); user steps `docs/design/brain-parity/user-steps.md`; added by the Supervisor
 - [ ] **T186** — Brain tab parity 3 — settings (profile, repos, init, notices, MCP, loop, Remote Control, timer) | implementer | C3 | Risk: High | P1 | guide `tasks/TASK_GUIDE_T186.md` (2026-12-19); Depends on T185; owner request 2026-12-19 [admin] (Brain tab parity with Brain Assistant, slice 3 of 4; "work them in order"); user steps `docs/design/brain-parity/user-steps.md`; added by the Supervisor
 - [ ] **T187** — Brain tab parity 4 — chat UX (follow-ups, thinking line, one timeline by time) | implementer | C2 | Risk: Medium | P1 | guide `tasks/TASK_GUIDE_T187.md` (2026-12-19); Depends on T186; owner request 2026-12-19 [admin] (Brain tab parity with Brain Assistant, slice 4 of 4; "work them in order"); user steps `docs/design/brain-parity/user-steps.md`; added by the Supervisor
@@ -17,6 +16,7 @@
 - [ ] **T182** — The flaky page test `WorkspacesView.test.jsx` "AC4: the Confirm/Cancel plan comes after the form action buttons and gets focus" | Supervisor | C1 | Risk: Low | P3 | guide none yet; Depends on none; found by T181's reviewer in 20 full `npx vitest run` runs (failed once at `web/src/WorkspacesView.test.jsx:654-655`, `expect(plan).toHaveFocus()`; 0 of the T181 Supervisor's 10 runs); T163's class, proven by the reviewer's forced probe (a MutationObserver wait in place of `findByRole('group', { name: 'Changes' })` fails it): the focus comes from `PlanBlock`'s effect (`web/src/WorkspacesView.jsx:140`) after a fetch-driven render; likely fix a `waitFor` on the focus; see `tasks/TASK_REVIEW_T181.md` "Later ticket" and review 1 P2 1; added by the T181 Supervisor on the owner's word 2026-12-12
 
 ### In Progress
+- [ ] **T184** — Brain tab parity 1 — windows and tickets (ready tickets, Start, Send, Close, Recover, View) | implementer | C3 | Risk: High | P1 | guide `tasks/TASK_GUIDE_T184.md` (2026-12-19); Depends on none; owner request 2026-12-19 [admin] (Brain tab parity with Brain Assistant, slice 1 of 4; "work them in order"); user steps `docs/design/brain-parity/user-steps.md`; added by the Supervisor | started 2026-12-19 ([admin], nothing pushed): worktree `../wt-T184` (agent-ws), branch `T184` from `main` (`b98166a7`)
 
 ### Ready for Review
 
