@@ -44,6 +44,18 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 
 -->
 
+Mode: auto
+1. The page runs `easy-brain next` and the action commands; `next` is parsed into typed rows (rows whose repo is not in a fresh `config.json` or whose id fails `is_ticket` are dropped and counted); each action answers its printed lines, capped at 40 lines / 8 KiB, cleaned, hidden whole on a secret match, never stored; DDR-0014 amends DDR-0012 decision 1 — DEBATED: option A (Advocate 1: A plus typed `next` rows; Advocate 2: B, port `next` to file reads and drop all output; Advocate 3: C-minus, typed `next` rows and `{ok, reason}` from a closed phrase table); the owner's words "ready tickets (easy-brain next)" and "every action runs the installed easy-brain CLI" rule out B, and "parity with Brain Assistant" (`easy-brain/brain-assistant/src/worker.rs:385` `Controlled {`) favours A over C ⚠ decided for you — please review
+2. `send` passes the text as one argument after `--` into the named window, never into the brain chat; DDR-0014 amends DDR-0012 amendment rule 2 for `send` only — FACT: docs/ddr/0012-brain-page-files-only.md:69 "2. An argument list, never a shell. Free text goes on standard input, never as an argument, and never into a terminal." (`easy-brain send` has no standard-input form; all three Advocates named the conflict)
+3. One route `POST /api/brain/run` with a closed act table — RULE: rust/crates/app/src/brain_routes.rs:16 "It runs with fixed arguments, never a shell"
+4. No path of the page or the server starts the brain chat — RULE: the owner's request of 2026-12-19 ("Never auto-start the brain chat"), tasks/TASK_GUIDE_T184.md § Questions Log Q3
+5. The real run uses a copy of `~/.easy-brain` under a temp `HOME` and a fake `easy-brain` — RULE: memory/MEMORY.md "Never run the real easy-brain" (owner 2026-12-03)
+6. The implementer is spawned on `claude-opus-5-5` (C3 row of the model table), not the guide's `claude-fable-5-2` — RULE: PROJECT_SPEC.md § CLI Model Table
+7. T186's timer switch reads `unavailable` when the installed easy-brain has no `timer` command — FACT: tasks/TASK_GUIDE_T186.md § Questions Log Q1 (`easy-brain timer --help` printed "error: unrecognized subcommand 'timer'" on 2026-12-19)
+Checks: Stage 3 running (implementer on branch `T184`); tests, code-review, security-review and the real run come after it reports
+Memory: pending — the memory pass runs after the review
+Not done: merge (admin: after the auto verify pass); auto verify: not started yet; readiness incomplete: `PROJECT_SPEC.md` has no `## Readiness` section (yours)
+
 ## Evidence
 
 | Check | Result | Notes / output snippet |
@@ -68,8 +80,22 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 > **before any implementation commit exists**; if it does not (docs, templates, skill-instruction
 > text), BEFORE is the **verbatim prior content** of what changed — a quoted excerpt, not a command.
 
-**BEFORE**: [pasted timestamped command output showing the thing absent/failing, captured before the
-first implementation commit] OR [verbatim excerpt of the prior content, for non-executable changes]
+**BEFORE**: captured 2026-12-19T04:53:54Z by the implementer on the unchanged branch `T184` (49bbacb4), app built from it, started by
+`/tmp/claude-1000/s/655921467551/scratchpad/T184rig/start.sh` with `HOME` = a temp folder holding a copy of `~/.easy-brain` and
+`PATH=<rig>/bin:/usr/bin:/bin` (a fake `easy-brain` that logs its arguments):
+
+```
+2026-12-19T04:53:54Z
+GET http://127.0.0.1:38201/api/brain/next
+404
+POST http://127.0.0.1:38201/api/brain/run
+ 404
+fake log:
+(empty: the fake never ran)
+```
+
+Today's Brain tab (no Ready tickets card, windows have only Stop/Start, no Open in a terminal):
+`docs/design/brain-parity/shots/T184-before-1280.png`, `docs/design/brain-parity/shots/T184-before-375.png`.
 
 **AFTER**: [same command, post-change] OR [verbatim excerpt of the new content]
 
