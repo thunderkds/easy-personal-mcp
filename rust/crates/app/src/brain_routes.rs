@@ -706,7 +706,11 @@ impl Brain {
             return Ok(json!({"status": "no_program"}));
         }
         let said = |(status, cause): Failed| (status, cause.to_string());
-        let _one = self.one().map_err(said)?;
+        // a read waits for the run before it (at most that run's limit), where an act is refused: the page opens two parts at once
+        let _one = self
+            .run
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.list(of).map_err(said)
     }
 
@@ -2994,6 +2998,22 @@ esac"#;
         let token = request("GET", &format!("{RECORDS}?of=memory"))
             .header("host", format!("127.0.0.1:{PORT}"));
         assert_eq!(send(&app, token, "").await.0, 403, "the guard");
+    }
+
+    #[tokio::test]
+    async fn two_record_reads_at_once_both_answer_one_after_the_other() {
+        let home = Home::acts(&format!("sleep 1\n{PRINTS_LISTS}"));
+        let app = home.app();
+        let get = |of: &str| send(&app, good("GET", &format!("{RECORDS}?of={of}")), "");
+        let (memory, learned) = tokio::join!(get("memory"), get("learned"));
+        assert_eq!(
+            (memory.0, learned.0),
+            (200, 200),
+            "{} {}",
+            memory.1,
+            learned.1
+        );
+        assert_eq!(home.arg_lists().len(), 2);
     }
 
     #[tokio::test]
