@@ -83,7 +83,7 @@ describe('all files good', () => {
     const windows = await region('Windows')
     expect(windows).toHaveTextContent('As of 45 min ago')
     const rows = within(windows).getAllByRole('row').slice(1).map((r) => r.textContent)
-    expect(rows).toEqual(['kit/T1runningT1-fix3', 'mcplostnoneunknown'])
+    expect(rows).toEqual(['kit/T1runningT1-fix3Send textViewClose', 'mcplostnoneunknownSend textViewClose']) // T184: each named window has Send text, View and Close
     const restarts = within(await region('Last 10 restarts')).getAllByRole('row').slice(1)
     expect(restarts[0]).toHaveTextContent(/^kit\/T1session resumed2 h ago/)
     expect(restarts[1]).toHaveTextContent(/^mcpother3 h ago/)
@@ -101,7 +101,7 @@ describe('all files good', () => {
     await show()
     const labels = (row) => [...row.children].map((cell) => cell.getAttribute('data-label'))
     const first = async (name) => within(await region(name)).getAllByRole('row')[1]
-    expect(labels(await first('Windows'))).toEqual(['Window', 'State', 'Branch', 'Uncommitted files'])
+    expect(labels(await first('Windows'))).toEqual(['Window', 'State', 'Branch', 'Uncommitted files', 'Action']) // T184: the actions of a named window
     expect(labels(await first('Last 10 restarts'))).toEqual(['Window', 'How', 'When'])
   })
 
@@ -576,9 +576,9 @@ describe('names that look like a secret (T147, FR-147)', () => {
       }),
     )
     expect(await rows('Windows')).toEqual([
-      [NAME_HIDDEN, 'running', 'T1-fix', '3'],
-      ['kit/T1', 'running', NAME_HIDDEN, '3'],
-      ['mcp', 'lost', 'none', 'unknown'],
+      [NAME_HIDDEN, 'running', 'T1-fix', '3', ''], // T184: no action with a hidden name
+      ['kit/T1', 'running', NAME_HIDDEN, '3', 'Send textViewClose'],
+      ['mcp', 'lost', 'none', 'unknown', ''], // its repo is hidden
     ])
     expect((await rows('Last 10 restarts')).map((row) => row.slice(0, 2))).toEqual([
       [NAME_HIDDEN, 'session resumed'],
@@ -602,7 +602,7 @@ describe('the request box (T148, FR-148)', () => {
   const listed = (...list) => ({ status: 'ok', list, total: list.length })
   const failed = (status, error) => ({ ok: false, status, json: async () => ({ error }) })
   const box = () => screen.getByRole('textbox', { name: 'Request to the brain' })
-  const button = () => screen.getByRole('button', { name: /^Send/ })
+  const button = () => screen.getByRole('button', { name: 'Send' }) // T184: exact, as a window row has *Send text*
   const rows = () => [...document.querySelectorAll('.brain-request')].map((row) => row.textContent)
   const type = (value) => fireEvent.change(box(), { target: { value } })
   const enter = (over) => act(async () => fireEvent.keyDown(box(), { key: 'Enter', ...over }))
@@ -1484,7 +1484,7 @@ describe('start and stop (T150, FR-150)', () => {
     it('not known: no Start and no Stop, and why', async () => {
       await serve({ chat_runs: null })
       expect(screen.getByText('Chat: not known').parentElement).toHaveTextContent("easy-brain's config.json or this computer's processes cannot be read")
-      expect(screen.queryByRole('button', { name: /chat/i })).toBeNull()
+      expect(screen.queryByRole('button', { name: /^(Start chat|Stop chat|Open the brain chat)$/ })).toBeNull() // T184: View chat is no start
     })
 
     it('with no program the button is off, with the reason', async () => {
@@ -1514,7 +1514,7 @@ describe('start and stop (T150, FR-150)', () => {
       expect(server.posts()).toEqual([['/api/brain/window', { window: 'kit/T1', started: 1764800000, run: false, confirmed: true }]])
       expect(screen.getByText('kit/T1 is stopped.')).toHaveFocus()
       expect(row(/kit\/T1/)).toHaveTextContent('stopped by you')
-      expect(within(row(/kit\/T1/)).getByRole('button')).toHaveAccessibleName('Start kit/T1')
+      expect(within(row(/kit\/T1/)).getByRole('button', { name: /^(Start|Stop) / })).toHaveAccessibleName('Start kit/T1') // T184: Send text, View and Close stand beside it
     })
 
     it('that was stopped goes on after a confirmation', async () => {
@@ -1600,7 +1600,7 @@ describe('start and stop (T150, FR-150)', () => {
         one({ name: 'kit/T4', state: 'ended' }),
         one({ name: 'kit/T5', state: 'stopped', started: null }),
       ])
-      expect(within(await region('Windows')).queryByRole('button')).toBeNull()
+      expect(within(await region('Windows')).queryByRole('button', { name: /^(Stop|Start) / })).toBeNull() // T184: Send text, View and Close stand there too
     })
 
     it('is not started while the brain is paused, with the reason; it can still be stopped', async () => {
@@ -1754,7 +1754,7 @@ describe('ready tickets and window actions (T184, FR-161)', () => {
     const ask = screen.getByRole('group', { name: 'Send this text to kit/T1?' })
     expect(ask.querySelector('pre')).toHaveTextContent('go on and on')
     expect(ask).toHaveTextContent('easy-brain types it into window kit/T1')
-    await confirm('Send')
+    await confirm('Send text')
     expect(server.posts()).toEqual([['/api/brain/run', { act: 'send', repo: 'kit', ticket: 'T1', text: 'go on\nand on', confirmed: true }]])
     expect(within(windows()).getByRole('status')).toHaveTextContent('did it')
   })
@@ -1816,7 +1816,7 @@ describe('ready tickets and window actions (T184, FR-161)', () => {
     await press('Send text to kit/T1')
     fireEvent.change(screen.getByLabelText('Text for kit/T1'), { target: { value: 'x' } })
     await press('Review')
-    await confirm('Send')
+    await confirm('Send text')
     expect(server.posts()).toHaveLength(7)
     expect(server.f.mock.calls.some(([p]) => p === '/api/brain/chat')).toBe(false)
   })

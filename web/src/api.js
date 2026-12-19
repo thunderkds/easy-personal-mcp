@@ -76,6 +76,12 @@ export const runBrainChat = (run) => sendJson('POST', '/api/brain/chat', { run, 
 /** Start or stop one window of easy-brain (FR-150; the caller has shown the confirm step): `name` and `started` are what the owner saw. Answers `{state}`, read again from easy-brain's file; a failure throws with the server's words. */
 export const runBrainWindow = ({ name, started }, run) => sendJson('POST', '/api/brain/window', { window: name, started, run, confirmed: true })
 
+/** The ready, held and lost tickets that `easy-brain next` prints (T184, FR-161): `{status, ready, held, lost, errors, unread, cut}`, or `{status: 'no_program'}`. */
+export const brainNext = () => getJson('/api/brain/next')
+
+/** Run one act of easy-brain (T184, FR-161; the caller has shown the confirm step where one is needed): `act` is one of start, send, close, view, recover, view_chat, shell, and `fields` its repo, ticket and text. Answers `{ok, lines, cut, hidden}`; a refusal throws with the server's words. */
+export const runBrain = (act, fields = {}) => sendJson('POST', '/api/brain/run', { act, ...fields, confirmed: true })
+
 /** Answer bridge (FR-113). The accounts with their bridge state and the exact entry text, or null when the server has no such route (404: the Python server). */
 export async function getHooks() {
   const response = await fetch('/api/hooks', { headers: { 'X-Dashboard-Token': readToken() } })

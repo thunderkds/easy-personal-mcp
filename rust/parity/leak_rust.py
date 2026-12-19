@@ -128,7 +128,11 @@ BRAIN_PATTERNS = {
     "note_stderr": "LEAKCANARY-note-stderr-{t}",
 }
 BRAIN_QUESTION = {"brain_question", "brain_option", "brain_command", "brain_own_words"}
-BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo", "brain_request", "brain_answer"} | BRAIN_QUESTION
+BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo", "brain_request", "brain_answer", "brain_last"} | BRAIN_QUESTION  # T184: `loop.json` `last`
+# T184 (FR-161, DDR-0014): what easy-brain prints for `next` and an act is on the guarded `/api/brain/next` and `/api/brain/run` answers
+# (labels start with `BRAIN_SAID`), secret-checked, and nowhere else.
+BRAIN_SAID = "brain printed: "
+BRAIN_PRINTED = {"brain_stdout", "brain_stderr"}
 # T103 (FR-115, DDR-0006): strings of an app session. They may appear on the guarded `/api/app-sessions` answers (positive
 # control, labels start with `SESSION_OK`) and nowhere else: not in the store, a log, MCP, the CLI, `/api/alerts`, `/api/live`.
 SESSION_OK = "sessions guarded: "
@@ -292,6 +296,8 @@ API_CALLS: dict[str, list[str]] = {
     "/api/brain/window": [""],  # T150: likewise
     "/api/brain/request": [""],  # T148: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
     "/api/brain/state": [""],  # T144: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `brain()`
+    "/api/brain/next": [],  # T184: asked by `brain()`, which plants the fake easy-brain that it runs
+    "/api/brain/run": [""],  # T184: asked literally with GET (the 405); the POST is in `brain()`
     "/api/note": [""],  # T164: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `note()`
     "/api/repos/addons": ["", "?workspace=acme&repo_no=0", "?workspace=acme&repo_no=9", "?workspace=nope&repo_no=0", "?workspace=acme&repo_no=-1"],  # T175: read only (its `.mcp.json`); the POST is in WRITE_CALLS / GUARD_CALLS, refused only, so the fake `claude` never runs it
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
@@ -1830,7 +1836,7 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
     status, blob = request(port, "GET", "/api/brain", base)
     run.add(f"{BRAIN_OK}secret names -> {status}", blob)
     found, marks = {name for name, _ in run.b143.find(blob)}, as_text(blob).count('{"hidden":true}')
-    good = status == 200 and found == {"brain_report", "brain_line", "brain_repo", "brain_request", "brain_answer"} | BRAIN_QUESTION and marks == 9  # T148: 2 in the requests; T149: 1 answer
+    good = status == 200 and found == {"brain_report", "brain_line", "brain_repo", "brain_request", "brain_answer", "brain_last"} | BRAIN_QUESTION and marks == 9  # T148: 2 in the requests; T149: 1 answer
     checks.append(f"check T147 brain answer, secret names  {'ok' if good else 'FAILED'} (status {status}, {marks} marks, {sorted(found)})")
     plant_brain(run, v["brain_report"])  # later children find the plain report
     # T144 (FR-144): the switch runs the program of this run's home folder, which prints both canaries; no answer holds them.
@@ -1921,6 +1927,19 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
     checkpoint.write_bytes(planted)
     for state in ("stopped", "running"):
         (run.nowhere / f"brain-{state}.json").unlink()
+    # T184 (FR-161, DDR-0014): `next` and an act show what easy-brain printed, on their own answers only; a line with a secret hides all
+    for label, method, route, body, tail, want in (
+        ("next", "GET", "/api/brain/next", None, "exit 1", BRAIN_PRINTED - {"brain_stdout"}),  # a line in no section is not shown
+        ("recover", "POST", "/api/brain/run", b'{"act":"recover","confirmed":true}', "exit 0", BRAIN_PRINTED),
+        ("recover with a secret", "POST", "/api/brain/run", b'{"act":"recover","confirmed":true}', f"echo {v['brain_secret']}", set()),
+    ):
+        fake.write_text(script + tail + "\n")
+        status, blob = request(port, method, route, base, body)
+        run.add(f"{BRAIN_SAID}{label} -> {status}", blob)
+        found = {name for name, _ in run.b143.find(blob)}
+        checks.append(f"check T184 brain {label}  {'ok' if status == 200 and found == want else 'FAILED'} (status {status}, {sorted(found)})")
+    good = (run.nowhere / "brain-argv").read_text().endswith(f"resume {name}\n" + "next\n" + "recover\n" * 2)
+    checks.append(f"check T184 the fake easy-brain ran next and recover only  {'ok' if good else 'FAILED'}")
     fake.unlink()
 
 
@@ -1957,7 +1976,7 @@ def brain_scan(run: "Run") -> tuple[list[str], list[str]]:
     hits = []
     for surfaces in (run.out, run.live_only):
         for label, blob in surfaces.items():
-            allowed = BRAIN_SHOWN if label.startswith(BRAIN_OK) else set()
+            allowed = BRAIN_SHOWN if label.startswith(BRAIN_OK) else BRAIN_PRINTED if label.startswith(BRAIN_SAID) else set()
             text = as_text(blob)
             for name, value in run.b143.values.items():
                 if name in allowed:

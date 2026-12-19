@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { addBrainRequest, answerBrainQuestion, getJson, runBrainChat, runBrainWindow, turnBrain } from './api.js'
+import { addBrainRequest, answerBrainQuestion, brainNext, getJson, runBrain, runBrainChat, runBrainWindow, turnBrain } from './api.js'
 import { ChatLog } from './ChatFrame.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
@@ -88,6 +88,22 @@ function loopLine({ status, at, stopped, running }) {
 }
 
 const NO_PROGRAM = 'easy-brain was not found on the PATH, in ~/.cargo/bin or in ~/.local/bin.'
+
+/** The loop's last turn from loop.json (T184): when, and its last line; null when loop.json gives no data (the Windows card says why). */
+function lastTurn({ status, at, stopped, last }) {
+  if (status !== 'ok') return null
+  const line = last == null ? '' : last.hidden ? ': last line hidden: it looks like it holds a secret' : `: ${last}`
+  return stopped ? `The loop has not run since ${when(at)}${line}` : `Last loop turn ${when(at)}${line}`
+}
+
+/** Under the header (T184): whether a brain chat runs, as the tab works without one, and the loop's last turn. The page never starts the chat. */
+function LoopNow({ data }) {
+  const { chat_runs: runs, loop } = data
+  const turn = lastTurn(loop)
+  const noChat = runs === false && `No brain chat runs — ${loop.status === 'ok' && loop.stopped === false ? 'the loop runs as code' : 'nothing runs the loop'}.`
+  if (!noChat && !turn) return null
+  return <p className="muted brain-now">{[noChat, turn].filter(Boolean).join(' ')}</p>
+}
 
 /** Why the switch cannot be used, or null. */
 function noSwitch({ program, config }) {
@@ -1042,6 +1058,197 @@ function NeedsYou({ data, reread }) {
   )
 }
 
+/**
+ * One act of easy-brain (T184, FR-161): `run(act, fields)` makes the one call of `POST /api/brain/run`, then `after()`. `said` is what came of
+ * it, for `Said`. A second call while one is out does nothing.
+ */
+function useAct(after) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState(null) // {answer} or {error}
+  const going = useRef(false)
+  const run = async (act, fields = {}) => {
+    if (going.current) return
+    going.current = true
+    setBusy(true)
+    setSaid(null)
+    try {
+      setSaid({ answer: await runBrain(act, fields) })
+    } catch (e) {
+      setSaid({ error: e.status && e.status !== 500 ? `Could not run it: ${e.message}` : 'It is not known whether it ran: the app did not answer. Look at its state before you try again.' })
+    }
+    going.current = false
+    setBusy(false)
+    after?.()
+  }
+  return { busy, said, run, clear: () => setSaid(null) }
+}
+
+/** What easy-brain printed for one act, or why it did not run: a live region under the control that ran it. Text only, never stored. */
+function Said({ said }) {
+  const line = useRef(null)
+  useEffect(() => {
+    if (said && document.activeElement === document.body) line.current?.focus() // the confirm step had the focus
+  }, [said])
+  if (!said) return null
+  const { answer, error } = said
+  const head = error ?? (answer.hidden ? 'What easy-brain printed is hidden: it looks like it holds a secret.' : answer.ok ? 'easy-brain did it' : 'easy-brain did not do it')
+  const lines = !error && !answer.hidden && answer.lines?.length > 0 ? answer.lines : null
+  return (
+    <div ref={line} tabIndex={-1} role="status" className={error || !answer.ok ? 'brain-said field-error' : 'brain-said'}>
+      <span>{lines ? `${head}: ` : head === error ? head : `${head}.`}</span>
+      {lines && <pre className="plan brain-lines">{lines.join('\n')}</pre>}
+      {answer?.cut && <p className="footnote">More lines were printed than are shown.</p>}
+    </div>
+  )
+}
+
+/** `{repo, ticket}` of a window or a ticket row for `runBrain`: no ticket field for a window with none. */
+const target = (repo, ticket) => (ticket == null ? { repo } : { repo, ticket })
+const named = (...parts) => !parts.some((part) => part?.hidden)
+const Title = ({ value }) => (value?.hidden ? <span className="muted">Title hidden: it looks like it holds a secret</span> : value)
+
+/**
+ * Ready tickets (T184, FR-161): what `easy-brain next` prints, read when the page opens, after each act and on *Read again*: ready tickets with
+ * *Start*, held ones with why, lost ones with *Recover*. Start and Recover ask first. It never starts the brain chat.
+ */
+function Tickets({ data, reread }) {
+  const [next, setNext] = useState({ status: 'loading' })
+  const [asked, setAsked] = useState(null) // {row} for a start, {recover: true}
+  const [first, setFirst] = useState('')
+  const read = useRef(null)
+  read.current = () => brainNext().then(setNext, (e) => setNext({ status: 'error', message: e.message }))
+  useEffect(() => {
+    read.current()
+  }, [])
+  const { busy, said, run, clear } = useAct(() => {
+    read.current()
+    reread()
+  })
+  const off = !data.program
+  const go = async () => {
+    const { row } = asked
+    const text = first.trim() === '' ? {} : { text: first }
+    setAsked(null)
+    setFirst('')
+    await (row ? run('start', { ...target(row.repo, row.id), ...text }) : run('recover'))
+  }
+  const ask = (next) => {
+    clear()
+    setAsked(next)
+  }
+  const ok = next.status === 'ok' && Array.isArray(next.ready)
+  const { ready = [], held = [], lost = [], errors = [], unread = 0, cut = false } = ok ? next : {}
+  return (
+    <section className="card brain-tickets" aria-labelledby="brain-tickets">
+      <h2 id="brain-tickets" tabIndex={-1}>
+        Ready tickets
+      </h2>
+      {asked && (
+        <Ask
+          title={asked.row ? `Start ${asked.row.id} in ${asked.row.repo}?` : 'Recover lost windows?'}
+          action="Do it"
+          doing="Running…"
+          busy={busy}
+          onGo={go}
+          onCancel={() => setAsked(null)}
+        >
+          {asked.row ? (
+            <>
+              <p>
+                Runs <code>{`easy-brain start --ticket=${asked.row.id} -- ${asked.row.repo}`}</code>: a window opens for the ticket in its own worktree, and the
+                window shows in a terminal.
+              </p>
+              <label className="field">
+                First message (optional)
+                <textarea rows={2} value={first} onChange={(e) => setFirst(e.target.value)} />
+              </label>
+            </>
+          ) : (
+            <p>
+              Runs <code>easy-brain recover</code>: it reopens each window the last loop turn saw running and that is lost now, with its session.
+            </p>
+          )}
+        </Ask>
+      )}
+      <Said said={said} />
+      {next.status === 'loading' && <p className="muted">Reading easy-brain next…</p>}
+      {next.status === 'no_program' && <p className="muted">{NO_PROGRAM}</p>}
+      {Object.hasOwn(NO_DATA, next.status) && <p className="muted">{why(next.status)[1]('config.json')}</p>}
+      {!ok && !['loading', 'no_program', ...Object.keys(NO_DATA)].includes(next.status) && (
+        <p className="field-error">{`Could not read the ready tickets${next.message ? `: ${next.message}` : '.'}`}</p>
+      )}
+      {ok && ready.length === 0 && (
+        <p>
+          No ticket is ready. Tickets come from the boards of the registered repos. To register a repo, run <code>easy-brain repo add &lt;folder&gt;</code> in a terminal.
+        </p>
+      )}
+      {ready.length > 0 && (
+        <Table
+          head={['Ticket', 'Priority', 'Repo', 'Title', 'Action']}
+          keys={ready.map((r, i) => (named(r.repo, r.id) ? `${r.repo}/${r.id}` : `#${i}`))}
+          rows={ready.map((r) => [
+            <Name value={r.id} />,
+            r.priority === null ? '—' : `P${r.priority}`,
+            <Name value={r.repo} />,
+            <Title value={r.title} />,
+            named(r.repo, r.id) && (
+              <button type="button" aria-label={`Start ${r.id} in ${r.repo}`} disabled={off || busy} onClick={() => ask({ row: r })}>
+                Start
+              </button>
+            ),
+          ])}
+        />
+      )}
+      {held.length > 0 && (
+        <>
+          <h3>Held</h3>
+          <ul className="brain-held">
+            {held.map((r, i) => (
+              <li key={i}>
+                <Name value={r.repo} /> <Name value={r.id} /> <Title value={r.title} />
+                {' — '}
+                {r.why?.hidden ? <span className="muted">why hidden: it looks like it holds a secret</span> : r.why}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {lost.length > 0 && (
+        <>
+          <h3>Lost</h3>
+          <p className="muted">In Progress, with no running window.</p>
+          <ul className="brain-held">
+            {lost.map((r, i) => (
+              <li key={i}>
+                <Name value={r.repo} /> <Name value={r.id} /> <Title value={r.title} />
+              </li>
+            ))}
+          </ul>
+          <div className="actions">
+            <button type="button" disabled={off || busy} onClick={() => ask({ recover: true })}>
+              Recover
+            </button>
+          </div>
+        </>
+      )}
+      {errors.map((line, i) => (
+        <p key={i} className="muted">
+          {line?.hidden ? 'A line of easy-brain hidden: it looks like it holds a secret' : line}
+        </p>
+      ))}
+      {unread > 0 && <p className="footnote">{`${unread} ${unread === 1 ? 'line' : 'lines'} of easy-brain next could not be read.`}</p>}
+      {cut && <p className="footnote">easy-brain next printed more than is shown.</p>}
+      {ok && (
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={() => read.current()}>
+            Read again
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
 const STATE_CHIP = { running: 'chip chip-ok', lost: 'chip chip-attention' }
 const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window replaced' }
 
@@ -1124,7 +1331,8 @@ function windowOver(asked, { status, windows }) {
 
 /**
  * The windows of the last loop turn, and Stop or Start in the row of one (T150, FR-150): one confirm step at a time, above the table, then one
- * call that runs the installed `easy-brain stop` or `resume` for that window.
+ * call that runs the installed `easy-brain stop` or `resume` for that window. T184 (FR-161): each named window also has *Send text* (typed, then
+ * shown whole in its confirm step), *View* and *Close* (asks first, careful), and *Open in a terminal* has *View chat* and *Shell*.
  */
 function Windows({ data, reread }) {
   const { checkpoint, config, program } = data
@@ -1132,8 +1340,11 @@ function Windows({ data, reread }) {
   const [asked, setAsked] = useState(null) // the window as it stood at the click, and `at`
   const [said, setSaid] = useState(null) // {text, bad}: what came of the last one
   const [busy, setBusy] = useState(false)
+  const [other, setOther] = useState(null) // T184: {send: w, text, review} or {close: w}
+  const acting = useAct(reread)
   const opener = useRef(null)
   const line = useRef(null)
+  const typing = useRef(null)
   const id = useId()
 
   const ended = asked && !busy ? windowOver(asked, checkpoint) : null
@@ -1145,6 +1356,9 @@ function Windows({ data, reread }) {
   useEffect(() => {
     if (said && document.activeElement === document.body) line.current?.focus() // the confirm step had the focus
   }, [said])
+  useEffect(() => {
+    if (other?.send && !other.review) typing.current?.focus()
+  }, [other])
 
   const act = asked && WINDOW_ACT[asked.state]
   const go = async () => {
@@ -1161,7 +1375,21 @@ function Windows({ data, reread }) {
   }
   const cancel = () => {
     setAsked(null)
+    setOther(null)
     opener.current?.focus()
+  }
+  /** Opens a step of T184 for the button `e.currentTarget`; the last line of either kind goes. */
+  const open = (e, step) => {
+    opener.current = e.currentTarget
+    setSaid(null)
+    acting.clear()
+    setAsked(null)
+    setOther(step)
+  }
+  const run = (actName, fields) => {
+    setSaid(null)
+    setOther(null)
+    acting.run(actName, fields)
   }
 
   const acts = windows.map(windowAct)
@@ -1169,6 +1397,10 @@ function Windows({ data, reread }) {
   const off = (a) => !program || (a.run && paused)
   const reason = !program ? NO_PROGRAM : paused ? 'The brain is paused: press Resume first.' : null
   const files = (asked && windows.find((w) => w.name === asked.name)) ?? asked
+  const named = windows.map((w) => ![w.name, w.repo, w.ticket].some((part) => part?.hidden))
+  const anyAction = acts.some(Boolean) || named.some(Boolean)
+  const busyAny = busy || acting.busy
+  const chars = Array.from(other?.text ?? '').length
   return (
     <section className="card" aria-labelledby="brain-windows">
       <h2 id="brain-windows">Windows</h2>
@@ -1184,39 +1416,102 @@ function Windows({ data, reread }) {
           <p>{act.text}</p>
         </Ask>
       )}
+      {other?.close && (
+        <Ask title={`Close ${other.close.name}?`} action="Do it" doing="Closing…" careful busy={acting.busy} onGo={() => run('close', target(other.close.repo, other.close.ticket))} onCancel={cancel}>
+          <p>
+            Runs <code>easy-brain close</code>: the window closes; its files and session stay, and its slot is free. Only <em>Start</em> on a ticket opens it again.
+          </p>
+        </Ask>
+      )}
+      {other?.send && !other.review && (
+        <div className="card brain-confirm" role="group" aria-labelledby={`${id}-send`} onKeyDown={(e) => e.key === 'Escape' && cancel()}>
+          <h2 id={`${id}-send`}>{`Send text to ${other.send.name}`}</h2>
+          <label className="field">
+            {`Text for ${other.send.name}`}
+            <textarea ref={typing} rows={3} value={other.text} onChange={(e) => setOther({ ...other, text: e.target.value })} />
+          </label>
+          <Count count={chars} />
+          <div className="actions">
+            <button type="button" className="primary" disabled={other.text.trim() === '' || chars > MAX_CHARS} onClick={() => setOther({ ...other, review: true })}>
+              Review
+            </button>
+            <button type="button" onClick={cancel}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {other?.send && other.review && (
+        <Ask title={`Send this text to ${other.send.name}?`} action="Send text" doing="Sending…" careful busy={acting.busy} onGo={() => run('send', { ...target(other.send.repo, other.send.ticket), text: other.text })} onCancel={cancel}>
+          <p>{`easy-brain types it into window ${other.send.name}, then Enter. It never goes to the brain chat.`}</p>
+          <pre className="plan">{other.text}</pre>
+        </Ask>
+      )}
+      <Said said={acting.said} />
+      <div className="brain-terminal">
+        <h3>Open in a terminal</h3>
+        <p className="muted">Each opens a terminal on this computer. View chat shows easy-brain&apos;s refusal when no brain chat runs.</p>
+        <div className="actions">
+          <button type="button" disabled={!program || busyAny} onClick={() => run('view_chat')}>
+            View chat
+          </button>
+          <button type="button" disabled={!program || busyAny} onClick={() => run('shell')}>
+            Shell
+          </button>
+        </div>
+      </div>
       {status !== 'ok' && <p className="muted">{why(status)[1]('checkpoint.json')}</p>}
       {status === 'ok' && <p className="muted">As of {when(at)}</p>}
-      {status === 'ok' && windows.length === 0 && <p className="muted">No window was open.</p>}
-      {reason && acts.some(Boolean) && (
+      {status === 'ok' && windows.length === 0 && <p className="muted">No session window runs.</p>}
+      {reason && anyAction && (
         <p id={id} className="muted">
           {reason}
         </p>
       )}
       {windows.length > 0 && (
         <Table
-          head={['Window', 'State', 'Branch', 'Uncommitted files', ...(acts.some(Boolean) ? ['Action'] : [])]}
+          head={['Window', 'State', 'Branch', 'Uncommitted files', ...(anyAction ? ['Action'] : [])]}
           keys={windows.map((w, i) => (w.name.hidden ? `#${i}` : w.name))}
           rows={windows.map((w, i) => [
             <Name value={w.name} />,
             <span className={STATE_CHIP[w.state] ?? 'chip'}>{STATE_WORD[w.state] ?? w.state}</span>,
             <Name value={w.branch ?? 'none'} />,
             w.uncommitted ?? 'unknown',
-            ...(acts.some(Boolean)
+            ...(anyAction
               ? [
-                  acts[i] && (
-                    <button
-                      type="button"
-                      aria-label={`${acts[i].action} ${w.name}`}
-                      aria-describedby={off(acts[i]) ? id : undefined}
-                      disabled={busy || off(acts[i])}
-                      onClick={(e) => {
-                        opener.current = e.currentTarget
-                        setSaid(null)
-                        setAsked({ ...w, at })
-                      }}
-                    >
-                      {acts[i].action}
-                    </button>
+                  (acts[i] || named[i]) && (
+                  <div className="brain-acts">
+                    {acts[i] && (
+                      <button
+                        type="button"
+                        aria-label={`${acts[i].action} ${w.name}`}
+                        aria-describedby={off(acts[i]) ? id : undefined}
+                        disabled={busyAny || off(acts[i])}
+                        onClick={(e) => {
+                          opener.current = e.currentTarget
+                          setSaid(null)
+                          acting.clear()
+                          setOther(null)
+                          setAsked({ ...w, at })
+                        }}
+                      >
+                        {acts[i].action}
+                      </button>
+                    )}
+                    {named[i] && (
+                      <>
+                        <button type="button" aria-label={`Send text to ${w.name}`} disabled={!program || busyAny} onClick={(e) => open(e, { send: w, text: '' })}>
+                          Send text
+                        </button>
+                        <button type="button" aria-label={`View ${w.name}`} disabled={!program || busyAny} onClick={() => run('view', target(w.repo, w.ticket))}>
+                          View
+                        </button>
+                        <button type="button" aria-label={`Close ${w.name}`} disabled={!program || busyAny} onClick={(e) => open(e, { close: w })}>
+                          Close
+                        </button>
+                      </>
+                    )}
+                  </div>
                   ),
                 ]
               : []),
@@ -1265,6 +1560,7 @@ function Status({ data, repos, reread, onOpen }) {
     <section className="card brain-status" aria-label="Brain">
       <Switch data={data} reread={reread} />
       <Chat data={data} reread={reread} onOpen={onOpen} />
+      <LoopNow data={data} />
       <div className="actions brain-links">
         <button type="button" onClick={() => jump('brain-me')}>{`Needs me: ${waitingCount(data, repos)}`}</button>
         <button type="button" onClick={() => jump('brain-report')}>
@@ -1290,6 +1586,7 @@ function Page({ data, head, reread, onOpenSession }) {
         <BrainChat data={data} reread={reread} />
       </First>
       <NeedsMe data={data} repos={repos} />
+      <Tickets data={data} reread={reread} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={repos} />
       </Card>

@@ -1,16 +1,21 @@
 //! What the Brain page shows of easy-brain (T143, FR-142, FR-143, DDR-0012): four files of `~/.easy-brain/` and its folders
 //! `requests/` (T148, FR-148) and `questions/` (T149, FR-149) in format `v` 1 (easy-brain `docs/format.md`), read anew for each call. **The eighth exception of NFR-002**: the answer is the only place
 //! the report, window, branch and repo names, the text and answer of a request, and the texts of a question go, and a name that looks like a secret is only a mark there (T147, FR-147).
-//! Nothing is written, no program runs, and no other file there is opened.
+//! Nothing is written, no program runs here, and no other file there is opened.
 //!
 //! The folder and each file are opened without following a symlink and judged on the open handle (a real folder, a regular
 //! file, owned by this user), so a file replaced during the read is read whole, old or new. Each file answers on its own:
 //! `ok`, `missing`, `unsupported` (`v` is another version) or `unreadable` (the open rules, the size cap, not JSON, or a
 //! field the format requires is missing or of another type). A field the page does not show is never looked at, so session
-//! ids, folders, commits, `loop.json` `last`, a request's `taken_by` and a question's `window` cannot reach the answer.
+//! ids, folders, commits, a request's `taken_by` and a question's `window` cannot reach the answer. `loop.json` `last` (at most
+//! 200 characters, a mark when it looks like a secret) and `every` are read since T184 (FR-161).
 //!
 //! [`takes_aim`] and [`window_state`] (T150, FR-150) read one window for a start or a stop, and [`chat_program`] the name of the
 //! chat's program, which is only compared with the processes that run.
+//!
+//! T184 (FR-161, DDR-0014): [`next_rows`] turns what `easy-brain next` printed into typed rows, and [`said_lines`] the lines an
+//! action printed into what the page shows; both under the same secret check. [`repo_names`] and [`has_window`] read the
+//! files anew for the checks of an action.
 
 use crate::board::read_capped;
 use crate::live::{clean_block, hidden};
@@ -33,6 +38,11 @@ const MAX_RESTARTS: usize = 10;
 const MAX_REPORT_CHARS: usize = 4_000;
 /// A longer name is cut; easy-brain's names are folder names and git refs.
 const MAX_NAME_CHARS: usize = 300;
+/// `loop.json` `last` is at most this long (easy-brain `docs/format.md`).
+const MAX_LAST_CHARS: usize = 200;
+/// The lines an action printed, and their characters, that the page gets (FR-161).
+const MAX_SAID_LINES: usize = 40;
+const MAX_SAID_CHARS: usize = 8 * 1024;
 /// easy-brain's own rule: two turns of `/loop 5m`.
 const STOPPED_AFTER_S: i64 = 600;
 /// The file can be written just after the caller took `now`; a time further ahead than this is a wrong clock.
@@ -66,7 +76,8 @@ pub enum Bad {
 }
 
 impl Bad {
-    fn json(self) -> Value {
+    /// `{"status": ...}`, as each part of the read says it.
+    pub fn json(self) -> Value {
         json!({"status": match self {
             Bad::Missing => "missing",
             Bad::Unsupported => "unsupported",
@@ -228,18 +239,38 @@ fn config(data: &Map<String, Value>) -> Read1<Value> {
     Ok(json!({"status": "ok", "state": state, "repos": repos, "repos_total": all.len()}))
 }
 
-/// `stopped` is null when the time lies ahead of the clock: then nobody knows, and it never reads as fresh.
+/// `stopped` is null when the time lies ahead of the clock: then nobody knows, and it never reads as fresh. After two intervals
+/// when `every` is known, else after [`STOPPED_AFTER_S`]. `last` and `every` are optional here: an older easy-brain wrote none.
 fn heartbeat(data: &Map<String, Value>, now_micros: i64) -> Read1<Value> {
     let at = field(data, "at", time)?;
     let age = now_micros.saturating_sub(at.as_microsecond());
-    let stopped = (age >= -AHEAD_S * 1_000_000).then_some(age > STOPPED_AFTER_S * 1_000_000);
+    let every = data.get("every").and_then(Value::as_u64);
+    let after = every.filter(|&e| e > 0).map_or(STOPPED_AFTER_S, |e| {
+        i64::try_from(e.saturating_mul(2)).unwrap_or(i64::MAX / 1_000_000)
+    });
+    let stopped = (age >= -AHEAD_S * 1_000_000).then_some(age > after.saturating_mul(1_000_000));
     Ok(json!({
         "status": "ok",
         "at": at.to_string(),
         "stopped": stopped,
         "running": field(data, "running", nullable(Value::as_u64))?,
         "waiting": field(data, "waiting", Value::as_u64)?,
+        "last": data.get("last").and_then(Value::as_str).map(last_line),
+        "every": every,
     }))
+}
+
+/// The loop's last line: at most [`MAX_LAST_CHARS`], or the mark when it looks like a secret.
+fn last_line(text: &str) -> Value {
+    if secret_block(text) {
+        return json!({"hidden": true});
+    }
+    Value::from(
+        visible(text)
+            .chars()
+            .take(MAX_LAST_CHARS)
+            .collect::<String>(),
+    )
 }
 
 fn checkpoint(data: &Map<String, Value>) -> Read1<Value> {
@@ -800,8 +831,8 @@ fn window_now(home: Option<&Path>, wanted: &str) -> Read1<Option<Map<String, Val
         .cloned())
 }
 
-/// easy-brain's own rule for a ticket's ID.
-fn is_ticket(id: &str) -> bool {
+/// easy-brain's own rule for a ticket's ID (`is_ticket_id` in its `src/core/worktree.rs`).
+pub fn is_ticket(id: &str) -> bool {
     id.starts_with(|c: char| c.is_ascii_alphanumeric())
         && id
             .bytes()
@@ -883,6 +914,117 @@ pub fn chat_program(home: Option<&Path>) -> Option<String> {
             file.to_str().map(String::from)
         }
     }
+}
+
+/// The names of the registered repos, as `config.json` holds them now (T184).
+pub fn repo_names(home: Option<&Path>) -> Result<Vec<String>, Bad> {
+    let me = me();
+    let config = object(&open_folder(home, me)?, "config.json", me)?;
+    let repos = field(&config, "repos", Value::as_array)?;
+    Ok(repos
+        .iter()
+        .filter_map(|repo| repo["name"].as_str().map(String::from))
+        .collect())
+}
+
+/// Whether `checkpoint.json` now has window `name` (T184).
+pub fn has_window(home: Option<&Path>, name: &str) -> Result<bool, Bad> {
+    window_now(home, name).map(|window| window.is_some())
+}
+
+/// A text of easy-brain on one line, or the mark when it looks like a secret.
+fn checked(text: &str) -> Value {
+    if secret_block(text) {
+        json!({"hidden": true})
+    } else {
+        Value::from(
+            visible(text)
+                .chars()
+                .take(MAX_NAME_CHARS)
+                .collect::<String>(),
+        )
+    }
+}
+
+/// What easy-brain `next` printed (`show_next` in its `src/surfaces/cli.rs`) as `{status, ready, held, lost, errors, unread,
+/// cut}`. A row whose repo is not in `repos` (a fresh read of `config.json`) or whose id is no ticket id, or a line that is no
+/// row of its section, is dropped and counted in `unread`. Each name, title, why and error line is [`checked`]. `cut`: the
+/// output was longer than what was kept, or a list longer than [`MAX_LIST`].
+pub fn next_rows(out: &str, err: &str, cut: bool, repos: &[String]) -> Value {
+    let (mut ready, mut held, mut lost, mut errors) = (vec![], vec![], vec![], vec![]);
+    let (mut unread, mut more) = (0, false);
+    let mut section = "";
+    for line in out.lines() {
+        if line.trim().is_empty() || (section == "ready:" && line == "(nothing)") {
+            continue;
+        }
+        if line.starts_with("lost: unknown") {
+            errors.push(checked(line));
+            continue;
+        }
+        if !line.starts_with(' ') && line.ends_with(':') {
+            section = line;
+            continue;
+        }
+        let parts: Vec<&str> = line
+            .splitn(if section == "ready:" { 4 } else { 3 }, "  ")
+            .collect();
+        let known = |repo: &str, id: &str| repos.iter().any(|r| r == repo) && is_ticket(id);
+        let row = match (section, parts.as_slice()) {
+            ("ready:", [p, repo, id, title]) if known(repo, id) => p.strip_prefix('P').map(|p| {
+                (&mut ready, json!({"priority": p.parse::<u64>().ok(), "repo": checked(repo), "id": checked(id), "title": checked(title)}))
+            }),
+            ("held:", [repo, id, rest]) if known(repo, id) => rest.rsplit_once(" -- ").map(|(title, why)| {
+                (&mut held, json!({"repo": checked(repo), "id": checked(id), "title": checked(title), "why": checked(why)}))
+            }),
+            ("lost:", [repo, id, rest]) if known(repo, id) => {
+                let title = rest.split_once(" -- In Progress with no running window").map(|(title, _)| title);
+                title.map(|title| (&mut lost, json!({"repo": checked(repo), "id": checked(id), "title": checked(title)})))
+            }
+            ("ready:" | "held:" | "lost:", _) => None,
+            _ => continue, // `boards (last updated):` and any later section: not shown
+        };
+        match row {
+            Some((list, row)) if list.len() < MAX_LIST => list.push(row),
+            Some(_) => more = true,
+            None => unread += 1,
+        }
+    }
+    for line in err.lines().filter(|line| !line.trim().is_empty()) {
+        if errors.len() < MAX_LIST {
+            errors.push(checked(line));
+        } else {
+            more = true;
+        }
+    }
+    json!({"status": "ok", "ready": ready, "held": held, "lost": lost, "errors": errors, "unread": unread, "cut": cut || more})
+}
+
+/// The lines an action printed, standard output and error together, as the page shows them: at most [`MAX_SAID_LINES`] lines
+/// and [`MAX_SAID_CHARS`] characters, hidden characters as visible escapes, and `{lines: null, hidden: true}` when any line
+/// looks like a secret (FR-147's rule). `more`: the program printed more than was kept.
+pub fn said_lines(bytes: &[u8], more: bool) -> Value {
+    let text = String::from_utf8_lossy(bytes);
+    if secret_block(&text) || text.lines().any(secret) {
+        return json!({"lines": null, "cut": false, "hidden": true});
+    }
+    let mut lines = Vec::new();
+    let mut left = MAX_SAID_CHARS;
+    let mut cut = more;
+    for raw in text.lines() {
+        if lines.len() == MAX_SAID_LINES || left == 0 {
+            cut = true;
+            break;
+        }
+        let (line, whole) = clean_block(raw, left);
+        left -= line.chars().count();
+        lines.push(line);
+        if !whole {
+            cut = true;
+            break;
+        }
+    }
+    json!({"lines": lines, "cut": cut, "hidden": false})
 }
 
 #[cfg(test)]
@@ -2175,19 +2317,25 @@ mod tests {
         let home = Home::good();
         let mut data = loop_file("2026-11-30T05:00:00Z");
         data["every"] = json!(120);
-        data["last"] = json!(format!("{}\u{202e}", "x".repeat(250)));
+        data["last"] = json!(format!("{}\u{202e}", "word ".repeat(50)));
         home.put("loop.json", &data.to_string());
         let part = home.read()["loop"].clone();
         assert_eq!(part["every"], 120);
         let last = part["last"].as_str().unwrap();
         assert_eq!(last.chars().count(), 200, "{last}");
-        data["last"] = json!("r: waiting for the owner: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789");
+        data["last"] =
+            json!("r: waiting for the owner: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789");
         home.put("loop.json", &data.to_string());
         let part = home.read()["loop"].clone();
         assert_eq!(part["last"], json!({"hidden": true}));
         assert!(!part.to_string().contains("sk-ant"), "{part}");
         // an older easy-brain: no `every`, no `last`, or of another type: null, and the rest stands
-        for (key, value) in [("every", Value::Null), ("last", Value::Null), ("every", json!("5")), ("last", json!(5))] {
+        for (key, value) in [
+            ("every", Value::Null),
+            ("last", Value::Null),
+            ("every", json!("5")),
+            ("last", json!(5)),
+        ] {
             let mut data = loop_file("2026-11-30T05:00:00Z");
             data[key] = value;
             home.put("loop.json", &data.to_string());
@@ -2212,7 +2360,11 @@ mod tests {
             let mut data = loop_file(time);
             data["every"] = json!(every);
             home.put("loop.json", &data.to_string());
-            assert_eq!(read(Some(&home.0), now)["loop"]["stopped"], stopped, "{every} {time}");
+            assert_eq!(
+                read(Some(&home.0), now)["loop"]["stopped"],
+                stopped,
+                "{every} {time}"
+            );
         }
     }
 
@@ -2258,7 +2410,10 @@ r  2026-12-19
                 {"repo": "r", "id": "T21", "title": "Hidden why", "why": hidden},
             ])
         );
-        assert_eq!(rows["lost"], json!([{"repo": "r", "id": "T30", "title": "Live panel"}]));
+        assert_eq!(
+            rows["lost"],
+            json!([{"repo": "r", "id": "T30", "title": "Live panel"}])
+        );
         assert_eq!(rows["errors"], json!(["other: board cannot be read"]));
         assert_eq!(rows["unread"], 2, "gone/T14 and ../x");
         assert_eq!(rows["cut"], false);
@@ -2273,7 +2428,10 @@ r  2026-12-19
         assert_eq!(rows["ready"], json!([]));
         assert_eq!(rows["held"], json!([]));
         assert_eq!(rows["lost"], json!([]));
-        assert_eq!(rows["errors"], json!(["lost: unknown (tmux could not be asked)", {"hidden": true}]));
+        assert_eq!(
+            rows["errors"],
+            json!(["lost: unknown (tmux could not be asked)", {"hidden": true}])
+        );
         assert_eq!(rows["unread"], 0);
         assert_eq!(rows["cut"], true);
         // a line that is no row of its section is counted, never shown
@@ -2285,13 +2443,19 @@ r  2026-12-19
     #[test]
     fn printed_lines_are_capped_cleaned_and_hidden_whole_on_a_secret() {
         let said = said_lines(b"one\r\ntwo \x1b[31mred\n", false);
-        assert_eq!(said, json!({"lines": ["one", "two \\u{1b}[31mred"], "cut": false, "hidden": false}));
+        assert_eq!(
+            said,
+            json!({"lines": ["one", "two \\u{1b}[31mred"], "cut": false, "hidden": false})
+        );
         let many: String = (0..50).map(|i| format!("line {i}\n")).collect();
         let said = said_lines(many.as_bytes(), false);
         assert_eq!(said["lines"].as_array().unwrap().len(), 40);
         assert_eq!(said["cut"], true);
         assert_eq!(said_lines(b"x", true)["cut"], true, "more than was kept");
-        let said = said_lines(b"ok\nkey: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n", false);
+        let said = said_lines(
+            b"ok\nkey: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n",
+            false,
+        );
         assert_eq!(said, json!({"lines": null, "cut": false, "hidden": true}));
         assert_eq!(said_lines(b"", false)["lines"], json!([]));
     }
@@ -2306,6 +2470,12 @@ r  2026-12-19
         assert_eq!(repo_names(Some(&home.0)), Err(Bad::Unreadable));
         fs::remove_file(home.file("checkpoint.json")).unwrap();
         assert_eq!(has_window(Some(&home.0), "r/T1"), Err(Bad::Missing));
-        assert!(is_ticket("T1") && is_ticket("HUN-9_a") && !is_ticket("-x") && !is_ticket("../x") && !is_ticket(""));
+        assert!(
+            is_ticket("T1")
+                && is_ticket("HUN-9_a")
+                && !is_ticket("-x")
+                && !is_ticket("../x")
+                && !is_ticket("")
+        );
     }
 }
