@@ -1342,7 +1342,7 @@ function RecordPart({ of, off }) {
               keys={rows.map((r, i) => (named(r.name) ? r.name : `#${i}`))}
               rows={rows.map((r) => [
                 <Name value={r.name} />,
-                r.type === null ? '—' : <Text value={r.type} what="Type" />,
+                r.type === null ? '—' : <span className="brain-word"><Text value={r.type} what="Type" /></span>,
                 <Text value={r.description} what="Description" />,
                 named(r.name) && (
                   <span className="actions">
@@ -1394,14 +1394,16 @@ function RecordPart({ of, off }) {
               rows={rows.map((r) => [
                 r.id,
                 r.unused == null ? (
-                  r.state
+                  <span className="brain-word">{r.state}</span>
                 ) : (
                   <>
                     {`${r.state}, not used: rule `}
                     <Text value={r.unused} what="Rule" />
                   </>
                 ),
-                <Text value={r.kind} what="Kind" />,
+                <span className="brain-word">
+                  <Text value={r.kind} what="Kind" />
+                </span>,
                 <Text value={r.text} what="Text" />,
                 <span className="actions">
                   {r.state === 'proposed' && (

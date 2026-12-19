@@ -134,3 +134,4 @@ main .brain-status .brain-now { flex: 1 1 100%; margin: 0; font-size: var(--fs-n
 .brain-part, .brain-part-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .brain-part-toggle { align-self: flex-start; font-weight: 600; }
 .brain-records .table-frame tbody :is(th, td) { min-width: 0; }
+.brain-word { white-space: nowrap; } /* a one-word cell never breaks mid-word */
