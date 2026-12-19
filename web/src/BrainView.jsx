@@ -1402,7 +1402,7 @@ function Windows({ data, reread }) {
   const busyAny = busy || acting.busy
   const chars = Array.from(other?.text ?? '').length
   return (
-    <section className="card" aria-labelledby="brain-windows">
+    <section className="card brain-windows" aria-labelledby="brain-windows">
       <h2 id="brain-windows">Windows</h2>
       <p className="muted brain-loop">{loopLine(data.loop)}</p>
       {said && (

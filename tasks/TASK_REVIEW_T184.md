@@ -97,7 +97,19 @@ fake log:
 Today's Brain tab (no Ready tickets card, windows have only Stop/Start, no Open in a terminal):
 `docs/design/brain-parity/shots/T184-before-1280.png`, `docs/design/brain-parity/shots/T184-before-375.png`.
 
-**AFTER**: [same command, post-change] OR [verbatim excerpt of the new content]
+**AFTER**: same rig and script (`after.sh` = `before.sh` printing the `next` body), branch `T184`, 2026-12-19T05:27:18Z:
+
+```
+GET http://127.0.0.1:37213/api/brain/next
+{"cut":false,"errors":[],"held":[{"id":"T903","repo":"easy-note-mcp","title":"Sync notes","why":"stopped by the owner; `easy-brain resume easy-note-mcp --ticket T903` goes on with it"},{"id":"T40","repo":"easy-memory-mcp","title":"Prune old notes","why":"waits: T39 is In Progress"}],"lost":[{"id":"T174","repo":"easy-personal-mcp","title":"Live panel polish"}],"ready":[{"id":"T185","priority":1,"repo":"easy-personal-mcp","title":"Brain records: memory, decisions, learned"},{"id":"T090","priority":2,"repo":"easy-brain","title":"Loop runs as code: timer"},{"id":"T12","priority":null,"repo":"idea-… 200
+POST http://127.0.0.1:37213/api/brain/run
+{"cut":false,"hidden":false,"lines":["reopened easy-personal-mcp/T174 (fake)"],"ok":true} 200
+fake log:
+[next]
+[recover]
+```
+
+Step shots: `docs/design/brain-parity/shots/T184-0-*-{1280,375}.png` (section 0) and `T184-1-*-{1280,375}.png` (section 1).
 
 **DELTA**: [one sentence — what a user can now do that they could not before]
 
