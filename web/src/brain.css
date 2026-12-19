@@ -1,4 +1,4 @@
-/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148; T149, FR-149; T150, FR-150; T165). T171: a chat. Tokens only. Shares .card, .chip, .table-frame and .table-wrap with app.css. */
+/* The Brain view (T143, FR-143; T144, FR-144; T148, FR-148; T149, FR-149; T150, FR-150; T165; T184, FR-161). T171: a chat. Tokens only. Shares .card, .chip, .table-frame and .table-wrap with app.css. */
 main.brain { max-width: none; }
 .brain-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .brain-read { display: flex; flex: 1 1 20rem; justify-content: flex-end; align-items: center; gap: var(--space-3); min-width: 0; }
@@ -105,3 +105,25 @@ main .brain-status > .brain-confirm { flex: 1 1 100%; }
   .brain-chat .session-prompts, .brain-confirm h2, .brain-said, .brain-question, .brain-block li, .brain h2[tabindex] { scroll-margin-top: 8.5rem; } /* the top bar has two lines here */
   .brain .table-frame tbody [data-label]::before { content: attr(data-label); color: var(--color-muted); font-family: var(--font-sans); font-weight: 400; }
 }
+/* T184 (FR-161): the loop line under the header, Ready tickets, the actions of a window, Open in a terminal, and what easy-brain printed */
+main .brain-status .brain-now { flex: 1 1 100%; margin: 0; font-size: var(--fs-note); overflow-wrap: anywhere; }
+.brain-tickets h3, .brain-terminal h3 { margin: 0; }
+.brain-tickets, .brain-terminal { display: flex; flex-direction: column; gap: var(--space-3); }
+.brain-tickets p, .brain-terminal p { margin: 0; overflow-wrap: anywhere; }
+.brain-tickets button, .brain-terminal button { min-height: 44px; }
+.brain-held { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding-left: var(--space-5); list-style: disc; max-width: 80ch; overflow-wrap: anywhere; }
+.brain-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.brain .table-frame button { white-space: nowrap; overflow-wrap: normal; } /* a button's word never breaks */
+.brain .table-frame tbody td[data-label="Action"] { white-space: normal; }
+/* at 1280 the four window buttons and four columns need 730 px of 660: two by two, the other columns give room (rig, T184) */
+.brain-tickets .table-frame tbody :is(th, td), .brain-windows .table-frame tbody td { min-width: 0; }
+.brain-windows .table-frame tbody th { min-width: 7rem; }
+.brain-windows .table-frame thead th { white-space: normal; }
+.brain-windows .table-frame tbody td:has(.chip) { overflow-wrap: normal; } /* "stopped by you" wraps at its spaces only */
+@media (min-width: 768px) {
+  .brain-windows .table-frame tbody td[data-label="Action"] { min-width: 11.5rem; }
+  .brain-acts { display: grid; grid-template-columns: repeat(2, max-content); }
+}
+.brain-confirm textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.brain-confirm pre, .brain-lines { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.brain-said .footnote { margin: 0; }

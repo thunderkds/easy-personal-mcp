@@ -14,7 +14,8 @@
 //! - The program is the first executable regular file `easy-brain` on `PATH`, else in `~/.cargo/bin`, else in `~/.local/bin`
 //!   (an app started from the menu has neither on its `PATH`, T114).
 //! - It runs with fixed arguments, never a shell, in a process group of its own, for at most 10 s: then the whole group is
-//!   killed. One run at a time (409). Its output goes to `/dev/null` and is never read (NFR-002).
+//!   killed. One run at a time (409). Its output goes to `/dev/null` and is never read (NFR-002), except for `next` and `run`
+//!   below.
 //! - The answer is the state read again from `config.json`, and a success only when that is the wanted one: the exit code
 //!   decides nothing. This app writes no file of easy-brain.
 //!
@@ -34,6 +35,13 @@
 //! `checkpoint.json`, and a window that is not there, was replaced, or is not in the state for it is refused before anything runs.
 //! Success is read back from that file; a `stop` that failed is "not known" when the file says "stopped". These four have three times the limit. Only for `resume` the first 4 KiB of the error
 //! output are searched for one fixed text, "no free slot"; the output goes nowhere. The app sends no signal to a chat or a session.
+//!
+//! T184 (FR-161, DDR-0014): `GET /api/brain/next` runs `easy-brain next` and answers its rows, typed by the core; `POST /api/brain/run
+//! {"act": ..., "confirmed": true}` runs one argument list of a closed table ([`Act`]): `start`, `send`, `close`, `view`, `recover`,
+//! `view --chat`, `view --shell`. Each value is checked at the call (a registered repo, a ticket id, a window in `checkpoint.json`,
+//! a text of at most 8,000 characters as one argument after `--`), and the answer is what it printed, at most 40 lines and 8 KiB,
+//! cleaned, and hidden whole when a line looks like a secret; never stored. A non-zero exit is `ok: false` with those lines. No act
+//! starts the brain chat.
 
 #![allow(clippy::result_large_err)]
 
@@ -58,7 +66,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{ChildStderr, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
@@ -102,6 +110,13 @@ const UNREAD: &str = "this question cannot be read now. Nothing was sent";
 /// What easy-brain writes when `resume` finds no slot, and how much of its error output is searched for it.
 const NO_SLOT: &str = "no free slot";
 const SEARCHED: usize = 4096;
+/// What is kept of what `next` prints, and of its error output (T184).
+const NEXT_KEPT: usize = 256 * 1024;
+const NEXT_ERRORS: usize = 16 * 1024;
+/// What is kept of what an act prints: one byte more than the page gets, so that "more" is known (FR-161).
+const SAID_KEPT: usize = 8 * 1024 + 1;
+/// Reads of a pipe after its run ended.
+const DRAINS: usize = 64;
 const NO_SLOT_WORDS: &str =
     "there is no free slot for it now: wait until a session has ended, then start it again";
 const NOT_DONE: &str = "easy-brain did not do it; run it in a terminal to see why";
@@ -171,38 +186,54 @@ fn is_program(dir: &Path, name: &str) -> bool {
     called || fs::read_to_string(dir.join("comm")).is_ok_and(|comm| comm.trim_end() == short)
 }
 
-/// The error output of a run, read without waiting: only its first [`SEARCHED`] bytes are kept, and none leaves this file.
-struct Errors {
-    pipe: ChildStderr,
+/// An output pipe of a run, read without waiting: only its first `cap` bytes are kept. Of `resume`, none leaves this file; of
+/// `next` and an act (T184), the core's checks decide what does.
+struct Kept<R> {
+    pipe: R,
     kept: Vec<u8>,
+    cap: usize,
+    /// More came than was kept.
+    more: bool,
 }
 
-impl Errors {
-    fn new(pipe: ChildStderr) -> Self {
+impl<R: Read + AsRawFd> Kept<R> {
+    fn new(pipe: R, cap: usize) -> Self {
         // SAFETY: plain flag calls on a descriptor that `pipe` owns
         unsafe {
             let flags = libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL);
             libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
         }
-        Errors {
+        Kept {
             pipe,
             kept: Vec::new(),
+            cap,
+            more: false,
         }
     }
 
     /// One read; false when there was nothing. What is too much is read too, so that a program with a lot to say is not held up.
     fn read(&mut self) -> bool {
-        let mut chunk = [0; SEARCHED];
+        let mut chunk = [0; 16 * 1024];
         let n = self.pipe.read(&mut chunk).unwrap_or(0);
-        let room = SEARCHED - self.kept.len();
+        let room = self.cap - self.kept.len();
         self.kept.extend(&chunk[..n.min(room)]);
+        self.more |= n > room;
         n > 0
     }
 
-    /// After the run.
-    fn hold(mut self, words: &str) -> bool {
-        while self.kept.len() < SEARCHED && self.read() {}
-        String::from_utf8_lossy(&self.kept).contains(words)
+    /// After the run: what is still in the pipe, at most [`DRAINS`] reads (a process it left behind may go on writing).
+    fn rest(mut self) -> Self {
+        for _ in 0..DRAINS {
+            if !self.read() {
+                break;
+            }
+        }
+        self
+    }
+
+    /// What was kept, and whether more came.
+    fn done(self) -> (Vec<u8>, bool) {
+        (self.kept, self.more)
     }
 }
 
@@ -234,12 +265,31 @@ fn refusal(why: NoReply) -> Failed {
 /// The status and the text of a failure.
 type Failed = (StatusCode, &'static str);
 
+/// What is read of a run's output.
+#[derive(Clone, Copy)]
+enum Out<'a> {
+    /// Nothing: both go to `/dev/null`.
+    Nothing,
+    /// The first [`SEARCHED`] bytes of the error output are searched for these words.
+    Find(&'a str),
+    /// The output and the error output apart (`next`).
+    Apart,
+    /// Both in one pipe, in the order they were printed (an act).
+    Together,
+}
+
 /// A run that ended by itself.
 struct Ran {
     /// By its exit code. It never makes a success, and only takes one away: see [`Brain::window`].
     failed: bool,
     /// Its error output held the words that were looked for.
     found: bool,
+    /// What was kept of its output: with [`Out::Together`] also its error output.
+    out: Vec<u8>,
+    /// What was kept of its error output, with [`Out::Apart`].
+    err: Vec<u8>,
+    /// More was printed than was kept.
+    more: bool,
 }
 
 /// Where easy-brain is, and the one run at a time.
@@ -317,16 +367,17 @@ impl Brain {
     /// Runs easy-brain with `args` and `input` on its standard input (none: empty). Ok when it ended by itself, whatever its
     /// exit code. The caller holds [`Brain::one`].
     fn run(&self, args: &[&str], input: Option<&str>) -> Result<(), Failed> {
-        self.run_for(self.limit, args, input, None).map(|_| ())
+        self.run_for(self.limit, args, input, Out::Nothing)
+            .map(|_| ())
     }
 
-    /// [`Brain::run`] for at most `limit`, with `find` as the words to look for in its error output.
+    /// [`Brain::run`] for at most `limit`, reading of its output what `out` says.
     fn run_for(
         &self,
         limit: Duration,
         args: &[&str],
         input: Option<&str>,
-        find: Option<&str>,
+        out: Out,
     ) -> Result<Ran, Failed> {
         let program = self
             .program()
@@ -340,40 +391,77 @@ impl Brain {
                 Stdio::null()
             })
             .stdout(Stdio::null())
-            .stderr(if find.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
+            .stderr(Stdio::null())
             .process_group(0); // its own group: the limit kills what it started too
+        let mut together = None;
+        match out {
+            Out::Nothing => {}
+            Out::Find(_) => {
+                command.stderr(Stdio::piped());
+            }
+            Out::Apart => {
+                command.stdout(Stdio::piped()).stderr(Stdio::piped());
+            }
+            Out::Together => {
+                let (reader, writer) =
+                    std::io::pipe().map_err(|_| (StatusCode::BAD_GATEWAY, NOT_RUN))?;
+                let copy = writer
+                    .try_clone()
+                    .map_err(|_| (StatusCode::BAD_GATEWAY, NOT_RUN))?;
+                command.stdout(writer).stderr(copy);
+                together = Some(Kept::new(reader, SAID_KEPT));
+            }
+        }
         if let Some(home) = &self.home {
             command.env("HOME", home);
         }
-        let mut child = command
-            .spawn()
-            .map_err(|_| (StatusCode::BAD_GATEWAY, NOT_RUN))?;
+        let spawned = command.spawn();
+        drop(command); // its ends of the pipe: else the pipe never ends
+        let mut child = spawned.map_err(|_| (StatusCode::BAD_GATEWAY, NOT_RUN))?;
         if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
             // at most 32,000 bytes, less than a pipe holds, so this does not wait; a program that does not read it is no error
             let _ = stdin.write_all(input.as_bytes());
         }
-        let mut errors = child.stderr.take().map(Errors::new);
+        let cap = if matches!(out, Out::Find(_)) {
+            SEARCHED
+        } else {
+            NEXT_ERRORS
+        };
+        let mut errors = child.stderr.take().map(|pipe| Kept::new(pipe, cap));
+        let mut output = child.stdout.take().map(|pipe| Kept::new(pipe, NEXT_KEPT));
         let deadline = Instant::now() + limit;
         let ended = loop {
             if let Ok(Some(ended)) = child.try_wait() {
                 break ended;
             }
-            if let Some(errors) = &mut errors {
-                errors.read();
-            }
+            errors.as_mut().map(Kept::read);
+            output.as_mut().map(Kept::read);
+            together.as_mut().map(Kept::read);
             if Instant::now() >= deadline {
                 kill_group(&mut child);
                 return Err((StatusCode::GATEWAY_TIMEOUT, TOO_SLOW));
             }
             std::thread::sleep(POLL);
         };
+        let errors = errors.map(|e| e.rest().done());
+        let output = match together {
+            Some(together) => Some(together.rest().done()),
+            None => output.map(|o| o.rest().done()),
+        };
+        let found = match (out, &errors) {
+            (Out::Find(words), Some((kept, _))) => String::from_utf8_lossy(kept).contains(words),
+            _ => false,
+        };
+        let more = errors
+            .as_ref()
+            .is_some_and(|(_, more)| *more && !matches!(out, Out::Find(_)))
+            || output.as_ref().is_some_and(|(_, more)| *more);
         Ok(Ran {
             failed: !ended.success(),
-            found: errors.zip(find).is_some_and(|(all, words)| all.hold(words)),
+            found,
+            out: output.map(|(kept, _)| kept).unwrap_or_default(),
+            err: errors.map(|(kept, _)| kept).unwrap_or_default(),
+            more,
         })
     }
 
@@ -462,7 +550,7 @@ impl Brain {
             ));
         }
         let word = if run { "--detach" } else { "--stop" };
-        let ran = self.run_for(self.limit * LONGER, &["chat", word], None, None);
+        let ran = self.run_for(self.limit * LONGER, &["chat", word], None, Out::Nothing);
         let (status, cause) = ran.err().unwrap_or((StatusCode::BAD_GATEWAY, NOT_DONE));
         match self.chat_runs() {
             Some(runs) if runs == run => Ok(runs),
@@ -500,7 +588,12 @@ impl Brain {
         if !run {
             args.extend(["--started", &started]);
         }
-        let ran = self.run_for(self.limit * LONGER, &args, None, run.then_some(NO_SLOT));
+        let out = if run {
+            Out::Find(NO_SLOT)
+        } else {
+            Out::Nothing
+        };
+        let ran = self.run_for(self.limit * LONGER, &args, None, out);
         // easy-brain writes "stopped" before it ends the window, and "running" after it has opened one: of a run that was cut off, and
         // of a stop that failed, "stopped" in the file does not say that no session runs
         let unsure = match &ran {
@@ -519,6 +612,204 @@ impl Brain {
             Ok(Some(_)) => Err(failed(why)),
             Ok(None) | Err(_) => Err(not_known),
         }
+    }
+    /// Runs `easy-brain next` and answers its rows (T184, FR-161): `{status: "no_program"}` with no program, the status of
+    /// `config.json` when its repos cannot be read, else the core's [`brain::next_rows`].
+    fn next(&self) -> Result<Value, (StatusCode, String)> {
+        if self.program().is_none() {
+            return Ok(json!({"status": "no_program"}));
+        }
+        let said = |(status, cause): Failed| (status, cause.to_string());
+        let _one = self.one().map_err(said)?;
+        let repos = match brain::repo_names(self.home.as_deref()) {
+            Ok(repos) => repos,
+            Err(bad) => return Ok(bad.json()),
+        };
+        // a non-zero exit is no failure: easy-brain ends so when a board cannot be read, and prints the rest
+        let ran = self
+            .run_for(self.limit, &["next"], None, Out::Apart)
+            .map_err(said)?;
+        let (out, err) = (
+            String::from_utf8_lossy(&ran.out),
+            String::from_utf8_lossy(&ran.err),
+        );
+        Ok(brain::next_rows(&out, &err, ran.more, &repos))
+    }
+
+    /// Runs the one argument list of `act` (T184, FR-161), after its checks on fresh reads of easy-brain's files; what it printed,
+    /// as the core's [`brain::said_lines`] gives it, with `ok` from its exit code.
+    fn act(&self, act: &Act) -> Result<Value, (StatusCode, String)> {
+        let said = |(status, cause): Failed| (status, cause.to_string());
+        let refused = |words: &str| (StatusCode::CONFLICT, format!("{words}. Nothing was done"));
+        let unread = || {
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "easy-brain's files cannot be read now. Nothing was done".to_string(),
+            )
+        };
+        self.program()
+            .ok_or((StatusCode::SERVICE_UNAVAILABLE, NOT_FOUND))
+            .map_err(said)?;
+        let _one = self.one().map_err(said)?;
+        let home = self.home.as_deref();
+        if let Some((repo, ticket, window)) = act.target() {
+            let repos = brain::repo_names(home).map_err(|_| unread())?;
+            if !repos.iter().any(|known| known == repo) {
+                return Err(refused("easy-brain has no registered repo of this name"));
+            }
+            if window {
+                let name = ticket.map_or(repo.to_string(), |id| format!("{repo}/{id}"));
+                if !brain::has_window(home, &name).map_err(|_| unread())? {
+                    return Err(refused("this window is no longer in easy-brain's list"));
+                }
+            }
+        }
+        let args = act.args();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let limit = if act.longer() {
+            self.limit * LONGER
+        } else {
+            self.limit
+        };
+        let ran = self
+            .run_for(limit, &args, None, Out::Together)
+            .map_err(said)?;
+        let mut answer = brain::said_lines(&ran.out, ran.more);
+        answer["ok"] = json!(!ran.failed);
+        Ok(answer)
+    }
+}
+
+/// One act of `POST /api/brain/run` (T184, FR-161), each value checked by [`Act::from_body`]: a closed table, as Brain Assistant's
+/// `Control::commands`. None of them is `chat`: the brain chat is started only by `POST /api/brain/chat` (FR-150).
+#[derive(Debug, PartialEq)]
+enum Act {
+    Start {
+        repo: String,
+        ticket: Option<String>,
+        text: Option<String>,
+    },
+    Send {
+        repo: String,
+        ticket: Option<String>,
+        text: String,
+    },
+    Close {
+        repo: String,
+        ticket: Option<String>,
+    },
+    View {
+        repo: String,
+        ticket: Option<String>,
+    },
+    Recover,
+    ViewChat,
+    Shell,
+}
+
+impl Act {
+    /// The act of a request body: `act`, `confirmed` and only the fields of that act, each of its type and checked.
+    fn from_body(body: &Map<String, Value>) -> Result<Act, &'static str> {
+        let act = body.get("act").and_then(Value::as_str).unwrap_or_default();
+        let fields: &[&str] = match act {
+            "start" => &["repo", "ticket", "text"],
+            "send" => &["repo", "ticket", "text"],
+            "close" | "view" => &["repo", "ticket"],
+            "recover" | "view_chat" | "shell" => &[],
+            _ => {
+                return Err(
+                    "act must be one of start, send, close, view, recover, view_chat, shell",
+                );
+            }
+        };
+        if !body
+            .keys()
+            .all(|k| k == "act" || k == "confirmed" || fields.contains(&k.as_str()))
+        {
+            return Err("unknown field");
+        }
+        if body.get("confirmed") != Some(&Value::Bool(true)) {
+            return Err(UNCONFIRMED);
+        }
+        let text = |key: &str| match body.get(key) {
+            None => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text.clone())),
+            Some(_) => Err("repo, ticket and text must be strings"),
+        };
+        let repo = || {
+            text("repo")?
+                .filter(|r| !r.is_empty())
+                .ok_or("repo must be the name of a registered repo")
+        };
+        let ticket = text("ticket")?;
+        if ticket.as_deref().is_some_and(|id| !brain::is_ticket(id)) {
+            return Err(
+                "ticket must be a ticket id: a letter or digit first, then only letters, digits, _ and -",
+            );
+        }
+        let words = text("text")?;
+        if let Some(why) = words.as_deref().and_then(bad_text) {
+            return Err(why);
+        }
+        Ok(match act {
+            "start" => Act::Start {
+                repo: repo()?,
+                ticket,
+                text: words,
+            },
+            "send" => Act::Send {
+                repo: repo()?,
+                ticket,
+                text: words.ok_or("text must not be empty")?,
+            },
+            "close" => Act::Close {
+                repo: repo()?,
+                ticket,
+            },
+            "view" => Act::View {
+                repo: repo()?,
+                ticket,
+            },
+            "recover" => Act::Recover,
+            "view_chat" => Act::ViewChat,
+            _ => Act::Shell,
+        })
+    }
+
+    /// The repo, the ticket, and whether its window must be in `checkpoint.json`; None for an act on no repo.
+    fn target(&self) -> Option<(&str, Option<&str>, bool)> {
+        match self {
+            Act::Start { repo, ticket, .. } => Some((repo, ticket.as_deref(), false)),
+            Act::Send { repo, ticket, .. }
+            | Act::Close { repo, ticket }
+            | Act::View { repo, ticket } => Some((repo, ticket.as_deref(), true)),
+            Act::Recover | Act::ViewChat | Act::Shell => None,
+        }
+    }
+
+    /// `<verb> [--ticket=<ID>] -- <repo> [<text>]`: a name or a text is one argument after `--`, never an option.
+    fn args(&self) -> Vec<String> {
+        let on = |verb: &str, repo: &str, ticket: &Option<String>, text: Option<&String>| {
+            let mut args = vec![verb.to_string()];
+            args.extend(ticket.as_ref().map(|id| format!("--ticket={id}")));
+            args.extend(["--".to_string(), repo.to_string()]);
+            args.extend(text.cloned());
+            args
+        };
+        match self {
+            Act::Start { repo, ticket, text } => on("start", repo, ticket, text.as_ref()),
+            Act::Send { repo, ticket, text } => on("send", repo, ticket, Some(text)),
+            Act::Close { repo, ticket } => on("close", repo, ticket, None),
+            Act::View { repo, ticket } => on("view", repo, ticket, None),
+            Act::Recover => vec!["recover".into()],
+            Act::ViewChat => vec!["view".into(), "--chat".into()],
+            Act::Shell => vec!["view".into(), "--shell".into()],
+        }
+    }
+
+    /// `start`, `recover` and a view may wait for a terminal or a session: three times the limit.
+    fn longer(&self) -> bool {
+        !matches!(self, Act::Send { .. } | Act::Close { .. })
     }
 }
 
@@ -696,6 +987,32 @@ pub(crate) async fn window(State(api): State<Api>, req: Request) -> Response {
     let name = name.to_string();
     match tokio::task::spawn_blocking(move || api.brain.window(&name, started, run)).await {
         Ok(Ok(state)) => respond(StatusCode::OK, &json!({ "state": state })),
+        Ok(Err((status, text))) => fail(status, &text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
+/// `GET /api/brain/next` (T184, FR-161): runs `easy-brain next` -> `{status, ready, held, lost, errors, unread, cut}`.
+pub(crate) async fn next(State(api): State<Api>) -> Response {
+    match tokio::task::spawn_blocking(move || api.brain.next()).await {
+        Ok(Ok(rows)) => answer(StatusCode::OK, &rows),
+        Ok(Err((status, text))) => fail(status, &text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
+/// `POST /api/brain/run` `{"act": "...", <its fields>, "confirmed": true}` (T184, FR-161) -> `{ok, lines, cut, hidden}`.
+pub(crate) async fn run(State(api): State<Api>, req: Request) -> Response {
+    let body = match object(req, false).await {
+        Ok(body) => body,
+        Err(answer) => return answer,
+    };
+    let act = match Act::from_body(&body) {
+        Ok(act) => act,
+        Err(why) => return fail(StatusCode::BAD_REQUEST, why),
+    };
+    match tokio::task::spawn_blocking(move || api.brain.act(&act)).await {
+        Ok(Ok(said)) => respond(StatusCode::OK, &said),
         Ok(Err((status, text))) => fail(status, &text),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
     }
@@ -2230,5 +2547,242 @@ esac"#;
         fs::remove_file(home.0.join("pathdir").join(PROGRAM)).unwrap();
         assert_eq!(brain.window("r/T1", STARTED, false).unwrap_err().0, 503);
         assert_eq!(brain.chat_to(true).unwrap_err().0, 503);
+    }
+
+    // ---- T184: ready tickets and the actions run by the CLI (FR-161, DDR-0014) ----
+
+    const NEXT_PATH: &str = "/api/brain/next";
+    const RUN: &str = "/api/brain/run";
+    const SECRET: &str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+    /// What the fake prints for `next`: one row of each section, and one board error.
+    const PRINTS_NEXT: &str = r#"if [ "$1" = next ]; then printf 'ready:\nP1  r  T12  Brain records\nP2  r  T13  key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\nP3  x  T14  not registered\n\nheld:\nr  T20  Sync -- waits: T19 is In Progress\n\nlost:\nr  T30  Live -- In Progress with no running window: `easy-brain recover` reopens it\n'; echo 'other: board cannot be read' >&2; exit 1; fi"#;
+
+    impl Home {
+        /// A home with the repos `r` and `-r`, the windows `r/T1` and `r`, whose fake runs `tail`.
+        fn acts(tail: &str) -> Home {
+            Home::windows(
+                json!([
+                    a_window("r", Some("T1"), "running"),
+                    a_window("r", None, "running")
+                ]),
+                tail,
+            )
+        }
+    }
+
+    async fn run(app: &Router, body: Value) -> (u16, Value) {
+        send(app, good("POST", RUN), &body.to_string()).await
+    }
+
+    #[tokio::test]
+    async fn next_runs_easy_brain_next_and_answers_typed_rows() {
+        let home = Home::acts(PRINTS_NEXT);
+        let (status, rows) = send(&home.app(), good("GET", NEXT_PATH), "").await;
+        assert_eq!(status, 200, "{rows}");
+        assert_eq!(home.ran_args(), ["next"]);
+        assert_eq!(rows["status"], "ok");
+        assert_eq!(
+            rows["ready"],
+            json!([
+                {"priority": 1, "repo": "r", "id": "T12", "title": "Brain records"},
+                {"priority": 2, "repo": "r", "id": "T13", "title": {"hidden": true}},
+            ])
+        );
+        assert_eq!(
+            rows["held"],
+            json!([{"repo": "r", "id": "T20", "title": "Sync", "why": "waits: T19 is In Progress"}])
+        );
+        assert_eq!(
+            rows["lost"],
+            json!([{"repo": "r", "id": "T30", "title": "Live"}])
+        );
+        assert_eq!(rows["errors"], json!(["other: board cannot be read"]));
+        assert_eq!(rows["unread"], 1);
+        assert!(!rows.to_string().contains("sk-ant"), "{rows}");
+    }
+
+    #[tokio::test]
+    async fn next_with_no_program_says_so_and_a_slow_one_is_killed() {
+        let home = Home::bare();
+        let (status, rows) = send(&home.app(), good("GET", NEXT_PATH), "").await;
+        assert_eq!((status, rows), (200, json!({"status": "no_program"})));
+        let home = Home::acts("echo $$ > \"$HOME/pid\"; sleep 30");
+        let (status, _) = send(
+            &home.app_with(Duration::from_secs(1)),
+            good("GET", NEXT_PATH),
+            "",
+        )
+        .await;
+        assert_eq!(status, 504);
+        assert!(!runs(&home.0.join("pid")));
+        let token = request("GET", NEXT_PATH).header("host", format!("127.0.0.1:{PORT}"));
+        assert_eq!(send(&home.app(), token, "").await.0, 403, "the guard");
+    }
+
+    #[tokio::test]
+    async fn each_act_runs_exactly_its_fixed_argument_list() {
+        let cases: Vec<(Value, Vec<&str>)> = vec![
+            (
+                json!({"act": "start", "repo": "r", "ticket": "T9"}),
+                vec!["start", "--ticket=T9", "--", "r"],
+            ),
+            (
+                json!({"act": "start", "repo": "-r", "text": "go -on"}),
+                vec!["start", "--", "-r", "go -on"],
+            ),
+            (
+                json!({"act": "send", "repo": "r", "ticket": "T1", "text": "go on"}),
+                vec!["send", "--ticket=T1", "--", "r", "go on"],
+            ),
+            (
+                json!({"act": "send", "repo": "r", "text": "a\nb"}),
+                vec!["send", "--", "r", "a", "b"],
+            ),
+            (
+                json!({"act": "close", "repo": "r", "ticket": "T1"}),
+                vec!["close", "--ticket=T1", "--", "r"],
+            ),
+            (json!({"act": "view", "repo": "r"}), vec!["view", "--", "r"]),
+            (json!({"act": "recover"}), vec!["recover"]),
+            (json!({"act": "view_chat"}), vec!["view", "--chat"]),
+            (json!({"act": "shell"}), vec!["view", "--shell"]),
+        ];
+        for (mut body, args) in cases {
+            let home = Home::acts("echo \"did $1\"; echo warn >&2");
+            body["confirmed"] = json!(true);
+            let (status, answer) = run(&home.app(), body.clone()).await;
+            assert_eq!(status, 200, "{body} {answer}");
+            assert_eq!(
+                answer,
+                json!({"ok": true, "lines": [format!("did {}", args[0]), "warn"], "cut": false, "hidden": false})
+            );
+            // the log has one line per argument: a text with a line break is one argument, shown as two log lines
+            assert_eq!(home.ran_args(), args, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_value_that_fails_its_check_is_refused_and_nothing_runs() {
+        let home = Home::acts("echo ran");
+        let app = home.app();
+        let long = "x".repeat(8_001);
+        for (body, want) in [
+            (json!({"act": "start", "repo": "gone"}), 409),
+            (json!({"act": "start", "repo": "r", "ticket": "../x"}), 400),
+            (json!({"act": "start", "repo": "r", "ticket": "-x"}), 400),
+            (
+                json!({"act": "send", "repo": "r", "ticket": "T9", "text": "hi"}),
+                409,
+            ),
+            (json!({"act": "close", "repo": "-r"}), 409),
+            (json!({"act": "view", "repo": "r", "ticket": "T2"}), 409),
+            (json!({"act": "send", "repo": "r", "text": " \n"}), 400),
+            (json!({"act": "send", "repo": "r", "text": long}), 400),
+            (json!({"act": "send", "repo": "r"}), 400),
+            (json!({"act": "start"}), 400),
+            (json!({"act": "start", "repo": 5}), 400),
+            (json!({"act": "recover", "repo": "r"}), 400),
+            (json!({"act": "close", "repo": "r", "text": "x"}), 400),
+            (json!({"act": "status"}), 400),
+            (json!({"act": "start", "repo": "r", "args": ["x"]}), 400),
+            (
+                json!({"act": "start", "repo": "r", "program": "/bin/sh"}),
+                400,
+            ),
+        ] {
+            let mut body = body;
+            body["confirmed"] = json!(true);
+            let (status, answer) = run(&app, body.clone()).await;
+            assert_eq!(status, want, "{body} {answer}");
+            assert!(answer["error"].is_string(), "{answer}");
+        }
+        for confirmed in [json!(false), json!("true"), Value::Null] {
+            let body = json!({"act": "recover", "confirmed": confirmed});
+            assert_eq!(run(&app, body).await.0, 400);
+        }
+        assert_eq!(run(&app, json!({"act": "recover"})).await.0, 400);
+        let no_token = request("POST", RUN).header("host", format!("127.0.0.1:{PORT}"));
+        assert_eq!(
+            send(&app, no_token, r#"{"act":"recover","confirmed":true}"#)
+                .await
+                .0,
+            403
+        );
+        home.config("{");
+        let (status, _) = run(
+            &app,
+            json!({"act": "start", "repo": "r", "confirmed": true}),
+        )
+        .await;
+        assert_eq!(status, 503);
+        assert_eq!(home.log(), Vec::<String>::new(), "the fake never ran");
+    }
+
+    #[tokio::test]
+    async fn the_printed_lines_are_capped_and_hidden_whole_on_a_secret_and_a_failure_is_ok_false() {
+        let home = Home::acts(&format!("echo fine; echo 'key {SECRET}' >&2; exit 2"));
+        let (status, answer) = run(&home.app(), json!({"act": "recover", "confirmed": true})).await;
+        assert_eq!(
+            (status, answer),
+            (
+                200,
+                json!({"ok": false, "lines": null, "cut": false, "hidden": true})
+            )
+        );
+        let home = Home::acts(
+            "i=0; while [ $i -lt 100 ]; do echo line $i; i=$((i+1)); done; head -c 300000 /dev/zero | tr '\\0' ' '",
+        );
+        let (status, answer) = run(&home.app(), json!({"act": "recover", "confirmed": true})).await;
+        assert_eq!(status, 200);
+        assert_eq!(answer["lines"].as_array().unwrap().len(), 40);
+        assert_eq!(answer["lines"][39], "line 39");
+        assert_eq!(answer["cut"], true);
+    }
+
+    #[tokio::test]
+    async fn a_slow_act_is_killed_at_its_limit_and_what_it_printed_is_dropped() {
+        let limit = Duration::from_secs(1);
+        let home = Home::acts("echo PRINTMARK; echo $$ > \"$HOME/pid\"; sleep 30");
+        let begun = Instant::now();
+        let (status, answer) = run(
+            &home.app_with(limit),
+            json!({"act": "send", "repo": "r", "text": "x", "confirmed": true}),
+        )
+        .await;
+        assert_eq!(status, 504);
+        assert!(begun.elapsed() < limit * 3, "send has the plain limit");
+        assert!(!answer.to_string().contains("MARK"), "{answer}");
+        assert!(!runs(&home.0.join("pid")));
+        let home = Home::acts("echo $$ > \"$HOME/pid\"; sleep 30");
+        let begun = Instant::now();
+        let (status, _) = run(
+            &home.app_with(limit),
+            json!({"act": "recover", "confirmed": true}),
+        )
+        .await;
+        assert_eq!(status, 504);
+        assert!(
+            begun.elapsed() >= limit * 3,
+            "recover has three times the limit"
+        );
+        assert!(!runs(&home.0.join("pid")));
+    }
+
+    #[tokio::test]
+    async fn an_act_shares_the_one_run_needs_a_program_and_never_starts_the_chat() {
+        let home = Home::acts("echo ran");
+        let brain = home.brain(LIMIT);
+        let one = brain.one().ok();
+        assert_eq!(brain.act(&Act::Recover).unwrap_err().0, 409);
+        assert_eq!(brain.next().unwrap_err().0, 409);
+        drop(one);
+        fs::remove_file(home.0.join("pathdir").join(PROGRAM)).unwrap();
+        assert_eq!(brain.act(&Act::Recover).unwrap_err().0, 503);
+        assert_eq!(home.log(), Vec::<String>::new());
+        // no act of the table is `chat`: the brain chat is only started by `POST /api/brain/chat`
+        for act in ["chat", "chat_detach", "detach"] {
+            let body = json!({"act": act, "confirmed": true});
+            assert_eq!(run(&home.app(), body).await.0, 400, "{act}");
+        }
     }
 }

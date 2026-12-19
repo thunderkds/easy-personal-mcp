@@ -1,6 +1,6 @@
 # 0012. Brain page: easy-brain's files shown, one switch relayed
 
-**Status**: Accepted · decisions 2, 3 and 4 replaced on 2026-12-03 (see "Amendment"): the page now acts
+**Status**: Accepted · decisions 2, 3 and 4 replaced on 2026-12-03 (see "Amendment"): the page now acts · decision 1 and amendment rule 2 amended on 2026-12-19 by DDR-0014 for `easy-brain next` and the acts of FR-161
 **Date**: 2026-12-02
 **Deciders**: thunderkds (owner), Supervisor
 **Related**: US-046, US-047 · FR-142..FR-150 · NFR-002, NFR-008 · DDR-0005, DDR-0010 · PRD questions 50, 51

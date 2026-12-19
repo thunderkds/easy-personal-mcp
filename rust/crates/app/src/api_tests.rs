@@ -2196,7 +2196,7 @@ fn brain_app() -> (Router, TempStore, Arc<AtomicUsize>) {
     );
     put(
         "loop.json",
-        json!({"v": 1, "at": "2026-01-19T23:40:00Z", "running": null, "waiting": 3, "last": "LASTMARK", "stop_notified": true})
+        json!({"v": 1, "at": "2026-01-19T23:40:00Z", "running": null, "waiting": 3, "last": "kit: lost T1", "stop_notified": true})
             .to_string(),
     );
     put("checkpoint.json", brain_checkpoint(1, "REPORTMARK waits"));
@@ -2249,7 +2249,7 @@ async fn brain_answers_the_shown_fields_of_the_four_files_and_reads_no_store() {
             "chat": null,
             "chat_runs": false,
             "config": {"status": "ok", "state": "off", "repos": ["kit"], "repos_total": 1},
-            "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3},
+            "loop": {"status": "ok", "at": "2026-01-19T23:40:00Z", "stopped": true, "running": null, "waiting": 3, "last": "kit: lost T1", "every": null}, // T184: last and every are shown (FR-161)
             "checkpoint": {"status": "ok", "at": "2026-01-19T23:30:00Z",
                 "report": {"text": "REPORTMARK waits", "lines": null, "cut": false, "hidden": false},
                 "windows": [{"name": "kit/T1", "repo": "kit", "ticket": "T1", "branch": null, "uncommitted": 0, "state": "lost", "started": 1768860000}],
