@@ -55,7 +55,7 @@ Mode: auto
 6. Model: the Supervisor wrote the code itself (C2) — RULE: CLAUDE.md § Hard-Stop Gates ("The Supervisor writes the code itself")
 Checks: tests `cargo test -p easy-personal-core brain` 49 passed, `cargo test -p easy-personal-rs brain_routes` 55 passed, clippy clean; `npx vitest run src/BrainView.test.jsx` 193 passed, full web 2429 passed, build ok; leak suite 0 hits; real run on a copy of `~/.easy-brain` with a fake `easy-brain`: 28 screenshots in `docs/design/brain-parity/shots/T185-*`; reviews: Supervisor code-review 0 P0, 0 P1, 1 P2 (ux-evaluate skill not run; 4 of 28 screenshots viewed), 3 P3 (Type column wraps at 1280, `Text` component name, a rule name with two spaces counts as unread); security-review no high-confidence finding (guard covers the route, exact query match, closed verbs, values after `--`, fresh-list check, every text `checked()`)
 Memory: nothing new
-Not done: merge (admin: after the auto verify pass); auto verify: pass (session 412c0d42, commit 8238ed2f, log .claude/verify-runs/T185-8238ed2f9564.log); push of main with the T184 merge (yours)
+Not done: merge (yours: the `[admin]` merge was refused, "no fresh reviewer record" — the `SubagentStop` hook wrote no `ReviewerDone` record for either PASS review); auto verify: pass (session 412c0d42, commit 8238ed2f, log .claude/verify-runs/T185-8238ed2f9564.log); push of main with the T184 merge (yours)
 Paused: done not moved — report incomplete: auto verify slot
 
 ## Evidence
