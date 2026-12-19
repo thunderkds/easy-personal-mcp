@@ -133,6 +133,4 @@ main .brain-status .brain-now { flex: 1 1 100%; margin: 0; font-size: var(--fs-n
 .brain-records button { min-height: 44px; }
 .brain-part, .brain-part-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .brain-part-toggle { align-self: flex-start; font-weight: 600; }
-.brain-part-toggle::before { content: "▸ "; }
-.brain-part-toggle[aria-expanded="true"]::before { content: "▾ "; }
 .brain-records .table-frame tbody :is(th, td) { min-width: 0; }

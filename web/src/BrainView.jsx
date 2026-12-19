@@ -1308,6 +1308,7 @@ function RecordPart({ of, off }) {
   return (
     <div className="brain-part">
       <button type="button" className="brain-part-toggle" aria-expanded={shown} aria-controls={body} onClick={toggle}>
+        <span aria-hidden="true">{shown ? '▾ ' : '▸ '}</span>
         {title}
       </button>
       {shown && (
