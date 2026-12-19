@@ -1912,13 +1912,12 @@ describe('brain records (T185, FR-161)', () => {
     return server
   }
   const records = () => screen.getByRole('region', { name: 'Brain records' })
+  /** Opens the part `name` and gives its body. */
   const open = async (name) => {
-    const part = within(records()).getByText(name, { selector: 'summary' }).closest('details')
-    await act(async () => {
-      part.open = true
-      fireEvent(part, new Event('toggle'))
-    })
-    return part
+    const toggle = within(records()).getByRole('button', { name })
+    await act(async () => fireEvent.click(toggle))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    return document.getElementById(toggle.getAttribute('aria-controls'))
   }
   const button = (name) => screen.getByRole('button', { name })
   const press = (name) => act(async () => fireEvent.click(button(name)))

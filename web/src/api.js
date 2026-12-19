@@ -82,6 +82,9 @@ export const brainNext = () => getJson('/api/brain/next')
 /** Run one act of easy-brain (T184, FR-161; the caller has shown the confirm step where one is needed): `act` is one of start, send, close, view, recover, view_chat, shell, and `fields` its repo, ticket and text. Answers `{ok, lines, cut, hidden}`; a refusal throws with the server's words. */
 export const runBrain = (act, fields = {}) => sendJson('POST', '/api/brain/run', { act, ...fields, confirmed: true })
 
+/** One record list of easy-brain (T185, FR-161): `of` is memory, decisions or learned. Answers `{status, rows | groups, errors, unread, cut}` (and `learning` for learned), `{status: 'no_command'}` or `{status: 'no_program'}`. */
+export const brainRecords = (of) => getJson(`/api/brain/records?of=${of}`)
+
 /** Answer bridge (FR-113). The accounts with their bridge state and the exact entry text, or null when the server has no such route (404: the Python server). */
 export async function getHooks() {
   const response = await fetch('/api/hooks', { headers: { 'X-Dashboard-Token': readToken() } })
