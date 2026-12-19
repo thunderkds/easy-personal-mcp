@@ -52,10 +52,10 @@ use crate::claude_cli::{is_executable, kill_group, which};
 use crate::transcript_route::answer;
 use crate::writes::fail;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use easy_personal_core::brain::{
-    self, Aim, Bad, MAX_REQUEST_CHARS, NoAim, NoReply, Reply, Saved, request_key,
+    self, Aim, Bad, MAX_REQUEST_CHARS, NoAim, NoReply, Records, Reply, Saved, request_key,
 };
 use easy_personal_core::memgraph::transcript_start_folder;
 use serde_json::{Map, Value, json};
@@ -664,6 +664,15 @@ impl Brain {
                 }
             }
         }
+        if let Some((of, key, value)) = act.record() {
+            let rows = self.list(of).map_err(said)?;
+            let listed = rows["rows"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row[key] == value));
+            if !listed {
+                return Err(refused("this record is no longer in easy-brain's list"));
+            }
+        }
         let args = act.args();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let limit = if act.longer() {
@@ -677,6 +686,39 @@ impl Brain {
         let mut answer = brain::said_lines(&ran.out, ran.more);
         answer["ok"] = json!(!ran.failed);
         Ok(answer)
+    }
+}
+
+/// The arguments that print one record list (T185).
+fn list_args(of: Records) -> [&'static str; 2] {
+    match of {
+        Records::Memory => ["memory", "list"],
+        Records::Decisions => ["decision", "list"],
+        Records::Learned => ["learned", "list"],
+    }
+}
+
+impl Brain {
+    /// Runs the list `of` and answers its rows (T185, FR-161): `{status: "no_program"}` with no program, else the core's
+    /// [`brain::record_rows`].
+    fn records(&self, of: Records) -> Result<Value, (StatusCode, String)> {
+        if self.program().is_none() {
+            return Ok(json!({"status": "no_program"}));
+        }
+        let said = |(status, cause): Failed| (status, cause.to_string());
+        let _one = self.one().map_err(said)?;
+        self.list(of).map_err(said)
+    }
+
+    /// One run of the list `of`, with the one run already held. A non-zero exit is no failure by itself: easy-brain prints the
+    /// rows it could read and names the rest on its error output.
+    fn list(&self, of: Records) -> Result<Value, Failed> {
+        let ran = self.run_for(self.limit, &list_args(of), None, Out::Apart)?;
+        let (out, err) = (
+            String::from_utf8_lossy(&ran.out),
+            String::from_utf8_lossy(&ran.err),
+        );
+        Ok(brain::record_rows(of, &out, &err, ran.failed, ran.more))
     }
 }
 
@@ -705,6 +747,20 @@ enum Act {
     Recover,
     ViewChat,
     Shell,
+    /// T185: `memory edit` or `memory forget` of one note.
+    Memory {
+        verb: &'static str,
+        name: String,
+    },
+    /// T185: `learned accept`, `reject` or `forget` of one entry.
+    Learned {
+        verb: &'static str,
+        id: String,
+    },
+    /// T185: `learned on` or `learned off`.
+    Learning {
+        on: bool,
+    },
 }
 
 impl Act {
@@ -716,9 +772,13 @@ impl Act {
             "send" => &["repo", "ticket", "text"],
             "close" | "view" => &["repo", "ticket"],
             "recover" | "view_chat" | "shell" => &[],
+            "memory_open" | "memory_forget" => &["name"],
+            "learned_accept" | "learned_reject" | "learned_forget" => &["id"],
+            "learning" => &["on"],
             _ => {
                 return Err(
-                    "act must be one of start, send, close, view, recover, view_chat, shell",
+                    "act must be one of start, send, close, view, recover, view_chat, shell, memory_open, memory_forget, \
+                     learned_accept, learned_reject, learned_forget, learning",
                 );
             }
         };
@@ -730,6 +790,38 @@ impl Act {
         }
         if body.get("confirmed") != Some(&Value::Bool(true)) {
             return Err(UNCONFIRMED);
+        }
+        if let Some(verb) = act.strip_prefix("memory_") {
+            let name = body
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| brain::is_note(name));
+            let name = name
+                .ok_or("name must be the name of a memory note")?
+                .to_string();
+            let verb = if verb == "open" { "edit" } else { "forget" };
+            return Ok(Act::Memory { verb, name });
+        }
+        if let Some(verb) = act.strip_prefix("learned_") {
+            let id = body
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| brain::is_learned_id(id));
+            let id = id
+                .ok_or("id must be the id of a learned entry")?
+                .to_string();
+            let verb = match verb {
+                "accept" => "accept",
+                "reject" => "reject",
+                _ => "forget",
+            };
+            return Ok(Act::Learned { verb, id });
+        }
+        if act == "learning" {
+            let Some(&Value::Bool(on)) = body.get("on") else {
+                return Err("on must be true or false");
+            };
+            return Ok(Act::Learning { on });
         }
         let text = |key: &str| match body.get(key) {
             None => Ok(None),
@@ -783,7 +875,21 @@ impl Act {
             Act::Send { repo, ticket, .. }
             | Act::Close { repo, ticket }
             | Act::View { repo, ticket } => Some((repo, ticket.as_deref(), true)),
-            Act::Recover | Act::ViewChat | Act::Shell => None,
+            Act::Recover
+            | Act::ViewChat
+            | Act::Shell
+            | Act::Memory { .. }
+            | Act::Learned { .. }
+            | Act::Learning { .. } => None,
+        }
+    }
+
+    /// The list a record act's name or id must be in at the call, the field that holds it there, and its value (T185).
+    fn record(&self) -> Option<(Records, &'static str, &str)> {
+        match self {
+            Act::Memory { name, .. } => Some((Records::Memory, "name", name)),
+            Act::Learned { id, .. } => Some((Records::Learned, "id", id)),
+            _ => None,
         }
     }
 
@@ -804,12 +910,27 @@ impl Act {
             Act::Recover => vec!["recover".into()],
             Act::ViewChat => vec!["view".into(), "--chat".into()],
             Act::Shell => vec!["view".into(), "--shell".into()],
+            Act::Memory { verb, name } => {
+                vec!["memory".into(), (*verb).into(), "--".into(), name.clone()]
+            }
+            Act::Learned { verb, id } => {
+                vec!["learned".into(), (*verb).into(), "--".into(), id.clone()]
+            }
+            Act::Learning { on } => vec!["learned".into(), (if *on { "on" } else { "off" }).into()],
         }
     }
 
-    /// `start`, `recover` and a view may wait for a terminal or a session: three times the limit.
+    /// `start`, `recover`, a view and an opened note may wait for a terminal, a session or an editor: three times the limit.
     fn longer(&self) -> bool {
-        !matches!(self, Act::Send { .. } | Act::Close { .. })
+        matches!(
+            self,
+            Act::Start { .. }
+                | Act::Recover
+                | Act::View { .. }
+                | Act::ViewChat
+                | Act::Shell
+                | Act::Memory { verb: "edit", .. }
+        )
     }
 }
 
@@ -1013,6 +1134,26 @@ pub(crate) async fn run(State(api): State<Api>, req: Request) -> Response {
     };
     match tokio::task::spawn_blocking(move || api.brain.act(&act)).await {
         Ok(Ok(said)) => respond(StatusCode::OK, &said),
+        Ok(Err((status, text))) => fail(status, &text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
+/// `GET /api/brain/records?of=memory|decisions|learned` (T185, FR-161): runs that list of easy-brain -> its rows.
+pub(crate) async fn records(State(api): State<Api>, uri: Uri) -> Response {
+    let of = match uri.query() {
+        Some("of=memory") => Records::Memory,
+        Some("of=decisions") => Records::Decisions,
+        Some("of=learned") => Records::Learned,
+        _ => {
+            return fail(
+                StatusCode::BAD_REQUEST,
+                "of must be memory, decisions or learned",
+            );
+        }
+    };
+    match tokio::task::spawn_blocking(move || api.brain.records(of)).await {
+        Ok(Ok(rows)) => answer(StatusCode::OK, &rows),
         Ok(Err((status, text))) => fail(status, &text),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
     }
@@ -2823,16 +2964,26 @@ esac"#;
             ])
         );
         let (_, decisions) = send(&app, get("decisions"), "").await;
-        assert_eq!(decisions["status"], "ok", "a list with an error line is still shown");
+        assert_eq!(
+            decisions["status"], "ok",
+            "a list with an error line is still shown"
+        );
         assert_eq!(decisions["groups"][0]["repo"], "r");
-        assert_eq!(decisions["groups"][0]["rows"][0]["id"], "D2", "newest first");
+        assert_eq!(
+            decisions["groups"][0]["rows"][0]["id"], "D2",
+            "newest first"
+        );
         assert_eq!(decisions["errors"], json!(["D7.json: not valid JSON"]));
         let (_, learned) = send(&app, get("learned"), "").await;
         assert_eq!(learned["learning"], "off");
         assert_eq!(learned["rows"][0]["state"], "proposed");
         assert_eq!(
             home.arg_lists(),
-            [["memory", "list"], ["decision", "list"], ["learned", "list"]]
+            [
+                ["memory", "list"],
+                ["decision", "list"],
+                ["learned", "list"]
+            ]
         );
         for bad in ["", "?of=", "?of=windows", "?of=memory&of=x"] {
             let (status, answer) = send(&app, good("GET", &format!("{RECORDS}{bad}")), "").await;
@@ -2840,30 +2991,74 @@ esac"#;
         }
         assert_eq!(home.arg_lists().len(), 3, "a bad list name runs nothing");
         assert!(!memory.to_string().contains("sk-ant"));
-        let token = request("GET", &format!("{RECORDS}?of=memory")).header("host", format!("127.0.0.1:{PORT}"));
+        let token = request("GET", &format!("{RECORDS}?of=memory"))
+            .header("host", format!("127.0.0.1:{PORT}"));
         assert_eq!(send(&app, token, "").await.0, 403, "the guard");
     }
 
     #[tokio::test]
     async fn records_say_no_program_and_an_easy_brain_with_no_such_command() {
         let home = Home::bare();
-        let (status, rows) = send(&home.app(), good("GET", &format!("{RECORDS}?of=learned")), "").await;
+        let (status, rows) = send(
+            &home.app(),
+            good("GET", &format!("{RECORDS}?of=learned")),
+            "",
+        )
+        .await;
         assert_eq!((status, rows), (200, json!({"status": "no_program"})));
         let home = Home::acts("echo \"error: unrecognized subcommand '$1'\" >&2; exit 2");
-        let (status, rows) = send(&home.app(), good("GET", &format!("{RECORDS}?of=decisions")), "").await;
+        let (status, rows) = send(
+            &home.app(),
+            good("GET", &format!("{RECORDS}?of=decisions")),
+            "",
+        )
+        .await;
         assert_eq!((status, rows), (200, json!({"status": "no_command"})));
     }
 
     #[tokio::test]
     async fn each_record_act_reads_its_list_anew_then_runs_its_fixed_arguments() {
         let cases: Vec<(Value, Vec<Vec<&str>>)> = vec![
-            (json!({"act": "memory_open", "name": "a.md"}), vec![vec!["memory", "list"], vec!["memory", "edit", "--", "a.md"]]),
-            (json!({"act": "memory_forget", "name": "-n.md"}), vec![vec!["memory", "list"], vec!["memory", "forget", "--", "-n.md"]]),
-            (json!({"act": "learned_accept", "id": "L1"}), vec![vec!["learned", "list"], vec!["learned", "accept", "--", "L1"]]),
-            (json!({"act": "learned_reject", "id": "L1"}), vec![vec!["learned", "list"], vec!["learned", "reject", "--", "L1"]]),
-            (json!({"act": "learned_forget", "id": "L2"}), vec![vec!["learned", "list"], vec!["learned", "forget", "--", "L2"]]),
-            (json!({"act": "learning", "on": true}), vec![vec!["learned", "on"]]),
-            (json!({"act": "learning", "on": false}), vec![vec!["learned", "off"]]),
+            (
+                json!({"act": "memory_open", "name": "a.md"}),
+                vec![vec!["memory", "list"], vec!["memory", "edit", "--", "a.md"]],
+            ),
+            (
+                json!({"act": "memory_forget", "name": "-n.md"}),
+                vec![
+                    vec!["memory", "list"],
+                    vec!["memory", "forget", "--", "-n.md"],
+                ],
+            ),
+            (
+                json!({"act": "learned_accept", "id": "L1"}),
+                vec![
+                    vec!["learned", "list"],
+                    vec!["learned", "accept", "--", "L1"],
+                ],
+            ),
+            (
+                json!({"act": "learned_reject", "id": "L1"}),
+                vec![
+                    vec!["learned", "list"],
+                    vec!["learned", "reject", "--", "L1"],
+                ],
+            ),
+            (
+                json!({"act": "learned_forget", "id": "L2"}),
+                vec![
+                    vec!["learned", "list"],
+                    vec!["learned", "forget", "--", "L2"],
+                ],
+            ),
+            (
+                json!({"act": "learning", "on": true}),
+                vec![vec!["learned", "on"]],
+            ),
+            (
+                json!({"act": "learning", "on": false}),
+                vec![vec!["learned", "off"]],
+            ),
         ];
         for (body, want) in cases {
             let home = Home::acts(PRINTS_LISTS);
@@ -2887,7 +3082,11 @@ esac"#;
             (json!({"act": "memory_forget"}), 400, 0),
             (json!({"act": "memory_forget", "name": 5}), 400, 0),
             (json!({"act": "learned_reject", "id": "x"}), 400, 0),
-            (json!({"act": "learned_forget", "id": "L1", "name": "a.md"}), 400, 0),
+            (
+                json!({"act": "learned_forget", "id": "L1", "name": "a.md"}),
+                400,
+                0,
+            ),
             (json!({"act": "learning", "on": "off"}), 400, 0),
             (json!({"act": "learning"}), 400, 0),
         ] {
@@ -2896,7 +3095,11 @@ esac"#;
             body["confirmed"] = json!(true);
             let (status, answer) = run(&home.app(), body.clone()).await;
             assert_eq!(status, want, "{body} {answer}");
-            assert_eq!(home.arg_lists().len(), lists + usize::from(want == 200), "{body}");
+            assert_eq!(
+                home.arg_lists().len(),
+                lists + usize::from(want == 200),
+                "{body}"
+            );
         }
         let home = Home::acts("echo \"error: unrecognized subcommand '$1'\" >&2; exit 2");
         let body = json!({"act": "learned_accept", "id": "L1", "confirmed": true});

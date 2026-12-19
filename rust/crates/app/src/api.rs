@@ -396,6 +396,7 @@ pub fn routes() -> Router<Api> {
         .route("/api/brain/window", post(brain_routes::window))
         .route("/api/brain/next", get(brain_routes::next))
         .route("/api/brain/run", post(brain_routes::run))
+        .route("/api/brain/records", get(brain_routes::records))
         .route("/api/note", post(note_routes::add))
         .route(
             "/api/repos/addons",

@@ -1074,7 +1074,9 @@ fn decision_row(line: &str) -> Option<(String, Value)> {
     let parts: Vec<&str> = head.split("  ").collect();
     let (id, at, place, kind, asked) = match parts.as_slice() {
         [id, at, place, kind] => (*id, *at, *place, *kind, None),
-        [id, at, place, kind, asked] => (*id, *at, *place, *kind, Some(asked.strip_prefix("for ")?)),
+        [id, at, place, kind, asked] => {
+            (*id, *at, *place, *kind, Some(asked.strip_prefix("for ")?))
+        }
         _ => return None,
     };
     let number = id.strip_prefix('D')?;
@@ -1119,8 +1121,8 @@ pub fn record_rows(of: Records, out: &str, err: &str, failed: bool, cut: bool) -
     if failed && err.contains("unrecognized subcommand") {
         return json!({"status": "no_command"});
     }
-    let (mut rows, mut groups, mut errors): (Vec<Value>, Vec<(String, Vec<Value>)>, Vec<Value>) =
-        (vec![], vec![], vec![]);
+    let (mut rows, mut errors) = (Vec::<Value>::new(), Vec::<Value>::new());
+    let mut groups: Vec<(String, Vec<Value>)> = vec![];
     let (mut unread, mut more, mut learning) = (0, false, "on");
     let mut count = 0;
     for line in out.lines().filter(|line| !line.trim().is_empty()) {
@@ -1132,7 +1134,11 @@ pub fn record_rows(of: Records, out: &str, err: &str, failed: bool, cut: bool) -
             learning = "off";
             continue;
         }
-        if of == Records::Memory && line.split_once("  ").is_some_and(|(_, rest)| rest.starts_with("unreadable: ")) {
+        if of == Records::Memory
+            && line
+                .split_once("  ")
+                .is_some_and(|(_, rest)| rest.starts_with("unreadable: "))
+        {
             errors.push(checked(line));
             continue;
         }
@@ -1164,11 +1170,21 @@ pub fn record_rows(of: Records, out: &str, err: &str, failed: bool, cut: bool) -
             more = true;
         }
     }
-    let status = if failed && out.trim().is_empty() { "failed" } else { "ok" };
-    let mut answer = json!({"status": status, "errors": errors, "unread": unread, "cut": cut || more});
+    let status = if failed && out.trim().is_empty() {
+        "failed"
+    } else {
+        "ok"
+    };
+    let mut answer =
+        json!({"status": status, "errors": errors, "unread": unread, "cut": cut || more});
     match of {
         Records::Decisions => {
-            let newest = |list: &[Value]| list.iter().filter_map(|r| r["at"].as_str()).max().map(String::from);
+            let newest = |list: &[Value]| {
+                list.iter()
+                    .filter_map(|r| r["at"].as_str())
+                    .max()
+                    .map(String::from)
+            };
             for (_, list) in &mut groups {
                 list.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
             }
@@ -1180,7 +1196,11 @@ pub fn record_rows(of: Records, out: &str, err: &str, failed: bool, cut: bool) -
         }
         Records::Learned => {
             answer["rows"] = rows.into();
-            answer["learning"] = json!(if status == "failed" { "unknown" } else { learning });
+            answer["learning"] = json!(if status == "failed" {
+                "unknown"
+            } else {
+                learning
+            });
         }
         Records::Memory => answer["rows"] = rows.into(),
     }
@@ -2658,12 +2678,22 @@ r  2026-12-19
                 {"name": "key.md", "type": "project", "description": {"hidden": true}},
             ])
         );
-        assert_eq!(rows["errors"], json!(["c.md  unreadable: Permission denied"]));
+        assert_eq!(
+            rows["errors"],
+            json!(["c.md  unreadable: Permission denied"])
+        );
         assert_eq!(rows["unread"], 2, "../x.md and `not a row`");
         assert!(!rows.to_string().contains("sk-ant"), "{rows}");
-        for empty in ["no memory note\n", "no memory folder: /h/.claude/projects/x/memory\n"] {
+        for empty in [
+            "no memory note\n",
+            "no memory folder: /h/.claude/projects/x/memory\n",
+        ] {
             let rows = record_rows(Records::Memory, empty, "", false, false);
-            assert_eq!((rows["rows"].clone(), rows["unread"].clone()), (json!([]), json!(0)), "{empty}");
+            assert_eq!(
+                (rows["rows"].clone(), rows["unread"].clone()),
+                (json!([]), json!(0)),
+                "{empty}"
+            );
         }
     }
 
@@ -2673,7 +2703,13 @@ r  2026-12-19
                    D2  2026-12-03T09:00:00Z  web/T9  design  > Use the card\n\
                    D3  2026-12-02T08:00:00Z  kit/T4  order  > Do T4 first\n\
                    D4  yesterday  kit  scope  > bad time\n";
-        let rows = record_rows(Records::Decisions, out, "D9.json: not valid JSON\n", false, false);
+        let rows = record_rows(
+            Records::Decisions,
+            out,
+            "D9.json: not valid JSON\n",
+            false,
+            false,
+        );
         assert_eq!(
             rows["groups"],
             json!([
@@ -2709,7 +2745,10 @@ r  2026-12-19
         );
         assert_eq!(rows["unread"], 1);
         let rows = record_rows(Records::Learned, "no learned entry\n", "", false, false);
-        assert_eq!((rows["learning"].clone(), rows["rows"].clone()), (json!("on"), json!([])));
+        assert_eq!(
+            (rows["learning"].clone(), rows["rows"].clone()),
+            (json!("on"), json!([]))
+        );
     }
 
     #[test]
@@ -2717,7 +2756,13 @@ r  2026-12-19
         let err = "error: unrecognized subcommand 'learned'\n\nUsage: easy-brain <COMMAND>\n";
         let rows = record_rows(Records::Learned, "", err, true, false);
         assert_eq!(rows, json!({"status": "no_command"}));
-        let rows = record_rows(Records::Memory, "", "memory: cannot read config.json\n", true, false);
+        let rows = record_rows(
+            Records::Memory,
+            "",
+            "memory: cannot read config.json\n",
+            true,
+            false,
+        );
         assert_eq!(rows["status"], "failed");
         assert_eq!(rows["errors"], json!(["memory: cannot read config.json"]));
         let rows = record_rows(Records::Learned, "", "x\n", true, false);
@@ -2727,9 +2772,23 @@ r  2026-12-19
     #[test]
     fn note_names_and_learned_ids_follow_easy_brain() {
         assert!(is_note("a.md") && is_note("x y.md"));
-        assert!(!is_note(".md") && !is_note(".a.md") && !is_note("a/b.md") && !is_note("MEMORY.md") && !is_note("a.txt"));
-        assert!(is_note("-a.md"), "easy-brain's rule: the name goes after `--`");
+        assert!(
+            !is_note(".md")
+                && !is_note(".a.md")
+                && !is_note("a/b.md")
+                && !is_note("MEMORY.md")
+                && !is_note("a.txt")
+        );
+        assert!(
+            is_note("-a.md"),
+            "easy-brain's rule: the name goes after `--`"
+        );
         assert!(is_learned_id("L1") && is_learned_id("L204"));
-        assert!(!is_learned_id("L") && !is_learned_id("l1") && !is_learned_id("L1x") && !is_learned_id("-L1"));
+        assert!(
+            !is_learned_id("L")
+                && !is_learned_id("l1")
+                && !is_learned_id("L1x")
+                && !is_learned_id("-L1")
+        );
     }
 }
