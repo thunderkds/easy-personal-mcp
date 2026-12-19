@@ -44,6 +44,8 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 
 -->
 
+## Auto decisions
+
 Mode: auto
 1. The page runs `easy-brain next` and the action commands; `next` is parsed into typed rows (rows whose repo is not in a fresh `config.json` or whose id fails `is_ticket` are dropped and counted); each action answers its printed lines, capped at 40 lines / 8 KiB, cleaned, hidden whole on a secret match, never stored; DDR-0014 amends DDR-0012 decision 1 — DEBATED: option A (Advocate 1: A plus typed `next` rows; Advocate 2: B, port `next` to file reads and drop all output; Advocate 3: C-minus, typed `next` rows and `{ok, reason}` from a closed phrase table); the owner's words "ready tickets (easy-brain next)" and "every action runs the installed easy-brain CLI" rule out B, and "parity with Brain Assistant" (`easy-brain/brain-assistant/src/worker.rs:385` `Controlled {`) favours A over C ⚠ decided for you — please review
 2. `send` passes the text as one argument after `--` into the named window, never into the brain chat; DDR-0014 amends DDR-0012 amendment rule 2 for `send` only — FACT: docs/ddr/0012-brain-page-files-only.md:69 "2. An argument list, never a shell. Free text goes on standard input, never as an argument, and never into a terminal." (`easy-brain send` has no standard-input form; all three Advocates named the conflict)
