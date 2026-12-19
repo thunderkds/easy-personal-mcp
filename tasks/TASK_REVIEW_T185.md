@@ -44,6 +44,18 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 
 -->
 
+## Auto decisions
+
+Mode: auto
+1. T185 is built on branch T184 (`387c9c83`), not on main, because T184 waits for the owner's hand merge and T185 depends on it — FACT: PROJECT_KANBAN.md T184 row "Parked 2026-12-19: needs the owner's hand merge"
+2. The decision rows carry `chosen` where AC 1 says `why`: easy-brain's list prints the first line of what was chosen, not the reason — FACT: ../easy-brain/src/core/decisions.rs:135 "\"{}  {}  {place}  {}{answers}  > {first}\","
+3. A record read waits for the run before it, while an act stays refused when busy, so two parts opened at once both answer — RULE: tasks/TASK_GUIDE_T185.md § Acceptance Criteria (AC 1, "T184's limits and one-run rule")
+4. Each part is read only when opened, not on page load — RULE: docs/design/brain-parity/user-steps.md § 2. Brain records (T185) ("The owner opens *Brain records*")
+5. Model: the Supervisor wrote the code itself (C2) — RULE: CLAUDE.md § Hard-Stop Gates ("The Supervisor writes the code itself")
+Checks: tests `cargo test -p easy-personal-core brain` 49 passed, `cargo test -p easy-personal-rs brain_routes` 55 passed, clippy clean; `npx vitest run src/BrainView.test.jsx` 193 passed, full web 2429 passed, build ok; leak suite 0 hits; real run on a copy of `~/.easy-brain` with a fake `easy-brain`: 28 screenshots in `docs/design/brain-parity/shots/T185-*`
+Memory: nothing new
+Not done: merge (admin: after the auto verify pass); auto verify: not started yet; fresh reviewer: not run yet; T184 merge (yours) comes first
+
 ## Evidence
 
 | Check | Result | Notes / output snippet |
