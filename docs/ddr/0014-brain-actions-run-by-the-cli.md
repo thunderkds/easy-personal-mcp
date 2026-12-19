@@ -47,3 +47,7 @@ What stays from DDR-0012: every other read is files only; the app writes no file
 - `next` reads every registered repo's board, so the Ready tickets card is read when the page opens, after each act and on *Read again*, not every 30 s.
 - An act refused by easy-brain is `200 {ok: false, lines}`: the page shows easy-brain's own words. Nothing is retried.
 - Reversible: `lines: null` turns decision 3 into option C with no page change.
+
+## Extended by T185 (2026-12-19)
+
+The same decision covers the brain's records: `GET /api/brain/records?of=memory|decisions|learned` runs `easy-brain memory list`, `decision list` or `learned list`, and the act table gains `memory_open` (`memory edit -- <name>`), `memory_forget` (`memory forget -- <name>`), `learned_accept|reject|forget` (`learned <verb> -- <id>`) and `learning` (`learned on|off`). A name or id must be in a fresh run of its list at the call. The page reads a part only when the owner opens it, and a read waits for the run before it, so opening two parts at once is no conflict.
