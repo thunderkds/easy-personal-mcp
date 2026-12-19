@@ -150,3 +150,18 @@ Step shots: `docs/design/brain-parity/shots/T184-0-*-{1280,375}.png` (section 0)
 
 **WITNESS**: [who ran it and when — derived from `memory/event-trace/Txxx.jsonl`, never the
 implementing agent alone]
+
+## Review 2 (reviewer, T184, commit 3410d568, 2026-12-19)
+
+**Verdict: PASS.** No code changed since review 1; the report and verify row are in the form the close-out reads. Three P3 notes, no change asked.
+
+- Scope: `git diff --stat e6a6de76 3410d568` shows one file, `tasks/TASK_REVIEW_T184.md` (49 insertions, 14 deletions). No other file changed, so review 1's code verdict and the nine AC table stand.
+- `## Auto decisions` (outside the template comment): `Mode: auto`, eight numbered decisions, `Checks:`, `Memory:` and `Not done:` (merge named, auto verify slot written with its result) are all present; no `<...>` is left outside the comment. Citations re-read: 2 `docs/ddr/0012-brain-page-files-only.md:69` quote matches; 3 `rust/crates/app/src/brain_routes.rs:16` matches; 1 `easy-brain/brain-assistant/src/worker.rs:385` `Controlled {` matches; 7 `tasks/TASK_GUIDE_T186.md:46` matches; 8 `easy-brain/docs/format.md:188` matches; 6 `PROJECT_SPEC.md § CLI Model Table` exists and gives `claude-opus-5-5` at C3, while the guide header names `claude-fable-5-2`, as the decision says; 4 and 5 point at the guide's `## Questions Log` (Q3, Q4), which exists. Decision 1 is DEBATED with three named Advocates and the flag; it matches the guide's Q1 row.
+- Verify row (Evidence): well formed, `☑ pass`, "auto-run by hook", session 2e0ccff7-b262-4b36-b152-a995117ebadd, 40-character commit, log path. The log `.claude/verify-runs/T184-e26c8b88f489.log` exists and ends `verdict: pass`.
+- Reruns on 3410d568: `npm test -- src/BrainView.test.jsx` from `web/`: `Test Files 1 passed (1)  Tests 186 passed (186)`. `python3 ../scripts/agent_ws.py run -- cargo test -p easy-personal-rs brain_routes` from `rust/`: EXIT 0, `test result: ok. 50 passed; 0 failed`.
+
+### Findings
+- **P3-1** The verify row names commit `e26c8b88` (session 2e0ccff7), not `0b51b424` as the commit message of 3410d568 and the `Not done:` slot do (session 7b58ba10, log `T184-0b51b424dde2.log`, also `verdict: pass`). Both runs passed; the two records name two commits. The row's tail "done not moved: Gate 6: the `UI: Visual regression` row has no evidence" is out of date, the UI rows now hold evidence. The hook's next run should replace it; nothing to edit by hand.
+- **P3-2** Both verify logs sit untracked in the main checkout's `.claude/verify-runs/`, not on branch `T184`; the paths in the report resolve only there.
+- **P3-3** Decision 2 is labelled FACT, but it amends a written rule (DDR-0012 rule 2 for `send`); the quote proves the conflict, not the choice. It stands under the Q1 debate and DDR-0014, so no relabel is needed; a reader may still expect the flag.
+- Carried over: review 1 P3-1 to P3-5 stay open; P1-1 is acknowledged in the report (decision 8). `Not done:` still reads `readiness incomplete: PROJECT_SPEC.md has no ## Readiness section (yours)`, which is the owner's item, not this task's.
