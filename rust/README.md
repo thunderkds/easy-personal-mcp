@@ -1318,7 +1318,8 @@ Two more things the app does for a Claude Code session that runs in a terminal. 
 - **Report.** `text` is the file's `report`: free text, where easy-brain writes a line break as the two characters `\n`. `lines` (T146, FR-146) is its `report_lines`, or `null` when the file has none (easy-brain before its T033). The secret check sees the whole of both, as written and without their hidden characters; a match in either sends `{text: null, lines: null, hidden: true}`. Else each is cut at 4,000 characters (`cut` is true when one of them was), with hidden characters as escapes such as `\u{202e}`.
 - **Blocks (T146).** The server splits nothing; the page does. With `lines`, each entry is one line of the registered repo whose name stands before its first `: `. Without, a block starts where `<registered repo name>:` stands at the start or right after a `\n`, and its `; ` parts are lines; the part that holds `waiting for the owner:` goes on whole to the end of that repo's text. *Show full text* shows `text`; a report with no registered name in it shows as plain text.
 - **Names (T147, FR-147).** The same check runs on each window, repo, ticket and branch name by itself, also the windows of `restarts` and the `repos` of `config`, on the whole name before its cut. A match sends `{"hidden": true}` in the place of that name only, and the page says "Name hidden: it looks like it holds a secret". Any run of 32 or more letters and digits matches, so a branch named after a full commit hash is hidden. `null` keeps its meaning, and `state` and `how` are easy-brain's own words, not names.
-- **Never read or sent.** The checkpoint's session ids, folders, commits, `loop.json` `last`, a request's `taken_by` and a question's `window` are in files that are read and are never put in the answer. No other file of the folder is opened.
+- **Never read or sent.** The checkpoint's session ids, folders, commits, a request's `taken_by` and a question's `window` are in files that are read and are never put in the answer. No other file of the folder is opened.
+- **The loop's last turn (T184, FR-161).** `loop` also has `last`, the report's last line from `loop.json` (at most 200 characters, `{"hidden": true}` when it looks like a secret), and `every`, the loop interval in seconds (null for an easy-brain that wrote none). `stopped` is true after `every` × 2, else after 600 s.
 
 ### Open the brain chat (T145, FR-145)
 
@@ -1338,6 +1339,14 @@ Both routes need guard, token and JSON content type; any other field is a 400. T
 - **Not known.** easy-brain writes "stopped" before it ends the window. So when the run was cut off, when a `stop` failed although the file says "stopped", or when the file cannot be read after the run, the answer says that it is not known. Then look at the window.
 
 A window that you stopped shows as "stopped by you", and easy-brain does not open it again by itself.
+
+### Ready tickets and window actions (T184, FR-161, DDR-0014)
+
+Both routes need guard and token; `run` also the JSON content type, and any field that its act does not take is a 400. The program and the one run at a time are those of Pause and Resume below. No act starts the brain chat.
+
+- **Ready tickets.** `GET /api/brain/next` runs `easy-brain next` for at most 10 s and answers `{status: "ok", ready: [{priority, repo, id, title}], held: [{repo, id, title, why}], lost: [{repo, id, title}], errors, unread, cut}`. A row whose repo is not in `config.json` now, or whose id is no ticket id, is left out and counted in `unread`; the boards section is not shown. Each name, title, reason and error line that looks like a secret is `{"hidden": true}`. No program: `{"status": "no_program"}`; a `config.json` that cannot be read: its status.
+- **Acts.** `POST /api/brain/run` `{"act": "...", ..., "confirmed": true}` runs one of: `start [--ticket=<ID>] -- <repo> [<first message>]`, `send [--ticket=<ID>] -- <repo> <text>`, `close [--ticket=<ID>] -- <repo>`, `view [--ticket=<ID>] -- <repo>`, `recover`, `view --chat`, `view --shell` (acts `start`, `send`, `close`, `view`, `recover`, `view_chat`, `shell`). The repo must be registered (409), the ticket an id of easy-brain (400), the window of `send`, `close` and `view` in `checkpoint.json` now (409), a text 1 to 8,000 characters (400). The text is one argument after `--`.
+- **Answer.** `{"ok": <exit status 0>, "lines": [...], "cut": bool, "hidden": false}`: at most 40 lines and 8 KiB of what it printed on standard output and error together, hidden characters as escapes; `{"lines": null, "hidden": true}` when a line looks like a secret. Never stored or logged. Limit 10 s; 30 s for `start`, `recover` and the views; then the group is killed and the answer is a 504 with nothing of what it printed.
 
 ### Pause and Resume: the on/off switch (T144, FR-144)
 
