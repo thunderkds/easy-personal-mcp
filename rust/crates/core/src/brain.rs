@@ -240,13 +240,15 @@ fn config(data: &Map<String, Value>) -> Read1<Value> {
 }
 
 /// `stopped` is null when the time lies ahead of the clock: then nobody knows, and it never reads as fresh. After two intervals
-/// when `every` is known, else after [`STOPPED_AFTER_S`]. `last` and `every` are optional here: an older easy-brain wrote none.
+/// when `every` is known but never before [`STOPPED_AFTER_S`] (easy-brain's own rule), else after [`STOPPED_AFTER_S`]. `last` and `every` are optional here: an older easy-brain wrote none.
 fn heartbeat(data: &Map<String, Value>, now_micros: i64) -> Read1<Value> {
     let at = field(data, "at", time)?;
     let age = now_micros.saturating_sub(at.as_microsecond());
     let every = data.get("every").and_then(Value::as_u64);
     let after = every.filter(|&e| e > 0).map_or(STOPPED_AFTER_S, |e| {
-        i64::try_from(e.saturating_mul(2)).unwrap_or(i64::MAX / 1_000_000)
+        i64::try_from(e.saturating_mul(2))
+            .unwrap_or(i64::MAX / 1_000_000)
+            .max(STOPPED_AFTER_S) // easy-brain: a turn can last longer than a 1- or 2-minute interval
     });
     let stopped = (age >= -AHEAD_S * 1_000_000).then_some(age > after.saturating_mul(1_000_000));
     Ok(json!({
@@ -2346,12 +2348,14 @@ mod tests {
     }
 
     #[test]
-    fn the_loop_is_stopped_after_two_intervals_when_the_interval_is_known() {
+    fn the_loop_is_stopped_after_two_intervals_but_never_before_600_s_as_easy_brain_reads_it() {
         let home = Home::good();
         let now = at("2026-11-30T05:00:00Z");
         for (every, time, stopped) in [
-            (60, "2026-11-30T04:58:00Z", false),
-            (60, "2026-11-30T04:57:59Z", true),
+            // easy-brain `docs/format.md`: twice `every`, but never less than 600 s
+            (60, "2026-11-30T04:57:59Z", false),
+            (60, "2026-11-30T04:50:00Z", false),
+            (60, "2026-11-30T04:49:59Z", true),
             (900, "2026-11-30T04:30:00Z", false),
             (900, "2026-11-30T04:29:59Z", true),
             (0, "2026-11-30T04:50:00Z", false),
