@@ -61,16 +61,16 @@ Paused: auto-mode check failed — Risk Medium: decision 1 (`FACT`) is a choice 
 
 | Check | Result | Notes / output snippet |
 |-------|--------|------------------------|
-| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☐ pass / ☐ fail | [test file path(s) — required before Done] |
-| Verification command run | ☐ pass / ☐ fail | [paste actual output] |
-| Negative cases hold | ☐ pass / ☐ fail | [paste the red run against the prior content, or the mutation diff (`git diff --stat`, non-empty) before each verdict] |
+| **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `rust/crates/core/src/brain.rs` (parsers: 5 new tests), `rust/crates/app/src/brain_routes.rs` (5 new route tests: lists, two reads at once, no program / no command, each act's fixed arguments, refusals), `web/src/BrainView.test.jsx` (7 new tests incl. no `/api/brain/chat` call). AC 1-5 each traced to one of these (see the Review section). |
+| Verification command run | ☑ pass | reviewer, in the worktree, 2026-12-19: `cargo test -p easy-personal-core brain` -> `49 passed; 0 failed`; `cargo test -p easy-personal-rs brain_routes` -> `55 passed; 0 failed`; `cargo clippy --workspace --all-targets -- -D warnings` -> `Finished dev profile`, 0 warnings; `npm test -- src/BrainView.test.jsx` -> `Tests 193 passed (193)`; `npm run build` -> `built in 1.00s` (chunk-size warning only, as before). |
+| Negative cases hold | ☑ pass | Mutation in a scratch copy (`git archive 92fd32da` into the reviewer's scratch folder, never in the worktree): in `Brain::act` the `if !listed { return Err(refused(...)) }` fresh-list check replaced by `let _ = listed;` (diff: `672,674c672`, 3 lines -> 1). Red: `brain_routes::tests::a_record_not_in_the_fresh_list_or_of_a_bad_shape_is_refused_and_nothing_runs ... FAILED` with `{"act":"memory_forget","confirmed":true,"name":"z.md"} ... left: 200 right: 409`; `test result: FAILED. 54 passed; 1 failed`. The unmutated worktree stays 55 passed. |
 | verify | ☐ pass / ☐ fail / ☐ N/A | [leave it: the auto verify hook writes this row, with its run record. If you ran /verify yourself, tick pass and make the whole Notes cell "/verify by the user, session <id>, commit <sha>" (the full 40-character commit). The merge gate counts no other row, even with the word "pass" in it] |
-| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☐ pass / ☐ fail | [what was reviewed vs. skipped, and why] |
-| Full smoke suite still green (no regression) | ☐ pass / ☐ fail | |
-| **Companion score (easy-verifier)** | ☐ pass / ☐ fail / ☐ N/A | [`overall` and `change_risk` as the tool returned them, the scope, the ref, and the absolute path of the verifier report after a literal `report:` label — e.g. "overall 86 (>= 80), change_risk pass, scope changes, ref `main...HEAD`, report: `/home/me/.easy-verifier-reports/kit/score_changes_20261028T0530Z.html`". The gate reads the path that follows `report:` and nothing else, so with no label, or a path that is absent, the row is unscored — write ☑ N/A instead. ☑ N/A with a reason when neither companion tool was run: the merge gate blocks on ☑ fail only, never on an absent or N/A row] |
-| **UI: Visual regression (diff or verdict pasted)** | ☐ pass / ☐ fail / ☐ N/A | [screenshot path or LLM verdict — required for UI tasks, Hard-Stop Gate 6] |
-| **UI: Design-system compliance (tokens/colors/typography verified)** | ☐ pass / ☐ fail / ☐ N/A | [method used + output] |
-| **UI: Responsiveness at target viewports** | ☐ pass / ☐ fail / ☐ N/A | [viewports tested, any overflow findings] |
+| Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | Read in full: the diff `main...92fd32da` of `brain_routes.rs`, `api.rs`, core `brain.rs`, `BrainView.jsx`, `api.js`, `brain.css`, `leak_rust.py`, `rust/README.md`, PRD FR-161 text; parsers compared with easy-brain's own print code (`../easy-brain/src/core/{memory,decisions,learned}.rs`, read only). Skipped: unrelated Brain cards (T184 code, unchanged), Python server (no change), the leak suite run (needs `rust/parity/.venv`; the Supervisor's 0 hits is not re-run here). |
+| Full smoke suite still green (no regression) | ☑ pass | `cargo test --workspace` -> 101 suites, `1688 passed, 0 failed`; `npm test` (all web) -> `Test Files 66 passed (66)`, `Tests 2429 passed (2429)`. |
+| **Companion score (easy-verifier)** | ☑ N/A | not run: neither companion tool was used in this review. |
+| **UI: Visual regression (diff or verdict pasted)** | ☑ pass | Viewed 16 of the 28 shots in `docs/design/brain-parity/shots/T185-*.png` (at 375 and 1280: 2-1 closed (375), 2-2a memory, 2-2b open printed (375), 2-2c forget ask (1280), 2-3 decisions, 2-4a learned, 2-4b accept ask (1280), 2-4d learning-off ask (375), 2-4e learning off (1280), 2-5a empty (375), 2-5b old easy-brain, 2-5c not installed (1280)). Three labelled parts, T184 cards unchanged below. Forget's Ask says the note moves to `~/.easy-brain/forgotten-memory/`; decisions grouped by repo, newest first; Accept/Reject only on the proposed row; switch shows on/off; every empty and error text shows. One finding: State, Kind and Type words break mid-word at 1280 (P2, see Review). |
+| **UI: Design-system compliance (tokens/colors/typography verified)** | ☑ pass | CSS audit of the diff (`web/src/brain.css`, 7 added lines): only `var(--space-3)`, existing `card`, `actions`, `chip`, `muted`, `footnote`, `table-frame` classes; no new color or font. Visual: same headings, buttons and Ask box as the T184 cards. |
+| **UI: Responsiveness at target viewports** | ☑ pass | 375 and 1280 viewed. No horizontal overflow seen at 375 (rows stack as label/value cards, actions wrap under the text, buttons 44 px high); at 1280 the table fits the card. Mid-word wrapping of narrow columns at 1280 is the P2 finding. |
 
 ---
 
@@ -95,3 +95,29 @@ exit 1 (no match: no records route, no record acts)
 
 **WITNESS**: [who ran it and when — derived from `memory/event-trace/T185.jsonl`, never the
 implementing agent alone]
+
+
+## Review (reviewer, T185, commit 92fd32da, 2026-12-19)
+
+**Verdict: PASS** (0 P0, 0 P1, 2 P2, 2 P3). Fresh context, from the repo only; the checks in the Evidence table were rerun in this worktree, the mutation in a scratch copy.
+
+### Acceptance Criteria
+
+| # | Verdict | Evidence |
+|---|---------|----------|
+| 1 | pass, one field named differently (P2-2) | `GET /api/brain/records?of=` answers memory `{name, type, description}`, decisions `groups[{repo, rows[{id, at, ticket, kind, asked, chosen}]}]` newest first, learned `{id, state, unused, kind, sources, text}` + `learning`. Route test `records_run_each_list_and_answer_its_rows` (secret row `{"hidden": true}`, bad `of` -> 400 and nothing runs, guard 403); core tests for each parser. Parsers match easy-brain's own print code (`memory.rs` `list`, `decisions.rs` `list`, `learned.rs` `list`). |
+| 2 | pass | `each_record_act_reads_its_list_anew_then_runs_its_fixed_arguments` (the seven acts, each `--` before a name or id, `-n.md` runs); `a_record_not_in_the_fresh_list_or_of_a_bad_shape_is_refused_and_nothing_runs` (409 and exactly one run, 400 and none). Mutation: dropping the fresh-list check turns that test red (Evidence row). |
+| 3 | pass | vitest 193 passed; screenshots 2-2c, 2-4b, 2-4d: `Ask` for Forget (careful, "moves to ~/.easy-brain/forgotten-memory/"), Accept, Reject, Learning switch; the printed lines show under the control (2-2b, 2-4e). |
+| 4 | pass | screenshots 2-5a (three empty texts), 2-5b ("update easy-brain"), 2-5c (not installed) at 375 and 1280; route test `records_say_no_program_and_an_easy_brain_with_no_such_command`; an old easy-brain refuses an act (409) and the other parts still read. |
+| 5 | pass | vitest `with no brain chat running every record act works and none of them starts the chat` asserts no call to `/api/brain/chat`; no Rust path in the diff runs `chat`; the act table has no `chat` entry. |
+
+### Findings
+
+- **P0**: none.
+- **P1**: none.
+- **P2-1 Words break in the middle at 1280.** In the Memory table `feedb/ack`, `proje/ct`, `refer/ence`, and in the Learned table `propo/sed`, `accep/ted`, `rejec/ted`, `habi/t` (shots 2-2a, 2-4a, 2-4b, 2-4e at 1280), while the Text or Description column has room. Cause: the new rule `.brain-records .table-frame tbody :is(th, td) { min-width: 0; }` (`web/src/brain.css`) with the existing `overflow-wrap: anywhere`. It misses the guide's "rows in one line where they fit" and costs the owner readability of State, the word that tells which rows have Accept/Reject. Not blocking: the data, the actions and the 375 layout are right. Fix: give the narrow columns (`Type`, `State`, `Kind`) `white-space: nowrap`, or keep a `min-width` for them. This is the Supervisor's P3 ("Type column wraps") widened: State and Kind do it too, and it is on every learned row.
+- **P2-2 The guide's AC 1 is stale.** It says decisions carry `why`; the code and PRD FR-161 carry `chosen` (the first line of what was chosen), because easy-brain's `decision list` prints no reason (`../easy-brain/src/core/decisions.rs` line 136 `"{}  {}  {place}  {}{answers}  > {first}"`; I checked it). The deviation is disclosed (Auto decision 2, PRD, README) and the reason holds, so I did not rate it P1 (a changed criterion). But `tasks/TASK_GUIDE_T185.md` AC 1 still reads `why`: the Supervisor should amend that one word, or the guide contradicts the code.
+- **P3-1** Auto decision 2 cites `decisions.rs:135`; line 135 is `lines.push(format!(`, the quoted string is on line 136. Off by one.
+- **P3-2** Shot `T185-2-2b-memory-open-printed-*` shows the Supervisor's scratch path (`/tmp/claude-1000/.../T185rig/...`) inside the fake's printed line. Harmless (a fake, a temp folder); noted only because the PNG is committed.
+
+Observations, no action: Memory *Open* runs without an `Ask` (AC 3 asks only for Forget, Accept, Reject and the switch; it matches T184's View). The Supervisor's P2 (the `ux-evaluate` skill not run) is met by this review: 16 of 28 shots viewed, the verdict is in the Evidence UI rows. Not re-run: the leak suite (`rust/parity/leak_rust.py`, needs `rust/parity/.venv`); the Supervisor reported 0 hits and the leak change in the diff is only the route's labels. No real easy-brain, tmux or claude was run; the app was not started (the Supervisor's real-run shots were judged instead).
