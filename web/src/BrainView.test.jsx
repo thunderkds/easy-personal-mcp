@@ -30,6 +30,8 @@ const brain = (over = {}) => ({
   questions: { status: 'ok', list: [], open: 0, unread: 0 },
   ...over,
 })
+/** The reads of `GET /api/brain` (T184: the page also reads `/api/brain/next` once, which is no read of the files). */
+const reads = (f) => f.mock.calls.filter(([path]) => path === '/api/brain').length
 const reply = (body) => ({ ok: true, status: 200, json: async () => body })
 
 function stub(body = brain()) {
@@ -157,7 +159,7 @@ describe('the readable report', () => {
     const f = stub(withReport({ text: raw`a: newer\nb: y` }))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(await screen.findByText('newer')).toBeInTheDocument()
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(reads(f)).toBe(1)
     expect(document.querySelector('details')).toBe(details)
     expect(details.open).toBe(true)
   })
@@ -308,22 +310,22 @@ describe('reads', () => {
     const f = stub()
     const { unmount } = render(<BrainView />)
     await region('Brain')
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(reads(f)).toBe(1)
     await tick(29_000)
-    expect(f).toHaveBeenCalledTimes(1)
+    expect(reads(f)).toBe(1)
     await tick(1_000)
-    expect(f).toHaveBeenCalledTimes(2)
+    expect(reads(f)).toBe(2)
     await turn('hidden')
     await tick(120_000)
-    expect(f).toHaveBeenCalledTimes(2)
+    expect(reads(f)).toBe(2)
     await turn('visible')
-    expect(f).toHaveBeenCalledTimes(3)
+    expect(reads(f)).toBe(3)
     await tick(30_000)
-    expect(f).toHaveBeenCalledTimes(4)
+    expect(reads(f)).toBe(4)
     unmount()
     await tick(60_000)
     await turn('visible')
-    expect(f).toHaveBeenCalledTimes(4)
+    expect(reads(f)).toBe(4)
   })
 
   it('Refresh reads now, and the next read is 30 s later', async () => {
@@ -333,12 +335,12 @@ describe('reads', () => {
     await tick(20_000)
     f.mockResolvedValue(reply(brain({ config: { status: 'ok', state: 'off', repos: [], repos_total: 0 } })))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
-    expect(f).toHaveBeenCalledTimes(2)
+    expect(reads(f)).toBe(2)
     expect(await region('Brain')).toHaveTextContent('Brain: OFF')
     await tick(29_000)
-    expect(f).toHaveBeenCalledTimes(2)
+    expect(reads(f)).toBe(2)
     await tick(1_000)
-    expect(f).toHaveBeenCalledTimes(3)
+    expect(reads(f)).toBe(3)
   })
 
   it('says when it last read, also when nothing changed; a failed read does not count', async () => {
@@ -395,14 +397,14 @@ describe('reads', () => {
     expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('Brain: ON')
     f.mockImplementation(() => new Promise(() => {})) // the server takes the request and never answers
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
-    expect(f).toHaveBeenCalledTimes(2)
+    expect(reads(f)).toBe(2)
     await tick(19_000)
     expect(screen.queryByRole('alert')).toBeNull()
     await tick(1_000)
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the brain: no answer in 20 s. Below is the last good answer.')
     f.mockResolvedValue(reply(brain({ config: { status: 'ok', state: 'off', repos: [], repos_total: 0 } })))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
-    expect(f).toHaveBeenCalledTimes(3)
+    expect(reads(f)).toBe(3)
     expect(screen.getByRole('region', { name: 'Brain' })).toHaveTextContent('Brain: OFF')
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -420,7 +422,7 @@ describe('the brain chat (T145, FR-145)', () => {
     expect(screen.queryByText('easy-brain chat')).toBeNull()
     fireEvent.click(button())
     expect(onOpenSession.mock.calls).toEqual([['chat-1']])
-    expect(f).toHaveBeenCalledTimes(1) // the read only
+    expect(reads(f)).toBe(1) // the read only
   })
 
   it.each([[true], [false], [null]])('with no chat in Live (runs: %s) there is no such button, and no command to copy', async (runs) => {
@@ -440,7 +442,7 @@ describe('the on/off switch (T144, FR-144)', () => {
     const f = vi.fn(async (path, options) => (options?.method === 'POST' ? server.post(JSON.parse(options.body)) : reply(brain({ config: config(server.state) }))))
     vi.stubGlobal('fetch', f)
     server.posts = () => f.mock.calls.filter(([, options]) => options?.method === 'POST')
-    server.gets = () => f.mock.calls.length - server.posts().length
+    server.gets = () => reads(f)
     return server
   }
   const button = (name) => screen.getByRole('button', { name })
@@ -1650,5 +1652,195 @@ describe('start and stop (T150, FR-150)', () => {
       await act(async () => end(reply({ state: 'stopped' })))
       expect(server.posts()).toHaveLength(1)
     })
+  })
+})
+
+describe('ready tickets and window actions (T184, FR-161)', () => {
+  const NEXT = {
+    status: 'ok',
+    ready: [
+      { priority: 1, repo: 'r', id: 'T12', title: 'Brain records' },
+      { priority: null, repo: 'r', id: 'T13', title: { hidden: true } },
+    ],
+    held: [{ repo: 'r', id: 'T20', title: 'Sync', why: 'waits: T19 is In Progress' }],
+    lost: [{ repo: 'r', id: 'T30', title: 'Live' }],
+    errors: ['other: board cannot be read'],
+    unread: 1,
+    cut: false,
+  }
+  const EMPTY = { status: 'ok', ready: [], held: [], lost: [], errors: [], unread: 0, cut: false }
+  const DID = { ok: true, lines: ['did it'], cut: false, hidden: false }
+  let late = 0
+  beforeEach(() => {
+    vi.spyOn(performance, 'now').mockImplementation(() => late)
+  })
+  afterEach(() => vi.mocked(performance.now).mockRestore())
+
+  /** A server: `GET /api/brain` answers `server.body`, `GET /api/brain/next` `server.next`, a `POST` `server.post(body)`. */
+  const serve = async (body = brain(), next = NEXT, post = () => reply(DID)) => {
+    const server = { body, next, post }
+    const f = vi.fn(async (path, options) => {
+      if (options?.method === 'POST') return server.post(JSON.parse(options.body))
+      return reply(path === '/api/brain/next' ? server.next : server.body)
+    })
+    vi.stubGlobal('fetch', f)
+    server.f = f
+    server.posts = () => f.mock.calls.filter(([, o]) => o?.method === 'POST').map(([path, { body: b }]) => [path, JSON.parse(b)])
+    render(<BrainView onOpenSession={vi.fn()} />)
+    await region('Brain')
+    await act(async () => {})
+    return server
+  }
+  const button = (name) => screen.getByRole('button', { name })
+  const press = (name) => act(async () => fireEvent.click(button(name)))
+  const confirm = (name) => {
+    late += 1000
+    return press(name)
+  }
+  const tickets = () => screen.getByRole('region', { name: 'Ready tickets' })
+  const windows = () => screen.getByRole('region', { name: 'Windows' })
+
+  it('lists the ready, held and lost tickets of easy-brain next, and what could not be read', async () => {
+    const server = await serve()
+    expect(server.f).toHaveBeenCalledWith('/api/brain/next', { headers: { 'X-Dashboard-Token': 'secret-token' } })
+    const rows = within(tickets()).getAllByRole('row').slice(1).map((r) => r.textContent)
+    expect(rows[0]).toBe('T12P1rBrain recordsStart')
+    expect(rows[1]).toMatch(/^T13—rTitle hidden: it looks like it holds a secretStart/)
+    expect(tickets()).toHaveTextContent('Held')
+    expect(tickets()).toHaveTextContent('waits: T19 is In Progress')
+    expect(tickets()).toHaveTextContent('Lost')
+    expect(tickets()).toHaveTextContent('other: board cannot be read')
+    expect(tickets()).toHaveTextContent('1 line of easy-brain next could not be read.')
+    expect(button('Recover')).toBeEnabled()
+  })
+
+  it('reads in the order header, Needs me, Ready tickets, last report, windows', async () => {
+    await serve()
+    const order = [...document.querySelectorAll('main.brain h2')].map((h) => h.textContent.replace(/\d+$/, '').trim())
+    const at = (name) => order.indexOf(name)
+    expect(at('Needs me')).toBeLessThan(at('Ready tickets'))
+    expect(at('Ready tickets')).toBeLessThan(at('Last report'))
+    expect(at('Last report')).toBeLessThan(at('Windows'))
+  })
+
+  it('Start asks first, names the command, and runs it with an optional first message; the printed lines show under it', async () => {
+    const server = await serve()
+    await press('Start T12 in r')
+    expect(server.posts()).toEqual([])
+    const ask = screen.getByRole('group', { name: 'Start T12 in r?' })
+    expect(ask).toHaveTextContent('easy-brain start --ticket=T12 -- r')
+    fireEvent.change(within(ask).getByLabelText('First message (optional)'), { target: { value: 'go on' } })
+    await confirm('Do it')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'start', repo: 'r', ticket: 'T12', text: 'go on', confirmed: true }]])
+    expect(within(tickets()).getByRole('status')).toHaveTextContent('did it')
+    expect(server.f.mock.calls.filter(([p]) => p === '/api/brain/next')).toHaveLength(2) // read again after it
+  })
+
+  it('Start with no first message sends no text', async () => {
+    const server = await serve()
+    await press('Start T12 in r')
+    await confirm('Do it')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'start', repo: 'r', ticket: 'T12', confirmed: true }]])
+  })
+
+  it('Send text: the confirm step shows the window and the whole text', async () => {
+    const server = await serve()
+    await press('Send text to kit/T1')
+    const box = screen.getByRole('group', { name: 'Send text to kit/T1' })
+    expect(within(box).getByRole('button', { name: 'Review' })).toBeDisabled()
+    fireEvent.change(within(box).getByLabelText('Text for kit/T1'), { target: { value: 'go on\nand on' } })
+    await press('Review')
+    expect(server.posts()).toEqual([])
+    const ask = screen.getByRole('group', { name: 'Send this text to kit/T1?' })
+    expect(ask.querySelector('pre')).toHaveTextContent('go on and on')
+    expect(ask).toHaveTextContent('easy-brain types it into window kit/T1')
+    await confirm('Send')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'send', repo: 'kit', ticket: 'T1', text: 'go on\nand on', confirmed: true }]])
+    expect(within(windows()).getByRole('status')).toHaveTextContent('did it')
+  })
+
+  it('Close asks carefully and says the files and the session stay', async () => {
+    const server = await serve()
+    await press('Close mcp')
+    const ask = screen.getByRole('group', { name: 'Close mcp?' })
+    expect(ask).toHaveTextContent('the window closes; its files and session stay')
+    await press('Do it') // too soon after the step opened
+    expect(server.posts()).toEqual([])
+    await confirm('Do it')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'close', repo: 'mcp', confirmed: true }]])
+  })
+
+  it('Recover asks first and runs easy-brain recover', async () => {
+    const server = await serve()
+    await press('Recover')
+    expect(screen.getByRole('group', { name: 'Recover lost windows?' })).toHaveTextContent('easy-brain recover')
+    await confirm('Do it')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'recover', confirmed: true }]])
+  })
+
+  it("View, View chat and Shell open a terminal on this computer, and easy-brain's refusal shows", async () => {
+    const server = await serve(brain(), NEXT, (body) => reply(body.act === 'view_chat' ? { ok: false, lines: ['error: no brain chat runs'], cut: false, hidden: false } : DID))
+    expect(windows()).toHaveTextContent('Each opens a terminal on this computer.')
+    await press('View kit/T1')
+    await press('View chat')
+    expect(within(windows()).getByRole('status')).toHaveTextContent('easy-brain did not do it: error: no brain chat runs')
+    await press('Shell')
+    expect(server.posts().map(([, b]) => b)).toEqual([
+      { act: 'view', repo: 'kit', ticket: 'T1', confirmed: true },
+      { act: 'view_chat', confirmed: true },
+      { act: 'shell', confirmed: true },
+    ])
+  })
+
+  it('lines hidden as a secret, and a refused call, are said in words', async () => {
+    await serve(brain(), NEXT, (body) =>
+      body.act === 'shell' ? { ok: false, status: 409, json: async () => ({ error: 'easy-brain has no registered repo of this name. Nothing was done' }) } : reply({ ok: true, lines: null, cut: false, hidden: true }),
+    )
+    await press('View chat')
+    expect(within(windows()).getByRole('status')).toHaveTextContent('What easy-brain printed is hidden: it looks like it holds a secret')
+    await press('Shell')
+    expect(within(windows()).getByRole('status')).toHaveTextContent('Could not run it: easy-brain has no registered repo of this name. Nothing was done')
+  })
+
+  it('with no brain chat running: the header says so with the last loop turn, and no control starts the chat', async () => {
+    const base = brain()
+    const server = await serve(brain({ chat_runs: false, loop: { ...base.loop, last: 'r: finished T1', every: 300 } }))
+    expect(await region('Brain')).toHaveTextContent('No brain chat runs — the loop runs as code')
+    expect(await region('Brain')).toHaveTextContent('Last loop turn 3 min ago')
+    expect(await region('Brain')).toHaveTextContent('r: finished T1')
+    for (const name of ['View kit/T1', 'View chat', 'Shell']) await press(name)
+    for (const [open, go] of [['Start T12 in r', 'Do it'], ['Close kit/T1', 'Do it'], ['Recover', 'Do it']]) {
+      await press(open)
+      await confirm(go)
+    }
+    await press('Send text to kit/T1')
+    fireEvent.change(screen.getByLabelText('Text for kit/T1'), { target: { value: 'x' } })
+    await press('Review')
+    await confirm('Send')
+    expect(server.posts()).toHaveLength(7)
+    expect(server.f.mock.calls.some(([p]) => p === '/api/brain/chat')).toBe(false)
+  })
+
+  it('a stale loop says when it last ran, and a hidden last line is not shown', async () => {
+    const base = brain()
+    await serve(brain({ chat_runs: false, loop: { ...base.loop, at: minutesAgo(30), stopped: true, last: { hidden: true } } }))
+    expect(await region('Brain')).toHaveTextContent('No brain chat runs — nothing runs the loop')
+    expect(await region('Brain')).toHaveTextContent('The loop has not run since 30 min ago')
+    expect(await region('Brain')).toHaveTextContent('last line hidden: it looks like it holds a secret')
+  })
+
+  it('empty lists say what is empty and the next step', async () => {
+    const base = brain()
+    await serve(brain({ checkpoint: { ...base.checkpoint, windows: [], windows_total: 0 } }), EMPTY)
+    expect(tickets()).toHaveTextContent('No ticket is ready. Tickets come from the boards of the registered repos.')
+    expect(tickets()).toHaveTextContent('easy-brain repo add')
+    expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull()
+    expect(windows()).toHaveTextContent('No session window runs.')
+  })
+
+  it('with no program every button of it is off with the reason', async () => {
+    await serve(brain({ program: false }), { status: 'no_program' })
+    expect(tickets()).toHaveTextContent('easy-brain was not found')
+    for (const name of ['View chat', 'Shell', 'View kit/T1', 'Close kit/T1', 'Send text to kit/T1']) expect(button(name)).toBeDisabled()
   })
 })

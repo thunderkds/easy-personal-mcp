@@ -2231,4 +2231,175 @@ esac"#;
         assert_eq!(brain.window("r/T1", STARTED, false).unwrap_err().0, 503);
         assert_eq!(brain.chat_to(true).unwrap_err().0, 503);
     }
+
+    // ---- T184: ready tickets and the actions run by the CLI (FR-161, DDR-0014) ----
+
+    const NEXT_PATH: &str = "/api/brain/next";
+    const RUN: &str = "/api/brain/run";
+    const SECRET: &str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+    /// What the fake prints for `next`: one row of each section, and one board error.
+    const PRINTS_NEXT: &str = r#"if [ "$1" = next ]; then printf 'ready:\nP1  r  T12  Brain records\nP2  r  T13  key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\nP3  x  T14  not registered\n\nheld:\nr  T20  Sync -- waits: T19 is In Progress\n\nlost:\nr  T30  Live -- In Progress with no running window: `easy-brain recover` reopens it\n'; echo 'other: board cannot be read' >&2; exit 1; fi"#;
+
+    impl Home {
+        /// A home with the repos `r` and `-r`, the windows `r/T1` and `r`, whose fake runs `tail`.
+        fn acts(tail: &str) -> Home {
+            Home::windows(
+                json!([a_window("r", Some("T1"), "running"), a_window("r", None, "running")]),
+                tail,
+            )
+        }
+    }
+
+    async fn run(app: &Router, body: Value) -> (u16, Value) {
+        send(app, good("POST", RUN), &body.to_string()).await
+    }
+
+    #[tokio::test]
+    async fn next_runs_easy_brain_next_and_answers_typed_rows() {
+        let home = Home::acts(PRINTS_NEXT);
+        let (status, rows) = send(&home.app(), good("GET", NEXT_PATH), "").await;
+        assert_eq!(status, 200, "{rows}");
+        assert_eq!(home.ran_args(), ["next"]);
+        assert_eq!(rows["status"], "ok");
+        assert_eq!(
+            rows["ready"],
+            json!([
+                {"priority": 1, "repo": "r", "id": "T12", "title": "Brain records"},
+                {"priority": 2, "repo": "r", "id": "T13", "title": {"hidden": true}},
+            ])
+        );
+        assert_eq!(rows["held"], json!([{"repo": "r", "id": "T20", "title": "Sync", "why": "waits: T19 is In Progress"}]));
+        assert_eq!(rows["lost"], json!([{"repo": "r", "id": "T30", "title": "Live"}]));
+        assert_eq!(rows["errors"], json!(["other: board cannot be read"]));
+        assert_eq!(rows["unread"], 1);
+        assert!(!rows.to_string().contains("sk-ant"), "{rows}");
+    }
+
+    #[tokio::test]
+    async fn next_with_no_program_says_so_and_a_slow_one_is_killed() {
+        let home = Home::bare();
+        let (status, rows) = send(&home.app(), good("GET", NEXT_PATH), "").await;
+        assert_eq!((status, rows), (200, json!({"status": "no_program"})));
+        let home = Home::acts("echo $$ > \"$HOME/pid\"; sleep 30");
+        let (status, _) = send(&home.app_with(Duration::from_secs(1)), good("GET", NEXT_PATH), "").await;
+        assert_eq!(status, 504);
+        assert!(!runs(&home.0.join("pid")));
+        let token = request("GET", NEXT_PATH).header("host", format!("127.0.0.1:{PORT}"));
+        assert_eq!(send(&home.app(), token, "").await.0, 403, "the guard");
+    }
+
+    #[tokio::test]
+    async fn each_act_runs_exactly_its_fixed_argument_list() {
+        let cases: Vec<(Value, Vec<&str>)> = vec![
+            (json!({"act": "start", "repo": "r", "ticket": "T9"}), vec!["start", "--ticket=T9", "--", "r"]),
+            (json!({"act": "start", "repo": "-r", "text": "go -on"}), vec!["start", "--", "-r", "go -on"]),
+            (json!({"act": "send", "repo": "r", "ticket": "T1", "text": "go on"}), vec!["send", "--ticket=T1", "--", "r", "go on"]),
+            (json!({"act": "send", "repo": "r", "text": "a\nb"}), vec!["send", "--", "r", "a", "b"]),
+            (json!({"act": "close", "repo": "r", "ticket": "T1"}), vec!["close", "--ticket=T1", "--", "r"]),
+            (json!({"act": "view", "repo": "r"}), vec!["view", "--", "r"]),
+            (json!({"act": "recover"}), vec!["recover"]),
+            (json!({"act": "view_chat"}), vec!["view", "--chat"]),
+            (json!({"act": "shell"}), vec!["view", "--shell"]),
+        ];
+        for (mut body, args) in cases {
+            let home = Home::acts("echo \"did $1\"; echo warn >&2");
+            body["confirmed"] = json!(true);
+            let (status, answer) = run(&home.app(), body.clone()).await;
+            assert_eq!(status, 200, "{body} {answer}");
+            assert_eq!(answer, json!({"ok": true, "lines": [format!("did {}", args[0]), "warn"], "cut": false, "hidden": false}));
+            // the log has one line per argument: a text with a line break is one argument, shown as two log lines
+            assert_eq!(home.ran_args(), args, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_value_that_fails_its_check_is_refused_and_nothing_runs() {
+        let home = Home::acts("echo ran");
+        let app = home.app();
+        let long = "x".repeat(8_001);
+        for (body, want) in [
+            (json!({"act": "start", "repo": "gone"}), 409),
+            (json!({"act": "start", "repo": "r", "ticket": "../x"}), 400),
+            (json!({"act": "start", "repo": "r", "ticket": "-x"}), 400),
+            (json!({"act": "send", "repo": "r", "ticket": "T9", "text": "hi"}), 409),
+            (json!({"act": "close", "repo": "-r"}), 409),
+            (json!({"act": "view", "repo": "r", "ticket": "T2"}), 409),
+            (json!({"act": "send", "repo": "r", "text": " \n"}), 400),
+            (json!({"act": "send", "repo": "r", "text": long}), 400),
+            (json!({"act": "send", "repo": "r"}), 400),
+            (json!({"act": "start"}), 400),
+            (json!({"act": "start", "repo": 5}), 400),
+            (json!({"act": "recover", "repo": "r"}), 400),
+            (json!({"act": "close", "repo": "r", "text": "x"}), 400),
+            (json!({"act": "status"}), 400),
+            (json!({"act": "start", "repo": "r", "args": ["x"]}), 400),
+            (json!({"act": "start", "repo": "r", "program": "/bin/sh"}), 400),
+        ] {
+            let mut body = body;
+            body["confirmed"] = json!(true);
+            let (status, answer) = run(&app, body.clone()).await;
+            assert_eq!(status, want, "{body} {answer}");
+            assert!(answer["error"].is_string(), "{answer}");
+        }
+        for confirmed in [json!(false), json!("true"), Value::Null] {
+            let body = json!({"act": "recover", "confirmed": confirmed});
+            assert_eq!(run(&app, body).await.0, 400);
+        }
+        assert_eq!(run(&app, json!({"act": "recover"})).await.0, 400);
+        let no_token = request("POST", RUN).header("host", format!("127.0.0.1:{PORT}"));
+        assert_eq!(send(&app, no_token, r#"{"act":"recover","confirmed":true}"#).await.0, 403);
+        home.config("{");
+        let (status, _) = run(&app, json!({"act": "start", "repo": "r", "confirmed": true})).await;
+        assert_eq!(status, 503);
+        assert_eq!(home.log(), Vec::<String>::new(), "the fake never ran");
+    }
+
+    #[tokio::test]
+    async fn the_printed_lines_are_capped_and_hidden_whole_on_a_secret_and_a_failure_is_ok_false() {
+        let home = Home::acts(&format!("echo fine; echo 'key {SECRET}' >&2; exit 2"));
+        let (status, answer) = run(&home.app(), json!({"act": "recover", "confirmed": true})).await;
+        assert_eq!((status, answer), (200, json!({"ok": false, "lines": null, "cut": false, "hidden": true})));
+        let home = Home::acts("i=0; while [ $i -lt 100 ]; do echo line $i; i=$((i+1)); done; head -c 300000 /dev/zero | tr '\\0' y");
+        let (status, answer) = run(&home.app(), json!({"act": "recover", "confirmed": true})).await;
+        assert_eq!(status, 200);
+        assert_eq!(answer["lines"].as_array().unwrap().len(), 40);
+        assert_eq!(answer["lines"][39], "line 39");
+        assert_eq!(answer["cut"], true);
+    }
+
+    #[tokio::test]
+    async fn a_slow_act_is_killed_at_its_limit_and_what_it_printed_is_dropped() {
+        let limit = Duration::from_secs(1);
+        let home = Home::acts("echo PRINTMARK; echo $$ > \"$HOME/pid\"; sleep 30");
+        let begun = Instant::now();
+        let (status, answer) = run(&home.app_with(limit), json!({"act": "send", "repo": "r", "text": "x", "confirmed": true})).await;
+        assert_eq!(status, 504);
+        assert!(begun.elapsed() < limit * 3, "send has the plain limit");
+        assert!(!answer.to_string().contains("MARK"), "{answer}");
+        assert!(!runs(&home.0.join("pid")));
+        let home = Home::acts("echo $$ > \"$HOME/pid\"; sleep 30");
+        let begun = Instant::now();
+        let (status, _) = run(&home.app_with(limit), json!({"act": "recover", "confirmed": true})).await;
+        assert_eq!(status, 504);
+        assert!(begun.elapsed() >= limit * 3, "recover has three times the limit");
+        assert!(!runs(&home.0.join("pid")));
+    }
+
+    #[tokio::test]
+    async fn an_act_shares_the_one_run_needs_a_program_and_never_starts_the_chat() {
+        let home = Home::acts("echo ran");
+        let brain = home.brain(LIMIT);
+        let one = brain.one().ok();
+        assert_eq!(brain.act(&Act::Recover).unwrap_err().0, 409);
+        assert_eq!(brain.next().unwrap_err().0, 409);
+        drop(one);
+        fs::remove_file(home.0.join("pathdir").join(PROGRAM)).unwrap();
+        assert_eq!(brain.act(&Act::Recover).unwrap_err().0, 503);
+        assert_eq!(home.log(), Vec::<String>::new());
+        // no act of the table is `chat`: the brain chat is only started by `POST /api/brain/chat`
+        for act in ["chat", "chat_detach", "detach"] {
+            let body = json!({"act": act, "confirmed": true});
+            assert_eq!(run(&home.app(), body).await.0, 400, "{act}");
+        }
+    }
 }

@@ -967,7 +967,7 @@ mod tests {
     }
 
     fn loop_file(at: &str) -> Value {
-        json!({"v": 1, "at": at, "running": 2, "waiting": 1, "last": "LASTMARK", "stop_notified": false})
+        json!({"v": 1, "at": at, "running": 2, "waiting": 1, "last": "r: started T1", "stop_notified": false})
     }
 
     fn window(name: &str) -> Value {
@@ -1006,7 +1006,8 @@ mod tests {
             json!({
                 "folder": "ok",
                 "config": {"status": "ok", "state": "on", "repos": ["easy-kit"], "repos_total": 1},
-                "loop": {"status": "ok", "at": "2026-11-30T05:00:00Z", "stopped": false, "running": 2, "waiting": 1},
+                "loop": {"status": "ok", "at": "2026-11-30T05:00:00Z", "stopped": false, "running": 2, "waiting": 1,
+                    "last": "r: started T1", "every": null},
                 "checkpoint": {"status": "ok", "at": "2026-11-30T04:00:00Z",
                     "report": {"text": "r: started T1", "lines": null, "cut": false, "hidden": false},
                     "windows": [{"name": "r/T1", "repo": "r", "ticket": "T1", "branch": "b/one", "uncommitted": 2, "state": "running", "started": null}],
@@ -2165,5 +2166,146 @@ mod tests {
         assert_eq!(chat_program(Some(&home.0)), None);
         fs::remove_file(home.file("config.json")).unwrap();
         assert_eq!(chat_program(Some(&home.0)).as_deref(), Some("claude"));
+    }
+
+    // ---- T184: the loop's last line and interval, `easy-brain next`, an action's printed lines (FR-161, DDR-0014) ----
+
+    #[test]
+    fn the_loop_gives_its_last_line_capped_and_checked_and_its_interval() {
+        let home = Home::good();
+        let mut data = loop_file("2026-11-30T05:00:00Z");
+        data["every"] = json!(120);
+        data["last"] = json!(format!("{}\u{202e}", "x".repeat(250)));
+        home.put("loop.json", &data.to_string());
+        let part = home.read()["loop"].clone();
+        assert_eq!(part["every"], 120);
+        let last = part["last"].as_str().unwrap();
+        assert_eq!(last.chars().count(), 200, "{last}");
+        data["last"] = json!("r: waiting for the owner: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789");
+        home.put("loop.json", &data.to_string());
+        let part = home.read()["loop"].clone();
+        assert_eq!(part["last"], json!({"hidden": true}));
+        assert!(!part.to_string().contains("sk-ant"), "{part}");
+        // an older easy-brain: no `every`, no `last`, or of another type: null, and the rest stands
+        for (key, value) in [("every", Value::Null), ("last", Value::Null), ("every", json!("5")), ("last", json!(5))] {
+            let mut data = loop_file("2026-11-30T05:00:00Z");
+            data[key] = value;
+            home.put("loop.json", &data.to_string());
+            let part = home.read()["loop"].clone();
+            assert_eq!(part["status"], "ok", "{key}");
+            assert_eq!(part[key], Value::Null, "{key}");
+        }
+    }
+
+    #[test]
+    fn the_loop_is_stopped_after_two_intervals_when_the_interval_is_known() {
+        let home = Home::good();
+        let now = at("2026-11-30T05:00:00Z");
+        for (every, time, stopped) in [
+            (60, "2026-11-30T04:58:00Z", false),
+            (60, "2026-11-30T04:57:59Z", true),
+            (900, "2026-11-30T04:30:00Z", false),
+            (900, "2026-11-30T04:29:59Z", true),
+            (0, "2026-11-30T04:50:00Z", false),
+            (0, "2026-11-30T04:49:59Z", true),
+        ] {
+            let mut data = loop_file(time);
+            data["every"] = json!(every);
+            home.put("loop.json", &data.to_string());
+            assert_eq!(read(Some(&home.0), now)["loop"]["stopped"], stopped, "{every} {time}");
+        }
+    }
+
+    const NEXT: &str = "ready:
+P1  r  T12  Brain records: memory
+P?  r  T13  Unknown priority  with two spaces
+P2  gone  T14  Not registered
+P3  r  ../x  Bad id
+P0  r  T15  key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789
+
+held:
+r  T20  Sync -- notes -- waits: T19 is In Progress
+r  T21  Hidden why -- waits: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789
+
+lost:
+r  T30  Live panel -- In Progress with no running window: `easy-brain recover` reopens it when an outage lost it; an ended window is read and replaced as Step 2 says
+
+boards (last updated):
+r  2026-12-19
+";
+
+    fn names() -> Vec<String> {
+        vec!["r".into(), "-x".into()]
+    }
+
+    #[test]
+    fn next_gives_typed_rows_drops_and_counts_what_is_not_registered_and_marks_secrets() {
+        let rows = next_rows(NEXT, "other: board cannot be read\n", false, &names());
+        let hidden = json!({"hidden": true});
+        assert_eq!(rows["status"], "ok");
+        assert_eq!(
+            rows["ready"],
+            json!([
+                {"priority": 1, "repo": "r", "id": "T12", "title": "Brain records: memory"},
+                {"priority": null, "repo": "r", "id": "T13", "title": "Unknown priority  with two spaces"},
+                {"priority": 0, "repo": "r", "id": "T15", "title": hidden},
+            ])
+        );
+        assert_eq!(
+            rows["held"],
+            json!([
+                {"repo": "r", "id": "T20", "title": "Sync -- notes", "why": "waits: T19 is In Progress"},
+                {"repo": "r", "id": "T21", "title": "Hidden why", "why": hidden},
+            ])
+        );
+        assert_eq!(rows["lost"], json!([{"repo": "r", "id": "T30", "title": "Live panel"}]));
+        assert_eq!(rows["errors"], json!(["other: board cannot be read"]));
+        assert_eq!(rows["unread"], 2, "gone/T14 and ../x");
+        assert_eq!(rows["cut"], false);
+        assert!(!rows.to_string().contains("sk-ant"), "{rows}");
+    }
+
+    #[test]
+    fn next_with_nothing_ready_an_unknown_lost_list_and_secret_errors() {
+        let out = "ready:\n(nothing)\n\nlost: unknown (tmux could not be asked)\n";
+        let err = "r: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n\n";
+        let rows = next_rows(out, err, true, &names());
+        assert_eq!(rows["ready"], json!([]));
+        assert_eq!(rows["held"], json!([]));
+        assert_eq!(rows["lost"], json!([]));
+        assert_eq!(rows["errors"], json!(["lost: unknown (tmux could not be asked)", {"hidden": true}]));
+        assert_eq!(rows["unread"], 0);
+        assert_eq!(rows["cut"], true);
+        // a line that is no row of its section is counted, never shown
+        let rows = next_rows("ready:\nnot a row\nP1  r\n", "", false, &names());
+        assert_eq!(rows["ready"], json!([]));
+        assert_eq!(rows["unread"], 2);
+    }
+
+    #[test]
+    fn printed_lines_are_capped_cleaned_and_hidden_whole_on_a_secret() {
+        let said = said_lines(b"one\r\ntwo \x1b[31mred\n", false);
+        assert_eq!(said, json!({"lines": ["one", "two \\u{1b}[31mred"], "cut": false, "hidden": false}));
+        let many: String = (0..50).map(|i| format!("line {i}\n")).collect();
+        let said = said_lines(many.as_bytes(), false);
+        assert_eq!(said["lines"].as_array().unwrap().len(), 40);
+        assert_eq!(said["cut"], true);
+        assert_eq!(said_lines(b"x", true)["cut"], true, "more than was kept");
+        let said = said_lines(b"ok\nkey: sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n", false);
+        assert_eq!(said, json!({"lines": null, "cut": false, "hidden": true}));
+        assert_eq!(said_lines(b"", false)["lines"], json!([]));
+    }
+
+    #[test]
+    fn registered_names_and_windows_are_read_anew() {
+        let home = Home::good();
+        assert_eq!(repo_names(Some(&home.0)), Ok(vec!["easy-kit".to_string()]));
+        assert_eq!(has_window(Some(&home.0), "r/T1"), Ok(true));
+        assert_eq!(has_window(Some(&home.0), "r/T2"), Ok(false));
+        home.put("config.json", "{");
+        assert_eq!(repo_names(Some(&home.0)), Err(Bad::Unreadable));
+        fs::remove_file(home.file("checkpoint.json")).unwrap();
+        assert_eq!(has_window(Some(&home.0), "r/T1"), Err(Bad::Missing));
+        assert!(is_ticket("T1") && is_ticket("HUN-9_a") && !is_ticket("-x") && !is_ticket("../x") && !is_ticket(""));
     }
 }
