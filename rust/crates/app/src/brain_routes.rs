@@ -2785,4 +2785,122 @@ esac"#;
             assert_eq!(run(&home.app(), body).await.0, 400, "{act}");
         }
     }
+
+    const RECORDS: &str = "/api/brain/records";
+    /// What the fake prints for each list (T185): a row a page can act on, one more, and a secret one.
+    const PRINTS_LISTS: &str = r#"case "$1 $2" in
+"memory list") printf 'a.md  feedback  > Prefer small tickets\n-n.md  -  > dash first\nk.md  project  > sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n';;
+"decision list") printf 'D1  2026-12-01T10:00:00Z  r  scope  for Q3  > Keep the API\nD2  2026-12-03T09:00:00Z  r/T9  design  > Use the card\n'; echo 'D7.json: not valid JSON' >&2; exit 1;;
+"learned list") printf 'learning: off\nL1  proposed  rule  sources Q1  > Ask first\nL2  accepted  rule  sources R2  > Run tests\n';;
+esac"#;
+
+    impl Home {
+        /// The argument lists of each run of the fake, in order.
+        fn arg_lists(&self) -> Vec<Vec<String>> {
+            let (log, mut lists, mut i) = (self.log(), vec![], 0);
+            while i + 1 < log.len() {
+                let n: usize = log[i + 1].parse().unwrap();
+                lists.push(log[i + 2..i + 2 + n].to_vec());
+                i += 2 + n;
+            }
+            lists
+        }
+    }
+
+    #[tokio::test]
+    async fn records_run_each_list_and_answer_its_rows() {
+        let home = Home::acts(PRINTS_LISTS);
+        let app = home.app();
+        let get = |of: &str| good("GET", &format!("{RECORDS}?of={of}"));
+        let (status, memory) = send(&app, get("memory"), "").await;
+        assert_eq!(status, 200, "{memory}");
+        assert_eq!(
+            memory["rows"],
+            json!([
+                {"name": "a.md", "type": "feedback", "description": "Prefer small tickets"},
+                {"name": "-n.md", "type": null, "description": "dash first"},
+                {"name": "k.md", "type": "project", "description": {"hidden": true}},
+            ])
+        );
+        let (_, decisions) = send(&app, get("decisions"), "").await;
+        assert_eq!(decisions["status"], "ok", "a list with an error line is still shown");
+        assert_eq!(decisions["groups"][0]["repo"], "r");
+        assert_eq!(decisions["groups"][0]["rows"][0]["id"], "D2", "newest first");
+        assert_eq!(decisions["errors"], json!(["D7.json: not valid JSON"]));
+        let (_, learned) = send(&app, get("learned"), "").await;
+        assert_eq!(learned["learning"], "off");
+        assert_eq!(learned["rows"][0]["state"], "proposed");
+        assert_eq!(
+            home.arg_lists(),
+            [["memory", "list"], ["decision", "list"], ["learned", "list"]]
+        );
+        for bad in ["", "?of=", "?of=windows", "?of=memory&of=x"] {
+            let (status, answer) = send(&app, good("GET", &format!("{RECORDS}{bad}")), "").await;
+            assert_eq!(status, 400, "{bad} {answer}");
+        }
+        assert_eq!(home.arg_lists().len(), 3, "a bad list name runs nothing");
+        assert!(!memory.to_string().contains("sk-ant"));
+        let token = request("GET", &format!("{RECORDS}?of=memory")).header("host", format!("127.0.0.1:{PORT}"));
+        assert_eq!(send(&app, token, "").await.0, 403, "the guard");
+    }
+
+    #[tokio::test]
+    async fn records_say_no_program_and_an_easy_brain_with_no_such_command() {
+        let home = Home::bare();
+        let (status, rows) = send(&home.app(), good("GET", &format!("{RECORDS}?of=learned")), "").await;
+        assert_eq!((status, rows), (200, json!({"status": "no_program"})));
+        let home = Home::acts("echo \"error: unrecognized subcommand '$1'\" >&2; exit 2");
+        let (status, rows) = send(&home.app(), good("GET", &format!("{RECORDS}?of=decisions")), "").await;
+        assert_eq!((status, rows), (200, json!({"status": "no_command"})));
+    }
+
+    #[tokio::test]
+    async fn each_record_act_reads_its_list_anew_then_runs_its_fixed_arguments() {
+        let cases: Vec<(Value, Vec<Vec<&str>>)> = vec![
+            (json!({"act": "memory_open", "name": "a.md"}), vec![vec!["memory", "list"], vec!["memory", "edit", "--", "a.md"]]),
+            (json!({"act": "memory_forget", "name": "-n.md"}), vec![vec!["memory", "list"], vec!["memory", "forget", "--", "-n.md"]]),
+            (json!({"act": "learned_accept", "id": "L1"}), vec![vec!["learned", "list"], vec!["learned", "accept", "--", "L1"]]),
+            (json!({"act": "learned_reject", "id": "L1"}), vec![vec!["learned", "list"], vec!["learned", "reject", "--", "L1"]]),
+            (json!({"act": "learned_forget", "id": "L2"}), vec![vec!["learned", "list"], vec!["learned", "forget", "--", "L2"]]),
+            (json!({"act": "learning", "on": true}), vec![vec!["learned", "on"]]),
+            (json!({"act": "learning", "on": false}), vec![vec!["learned", "off"]]),
+        ];
+        for (body, want) in cases {
+            let home = Home::acts(PRINTS_LISTS);
+            let mut body = body;
+            body["confirmed"] = json!(true);
+            let (status, said) = run(&home.app(), body.clone()).await;
+            assert_eq!(status, 200, "{body} {said}");
+            assert_eq!(said["ok"], true, "{body}");
+            assert_eq!(home.arg_lists(), want, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_record_not_in_the_fresh_list_or_of_a_bad_shape_is_refused_and_nothing_runs() {
+        for (body, want, lists) in [
+            (json!({"act": "memory_forget", "name": "z.md"}), 409, 1),
+            (json!({"act": "memory_open", "name": "k.md"}), 200, 1),
+            (json!({"act": "learned_accept", "id": "L9"}), 409, 1),
+            (json!({"act": "memory_forget", "name": "a/b.md"}), 400, 0),
+            (json!({"act": "memory_forget", "name": "MEMORY.md"}), 400, 0),
+            (json!({"act": "memory_forget"}), 400, 0),
+            (json!({"act": "memory_forget", "name": 5}), 400, 0),
+            (json!({"act": "learned_reject", "id": "x"}), 400, 0),
+            (json!({"act": "learned_forget", "id": "L1", "name": "a.md"}), 400, 0),
+            (json!({"act": "learning", "on": "off"}), 400, 0),
+            (json!({"act": "learning"}), 400, 0),
+        ] {
+            let home = Home::acts(PRINTS_LISTS);
+            let mut body = body;
+            body["confirmed"] = json!(true);
+            let (status, answer) = run(&home.app(), body.clone()).await;
+            assert_eq!(status, want, "{body} {answer}");
+            assert_eq!(home.arg_lists().len(), lists + usize::from(want == 200), "{body}");
+        }
+        let home = Home::acts("echo \"error: unrecognized subcommand '$1'\" >&2; exit 2");
+        let body = json!({"act": "learned_accept", "id": "L1", "confirmed": true});
+        assert_eq!(run(&home.app(), body).await.0, 409, "no list: refused");
+        assert_eq!(home.arg_lists(), [["learned", "list"]]);
+    }
 }
