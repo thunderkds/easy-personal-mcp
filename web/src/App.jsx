@@ -410,7 +410,7 @@ function Shell() {
   }
   const views = {
     today: () => (
-      <TodayView steps={firstRun} accounts={options?.accounts} go={go} onOpenSession={openSession} onNewSession={() => openApp({})} onBrain={setBrain} />
+      <TodayView steps={firstRun} accounts={options?.accounts} labs={labs} go={go} onOpenSession={openSession} onNewSession={() => openApp({})} onBrain={setBrain} />
     ),
     sessions: () => <LiveView {...props} />,
     brain: () => <BrainView {...props} />,
@@ -466,7 +466,7 @@ function Shell() {
         {options && (
           <div className="scope-block">
             <ScopeSelects options={options} scope={scope} onChange={choose} />
-            <p className="scope-note">Filters Usage, Kit and Board.</p>
+            <p className="scope-note">{labs ? 'Filters Usage, Kit and Board.' : 'Filters Usage.'}</p>
           </div>
         )}
         <UsageNow refresh={options} onOpenUsage={() => go('usage', 'overview')} />

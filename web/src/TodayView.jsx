@@ -61,9 +61,10 @@ function Tile({ verb, what, stat, tone, where, onGo }) {
 /**
  * Today (T188): the start page. What needs the owner first (the top waiting session, answerable here when its prompt came through the answer bridge,
  * then the brain's open questions), and one tile per page with a live count. Reads the page's one live stream and GET /api/brain once; writes nothing.
+ * T193: `labs` false (Labs off) draws nothing that names Sessions, Brain, Kit or Scheduled jobs, except a waiting session's own row; the default is on so a bare TodayView shows everything.
  * `go(page, tab)` opens a page; `onOpenSession(id)` opens Sessions on one session; `onBrain(summary)` hands the brain's count to the sidebar badge.
  */
-export default function TodayView({ steps, accounts, go = () => {}, onOpenSession = () => {}, onNewSession = () => {}, onBrain = () => {} }) {
+export default function TodayView({ steps, accounts, labs = true, go = () => {}, onOpenSession = () => {}, onNewSession = () => {}, onBrain = () => {} }) {
   const live = useContext(LiveContext)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -71,7 +72,7 @@ export default function TodayView({ steps, accounts, go = () => {}, onOpenSessio
     return () => clearInterval(timer)
   }, [])
   const brainRead = useLoad(() => getJson('/api/brain'), [])
-  const brain = brainRead.status === 'ready' ? brainSummary(brainRead.data) : null
+  const brain = labs && brainRead.status === 'ready' ? brainSummary(brainRead.data) : null
   useEffect(() => {
     if (brainRead.status === 'ready') onBrain(brain)
   }, [brainRead.status, brain?.open, brain?.paused]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -109,7 +110,7 @@ export default function TodayView({ steps, accounts, go = () => {}, onOpenSessio
       <section className="card today-first" aria-labelledby="today-first" data-need={need > 0 || undefined}>
         <h2 id="today-first">{need > 0 ? 'Do this first' : 'All clear'}</h2>
         {!known && <p className="muted">Reading the live sessions…</p>}
-        {known && need === 0 && <p className="muted">Nothing waits for you. Sessions and the brain run on their own.</p>}
+        {known && need === 0 && <p className="muted">{labs ? 'Nothing waits for you. Sessions and the brain run on their own.' : 'Nothing waits for you.'}</p>}
         {top && (
           <div className="today-ask">
             <p>
@@ -144,28 +145,32 @@ export default function TodayView({ steps, accounts, go = () => {}, onOpenSessio
       <section className="today-do" aria-labelledby="today-do">
         <h2 id="today-do">What you can do here</h2>
         <div className="today-tiles">
-          <Tile verb="Start a session" what="New, continue or resume Claude in any repo, with account, model and mode." stat={`${count(running)} running`} where="Sessions › New session" onGo={onNewSession} />
-          <Tile
-            verb="Watch and answer sessions"
-            what="Live chats, prompts, terminal, sub-agents, changed files and past runs."
-            stat={`${count(waiting.length)} wait for you`}
-            tone={waiting.length > 0 ? 'amber' : 'faint'}
-            where="Sessions"
-            onGo={() => go('sessions')}
-          />
-          <Tile
-            verb="Ask the brain"
-            what="Type a request or a slash command. The brain starts and watches windows across repos."
-            stat={brain ? `brain ${brain.paused ? 'paused' : 'on'} · ${brainAsks} asks` : brainRead.status === 'loading' ? '…' : 'not set up'}
-            tone={brain && !brain.paused ? 'accent' : 'faint'}
-            where="Brain"
-            onGo={() => go('brain')}
-          />
+          {labs && (
+            <>
+              <Tile verb="Start a session" what="New, continue or resume Claude in any repo, with account, model and mode." stat={`${count(running)} running`} where="Sessions › New session" onGo={onNewSession} />
+              <Tile
+                verb="Watch and answer sessions"
+                what="Live chats, prompts, terminal, sub-agents, changed files and past runs."
+                stat={`${count(waiting.length)} wait for you`}
+                tone={waiting.length > 0 ? 'amber' : 'faint'}
+                where="Sessions"
+                onGo={() => go('sessions')}
+              />
+              <Tile
+                verb="Ask the brain"
+                what="Type a request or a slash command. The brain starts and watches windows across repos."
+                stat={brain ? `brain ${brain.paused ? 'paused' : 'on'} · ${brainAsks} asks` : brainRead.status === 'loading' ? '…' : 'not set up'}
+                tone={brain && !brain.paused ? 'accent' : 'faint'}
+                where="Brain"
+                onGo={() => go('brain')}
+              />
+            </>
+          )}
           <Tile verb="Check usage and limits" what="Tokens, cost, plan limits, this machine and the fix plan." stat={`5h limit ${five === null ? 'no data' : `${five}%`}`} tone={five !== null && five >= 70 ? 'amber' : undefined} where="Usage" onGo={() => go('usage', 'overview')} />
-          <Tile verb="Follow the kit work" what="Ticket board, workflow, changes and kit memory per repo." stat="board · changes" tone="faint" where="Kit" onGo={() => go('kit', 'board')} />
+          {labs && <Tile verb="Follow the kit work" what="Ticket board, workflow, changes and kit memory per repo." stat="board · changes" tone="faint" where="Kit" onGo={() => go('kit', 'board')} />}
           <Tile
             verb="Set up and settings"
-            what="First run, workspaces, agents, scheduled jobs and settings."
+            what={labs ? 'First run, workspaces, agents, scheduled jobs and settings.' : 'First run, workspaces, agents and settings.'}
             stat={left === null ? 'first run' : `${steps.length - left} of ${steps.length} first-run steps`}
             tone={left === null ? 'faint' : left > 0 ? 'amber' : 'accent'}
             where="Setup"

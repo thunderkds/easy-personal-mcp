@@ -108,3 +108,36 @@ it('Start a session asks for a new session sheet', () => {
   fireEvent.click(screen.getByRole('button', { name: /^Start a session/ }))
   expect(onNewSession).toHaveBeenCalled()
 })
+
+// T193 review P2-1: with Labs off Today names no hidden page (Sessions, Brain, Kit, Scheduled jobs); a waiting session still shows and opens.
+const HIDDEN = /Sessions|Brain|brain|Kit|kit|scheduled/
+
+it('Labs off, nothing waits: only the Usage and Setup tiles, and no text names a hidden page', async () => {
+  vi.stubGlobal('fetch', withBrain(brainData(1)))
+  const { container } = show(liveOf(session('s1')), { labs: false })
+  expect(screen.getByText('Nothing waits for you.')).toBeInTheDocument()
+  const tiles = within(screen.getByRole('region', { name: 'What you can do here' })).getAllByRole('button')
+  expect(tiles.map((t) => t.textContent)).toEqual([expect.stringMatching(/^Check usage and limits/), expect.stringMatching(/^Set up and settings/)])
+  expect(await screen.findByText('1 running · 0 need you · 5h limit 92%')).toBeInTheDocument() // no "brain on" and the brain's question is not counted
+  expect(container.textContent).not.toMatch(HIDDEN)
+})
+
+it('Labs off, a session waits: its row stays and opens it; the brain question and the hidden-page buttons are not drawn', async () => {
+  vi.stubGlobal('fetch', withBrain(brainData(2)))
+  const onOpenSession = vi.fn()
+  const go = vi.fn()
+  show(liveOf(waiting('w1', 'Run the migration?')), { labs: false, onOpenSession, go })
+  expect(screen.getByText('Run the migration?')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Open session →' }))
+  expect(onOpenSession).toHaveBeenCalledWith('w1')
+  expect(screen.queryByRole('button', { name: /more need/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Answer the brain' })).toBeNull()
+})
+
+it('Labs off, only the brain asks: nothing is drawn to answer, and Today says All clear', async () => {
+  vi.stubGlobal('fetch', withBrain(brainData(1)))
+  show(liveOf(session('s1')), { labs: false })
+  await screen.findByText(/0 need you/)
+  expect(screen.getByRole('heading', { name: 'All clear' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Answer the brain' })).toBeNull()
+})

@@ -28,6 +28,7 @@ describe('T193: Labs', () => {
   it('AC1: first start, the rail is Today, Usage, Setup and Setup has no Scheduled jobs tab', () => {
     render(<App />)
     expect(railNames()).toEqual(['Today', 'Usage', 'Setup'])
+    expect(within(nav()).getAllByRole('button')).toHaveLength(3) // P3-2: exactly these three, in this order
     fireEvent.click(pageButton('Setup'))
     expect(setupTabs()).toEqual(['Get started', 'Workspaces', 'Accounts', 'Settings'])
   })
@@ -59,11 +60,18 @@ describe('T193: Labs', () => {
     expect(setupTabs()).toEqual(['Get started', 'Workspaces', 'Accounts', 'Settings'])
   })
 
-  it('AC4: with Labs off, a link on Today to Kit still opens it', async () => {
+  it('AC4: with Labs off, Today draws no tile to a hidden page, and the scope note names none', async () => {
+    render(<App />)
+    await screen.findByRole('button', { name: /^Check usage and limits/ })
+    expect(screen.queryByRole('button', { name: /Follow the kit work|Ask the brain|Watch and answer|Start a session/ })).toBeNull()
+    expect(screen.queryByText(/Kit and Board/)).toBeNull()
+  })
+
+  it('AC4: with Labs on, Today links to Kit and opens it', async () => {
+    window.localStorage.setItem(KEY, '1')
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: /Follow the kit work/ }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Kit' })).toBeInTheDocument()
-    expect(railNames()).toEqual(['Today', 'Usage', 'Setup'])
   })
 
   it('AC4: with Labs off, a start address naming a session opens Sessions', async () => {
