@@ -310,10 +310,11 @@ function noBox({ program, requests }) {
 }
 
 /** Why an open request or a sent answer waits, as far as it is known (FR-148). One that was picked up comes back by itself when its chat has ended. */
-function waits(state, config, loop) {
+function waits(state, config, loop, runs) {
   const reasons = []
   if (state === 'sent' && config.state === 'off') reasons.push('The brain is paused: press Resume and it picks this up.')
   if (state !== 'done' && loop.stopped) reasons.push('The loop has stopped, so the brain chat may not be running.')
+  if (state !== 'done' && runs === false) reasons.push('Waits for the brain chat.') // T187: the page never starts it
   return reasons.join(' ')
 }
 
@@ -325,23 +326,24 @@ function ahead({ config, chat_runs: runs }) {
 }
 
 /**
- * One request in the chat (T171, D1 A): its line (id, state, time, why it waits), the owner's text as a bubble, then easy-brain's answer as the
- * brain's reply, drawn by Markdown.jsx. Both are text from files: never HTML.
+ * One request in the chat (T171, D1 A): its line (id, state, time, why it waits) and the owner's text as a bubble. T187: its answer is an item of
+ * its own at its time (`Answer`); a request the brain took and has not answered says *Thinking…* since when it was taken, never a running timer.
  */
-function RequestTurn({ item, config, loop }) {
-  const { id, status, at, state, text, answer } = item
+function RequestTurn({ item, config, loop, runs }) {
+  const { id, status, at, state, text, answer, taken_at: taken } = item
   if (status !== 'ok') {
     return (
-      <li className="brain-request">
+      <li className="brain-request" data-item={`request ${id}`}>
         <strong>{id}</strong>
         <p className="muted">{why(status)[1](`requests/${id}.json`)}</p>
       </li>
     )
   }
   const [word, chip] = REQUEST_STATE[state]
-  const reason = waits(state, config, loop)
+  const reason = waits(state, config, loop, runs)
+  const thinking = state === 'taken' && answer === null && runs !== false
   return (
-    <li className="brain-request">
+    <li className="brain-request" data-item={`request ${id}`}>
       <div className="brain-request-head">
         <strong>{id}</strong>
         <span className={chip}>{word}</span>
@@ -350,11 +352,138 @@ function RequestTurn({ item, config, loop }) {
       {reason && <p className="brain-request-wait">{reason}</p>}
       <ol className="brain-turns">
         {text.hidden ? <li className="muted">Text hidden: it looks like it holds a secret. It was sent as typed.</li> : <Message kind="user" text={text} />}
-        {answer !== null && (answer.hidden ? <li className="muted">Answer hidden: it looks like it holds a secret</li> : <Message kind="assistant" label="Answer:" text={answer} />)}
+      </ol>
+      {thinking && <p className="muted brain-thinking">{taken ? `Thinking… since ${localTime(taken)}` : 'Thinking…'}</p>}
+    </li>
+  )
+}
+
+/** When an item of the timeline happened, or that it is not known (T187). */
+const At = ({ at }) => <span className="muted">{at ? when(at) : 'time not known'}</span>
+
+/** easy-brain's answer to a request, at its own time (T187), with *Follow up* when the owner's text can be quoted. */
+function Answer({ item, onFollow }) {
+  const { id, text, answer, done_at: at } = item
+  return (
+    <li className="brain-item" data-item={`answer ${id}`}>
+      <div className="brain-request-head">
+        <span>{`Answer to ${id}`}</span>
+        <At at={at} />
+      </div>
+      <ol className="brain-turns">
+        {answer.hidden ? <li className="muted">Answer hidden: it looks like it holds a secret</li> : <Message kind="assistant" label="Answer:" text={answer} />}
+      </ol>
+      {!text.hidden && (
+        <div className="actions brain-follow">
+          <button type="button" aria-label={`Follow up on ${id}`} onClick={() => onFollow(item)}>
+            Follow up
+          </button>
+        </div>
+      )}
+    </li>
+  )
+}
+
+/** A question of the brain at its time, and the owner's answer at its own (T187). An open one is answered on its card above the box. */
+function QuestionTurn({ q }) {
+  return (
+    <li className="brain-item" data-item={`question ${q.id}`}>
+      <div className="brain-request-head">
+        <strong>{q.id}</strong>
+        <span>{q.state === 'answered' ? 'question, answered' : 'question'}</span>
+        <At at={q.since} />
+      </div>
+      {q.hidden ? (
+        <p className="muted">Question hidden: it looks like it holds a secret</p>
+      ) : (
+        <ol className="brain-turns">
+          <Message kind="assistant" label={`Question ${q.id}:`} text={q.question} />
+        </ol>
+      )}
+      {!q.hidden && q.state === 'open' && <p className="brain-request-wait">Answer it below.</p>}
+    </li>
+  )
+}
+
+function Answered({ q }) {
+  return (
+    <li className="brain-item" data-item={`answered ${q.id}`}>
+      <div className="brain-request-head">
+        <span>{`Your answer to ${q.id}`}</span>
+        <At at={q.answered_at} />
+      </div>
+      <ol className="brain-turns">
+        {q.answer?.hidden ? <li className="muted">Answer hidden: it looks like it holds a secret</li> : <Message kind="user" text={q.answer ?? 'Answered'} />}
       </ol>
     </li>
   )
 }
+
+const REPORT_CHARS = 300
+
+/** The loop's last turn (`loop.json`) and the last report (`checkpoint.json`) as items of the timeline (T187); the whole report is in *Last report*. */
+function LoopItem({ loop }) {
+  const { at, last } = loop
+  return (
+    <li className="brain-item" data-item="loop">
+      <div className="brain-request-head">
+        <span>Loop turn</span>
+        <At at={at} />
+      </div>
+      {last != null && <p>{last.hidden ? 'Last line hidden: it looks like it holds a secret' : last}</p>}
+    </li>
+  )
+}
+
+function ReportItem({ checkpoint }) {
+  const { at, report } = checkpoint
+  const chars = Array.from(report.text ?? '')
+  return (
+    <li className="brain-item" data-item="report">
+      <div className="brain-request-head">
+        <span>Report</span>
+        <At at={at} />
+      </div>
+      <p>{report.hidden ? 'Report hidden: it looks like it holds a secret' : chars.length > REPORT_CHARS ? `${chars.slice(0, REPORT_CHARS).join('')}…` : report.text}</p>
+      <div className="actions">
+        <button type="button" onClick={() => jump('brain-report')}>
+          Open the last report
+        </button>
+      </div>
+    </li>
+  )
+}
+
+const NO_TIME = Number.POSITIVE_INFINITY
+const timeOf = (at) => {
+  const t = at ? Date.parse(at) : Number.NaN
+  return Number.isNaN(t) ? NO_TIME : t
+}
+
+/**
+ * The chat as one list sorted by time, oldest at the top (T187, AC 1): the last report, each request then its answer, each question then the
+ * owner's answer, the loop's last turn. The sort is stable, so at one time a request stays before its answer; an item with no time goes last.
+ */
+function timeline({ requests, questions, loop, checkpoint }) {
+  const all = []
+  const add = (at, key, kind, value) => all.push({ t: timeOf(at), key, kind, value })
+  if (checkpoint.status === 'ok') add(checkpoint.at, 'report', 'report', checkpoint)
+  for (const r of requests.status === 'ok' ? [...requests.list].reverse() : []) {
+    add(r.status === 'ok' ? r.at : null, `request ${r.id}`, 'request', r)
+    if (r.status === 'ok' && r.state === 'done' && r.answer !== null) add(r.done_at, `answer ${r.id}`, 'answer', r)
+  }
+  for (const q of questions.status === 'ok' ? (questions.list ?? []) : []) {
+    add(q.since, `question ${q.id}`, 'question', q)
+    if (!q.hidden && q.state === 'answered') add(q.answered_at, `answered ${q.id}`, 'answered', q)
+  }
+  if (loop.status === 'ok') add(loop.at, 'loop', 'loop', loop)
+  return all.sort((a, b) => (a.t === b.t ? 0 : a.t < b.t ? -1 : 1))
+}
+
+const FOLLOW_CHARS = 120
+
+/** The fixed first line of a follow-up (T187, owner Q1 2026-12-20): the earlier request's id and its first 120 characters, on one line. */
+const followLine = ({ id, text }) => `Follow-up to ${id}: "${Array.from(text.replace(/\s*\n\s*/g, ' ')).slice(0, FOLLOW_CHARS).join('')}"`
 
 const HINT = 'Enter sends, Shift+Enter adds a line. The brain chat takes it as your own words.'
 
@@ -363,15 +492,20 @@ const HINT = 'Enter sends, Shift+Enter adds a line. The brain chat takes it as y
  * is held in this state only, and leaves the box when the server found the request in easy-brain's own files. `reread` then shows it from there,
  * also after a failure. `off`: why nothing can be sent; `later`: what happens to a request sent now, when it waits.
  */
-function RequestBox({ off, later, reread }) {
+function RequestBox({ off, later, reread, quote = null, onUnquote = () => {} }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState('')
   const [error, setError] = useState('')
   const open = useRef(false) // `busy` is a render late for a second Enter
   const id = useId()
-  const chars = Array.from(text).length
+  const head = quote ? followLine(quote) : '' // T187: a follow-up starts with this line
+  const full = head ? `${head}\n${text}` : text
+  const chars = Array.from(full).length
   const ready = !off && !busy && chars <= MAX_CHARS && text.trim() !== ''
+  useEffect(() => {
+    if (quote) document.getElementById(`${id}-text`)?.focus()
+  }, [quote, id])
 
   const send = async () => {
     if (!ready || open.current) return
@@ -380,9 +514,10 @@ function RequestBox({ off, later, reread }) {
     setSent('')
     setError('')
     try {
-      const answer = await addBrainRequest(text)
+      const answer = await addBrainRequest(full)
       setText((now) => (now === text ? '' : now)) // a text typed while the call was out stays
       setSent(`Sent as ${answer.id}`)
+      onUnquote()
     } catch (e) {
       // no status, or the server's own crash: nobody looked at the list
       const known = e.status && e.status !== 500
@@ -395,6 +530,14 @@ function RequestBox({ off, later, reread }) {
   const line = off ?? later
   return (
     <div className="message-box brain-box">
+      {quote && (
+        <div className="brain-quote">
+          <p className="muted">{head}</p>
+          <button type="button" onClick={onUnquote}>
+            No follow-up
+          </button>
+        </div>
+      )}
       <BoxField
         id={`${id}-text`}
         hintId={`${id}-note`}
@@ -433,14 +576,16 @@ function RequestBox({ off, later, reread }) {
  * cards above the box (T149's rules, unchanged); the request box at the bottom. Nothing new is read or stored: it is what `GET /api/brain` gives.
  */
 function BrainChat({ data, reread }) {
-  const { requests, config, loop, questions } = data
-  const list = requests.status === 'ok' ? [...requests.list].reverse() : []
+  const { requests, config, loop, questions, checkpoint } = data
+  const list = requests.status === 'ok' ? requests.list : []
+  const items = timeline(data)
+  const [quote, setQuote] = useState(null) // T187: the done request a follow-up names
   const asks = questions.status === 'ok' && (questions.list ?? []).some(waitsForMe) // only then do the cards come first
   const log = useRef(null)
   const atEnd = useRef(true) // the chat opens at its end, the newest request; one the owner scrolled up stays where it is
   useLayoutEffect(() => {
     if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [requests])
+  }, [requests, questions, loop, checkpoint])
   return (
     <section className={asks ? 'card chat-panel brain-chat brain-asks' : 'card chat-panel brain-chat'} aria-labelledby="brain-chat">
       <h2 id="brain-chat">Chat with the brain</h2>
@@ -460,16 +605,28 @@ function BrainChat({ data, reread }) {
           {requests.status === 'ok' && list.length === 0 && (
             <li className="muted">Nothing sent yet. Type a request to the brain below, for example &ldquo;Start T145 when a slot is free&rdquo;. It stands here with its state and the brain&apos;s answer.</li>
           )}
-          {list.map((item) => (
-            <RequestTurn key={item.id} item={item} config={config} loop={loop} />
-          ))}
+          {items.map(({ key, kind, value }) =>
+            kind === 'request' ? (
+              <RequestTurn key={key} item={value} config={config} loop={loop} runs={data.chat_runs} />
+            ) : kind === 'answer' ? (
+              <Answer key={key} item={value} onFollow={setQuote} />
+            ) : kind === 'question' ? (
+              <QuestionTurn key={key} q={value} />
+            ) : kind === 'answered' ? (
+              <Answered key={key} q={value} />
+            ) : kind === 'loop' ? (
+              <LoopItem key={key} loop={value} />
+            ) : (
+              <ReportItem key={key} checkpoint={value} />
+            ),
+          )}
         </ol>
       </ChatLog>
       <div className="session-prompts">
         <NeedsYou data={data} reread={reread} />
       </div>
       <div className="composer">
-        <RequestBox off={noBox(data)} later={ahead(data)} reread={reread} />
+        <RequestBox off={noBox(data)} later={ahead(data)} reread={reread} quote={quote} onUnquote={() => setQuote(null)} />
       </div>
     </section>
   )

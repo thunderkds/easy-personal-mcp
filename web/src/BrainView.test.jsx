@@ -240,7 +240,8 @@ describe('states of the brain', () => {
   it('hides a report that looks like it holds a secret, and nothing else', async () => {
     const base = brain()
     await show(brain({ checkpoint: { ...base.checkpoint, report: { text: null, lines: null, cut: false, hidden: true } } }))
-    expect(screen.getByText('Report hidden: it looks like it holds a secret')).toBeInTheDocument()
+    expect(within(await region('Last report')).getByText('Report hidden: it looks like it holds a secret')).toBeInTheDocument()
+    expect(document.querySelector('[data-item="report"]')).toHaveTextContent('Report hidden: it looks like it holds a secret') // T187: and in the timeline
     expect(document.querySelector('.brain-report')).toBeNull()
     expect(blocks()).toEqual([])
     expect(screen.queryByText('Show full text')).toBeNull()
@@ -741,8 +742,10 @@ describe('the request box (T148, FR-148)', () => {
     ) }))
     expect(rows()[2]).toMatch(/^R9sent.*<b>x<\/b> &amp;$/) // T171: oldest first, as a chat
     expect(rows()[1]).toMatch(/^R8picked up/)
-    expect(rows()[0]).toMatch(/^R7done.*Start T40Answer: ?T40 is <i>started<\/i>$/)
-    expect(document.querySelector('.brain-request b, .brain-request i')).toBeNull()
+    expect(rows()[0]).toMatch(/^R7done.*Start T40$/)
+    const answer = document.querySelector('[data-item="answer R7"]') // T187: the answer is an item of its own
+    expect(answer.textContent).toMatch(/^Answer to R7time not known.*Answer: ?T40 is <i>started<\/i>Follow up$/)
+    expect(document.querySelector('.brain-request b, .brain-request i, .brain-item b, .brain-item i')).toBeNull()
   })
 
   describe('why a request waits', () => {
@@ -771,9 +774,9 @@ describe('the request box (T148, FR-148)', () => {
     await show(brain({ requests: listed(item({ text: hidden, state: 'done', answer: 'fine' }), item({ id: 'R6', state: 'done', answer: hidden })) }))
     expect(rows()[1]).toMatch(/^R7done2 min ago/) // T171: oldest first
     expect(rows()[1]).toContain(`Text hidden: ${SECRET}. It was sent as typed.`)
-    expect(rows()[1]).toContain('fine')
+    expect(document.querySelector('[data-item="answer R7"]')).toHaveTextContent('fine') // T187: each answer is an item of its own
     expect(rows()[0]).toContain('Start T40')
-    expect(rows()[0]).toContain(`Answer hidden: ${SECRET}`)
+    expect(document.querySelector('[data-item="answer R6"]')).toHaveTextContent(`Answer hidden: ${SECRET}`)
   })
 
   it('a bad file says so in its own row', async () => {

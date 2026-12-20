@@ -40,6 +40,15 @@ main .brain-status > .brain-confirm { flex: 1 1 100%; }
 .brain-chat .brain-request { gap: var(--space-1); padding-block: 0; border-top: 0; }
 .brain-chat .brain-request-head { justify-content: flex-end; font-size: var(--fs-label); }
 .brain-chat .brain-request-wait { align-self: flex-end; margin: 0; font-size: var(--fs-note); }
+/* T187: one timeline. The brain's items (answers, questions, loop turn, report) stand on its side, the owner's answers on theirs */
+.brain-item { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.brain-item p, .brain-quote p { margin: 0; overflow-wrap: anywhere; }
+.brain-chat .brain-item .brain-request-head { justify-content: flex-start; font-size: var(--fs-label); }
+.brain-chat [data-item^="answered "] .brain-request-head { justify-content: flex-end; }
+.brain-chat .brain-item .actions { justify-content: flex-start; }
+.brain-thinking { align-self: flex-start; margin: 0; font-size: var(--fs-note); font-style: italic; }
+.brain-quote { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-left: 2px solid var(--color-control); }
+.brain-follow button, .brain-quote button, .brain-item .actions button { min-height: 44px; }
 @media (max-width: 767px) { /* the top bar has two lines here (see scroll-margin-top below); every part gives its room to the chat */
   .brain-first:has(.brain-chat) { min-height: calc(100dvh - 8.5rem - var(--space-4) - var(--space-3)); gap: var(--space-3); }
   .brain-first > .brain-head { flex-wrap: nowrap; }

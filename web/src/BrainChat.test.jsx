@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import BrainView from './BrainView.jsx'
+import { localTime } from './format.js'
 
 // T171 (owner D1 = A): the Brain page as a chat. Requests are the owner's messages, each request's answer is the brain's reply, questions are cards.
 const minutesAgo = (n) => new Date(Date.now() - n * 60_000 - 1000).toISOString()
@@ -281,5 +282,129 @@ describe('the UX scan rows', () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T03:00:00Z'))
     await show()
     expect(screen.getByText(`Read at ${new Date(now()).toLocaleTimeString()}`)).toBeInTheDocument()
+  })
+})
+
+// T187 (owner 2026-12-19): one timeline by time, a Thinking line, Follow up on a done request. Q1 (owner 2026-12-20): a follow-up is one new
+// request whose text starts with the fixed line `Follow-up to <R-id>: "<first 120 characters of the earlier request>"`.
+describe('T187: the chat is one timeline by time', () => {
+  const items = () => [...within(chat()).getByRole('log').querySelectorAll('[data-item]')].map((li) => li.dataset.item)
+  const item = (name) => within(chat()).getByRole('log').querySelector(`[data-item="${name}"]`)
+
+  it('lists requests, their answers, questions, their answers and the last loop turn and report, oldest at the top, each with its time', async () => {
+    await show(brain({
+      requests: listed(request({ id: 'R1', at: minutesAgo(30), state: 'done', answer: 'Started T40', taken_at: minutesAgo(29), done_at: minutesAgo(10) })),
+      questions: asked(question({ since: minutesAgo(20), state: 'answered', answer: 'Wait', answered_at: minutesAgo(5) })),
+      loop: { status: 'ok', at: minutesAgo(3), stopped: false, running: 2, waiting: 0, last: 'kit: started T1' },
+    }))
+    expect(items()).toEqual(['report', 'request R1', 'question Q7', 'answer R1', 'answered Q7', 'loop'])
+    expect(item('report')).toHaveTextContent('45 min ago')
+    expect(item('report')).toHaveTextContent('kit: started T1')
+    expect(item('question Q7')).toHaveTextContent('Merge T1 after review and verify?')
+    expect(item('question Q7')).toHaveTextContent('20 min ago')
+    expect(item('answer R1')).toHaveTextContent('Started T40')
+    expect(item('answer R1')).toHaveTextContent('10 min ago')
+    expect(item('answered Q7')).toHaveTextContent('Wait')
+    expect(item('loop')).toHaveTextContent('kit: started T1')
+    expect(item('loop')).toHaveTextContent('3 min ago')
+  })
+
+  it('an item with no time goes last and says so; two items at one time keep a request before its answer', async () => {
+    const at = minutesAgo(8)
+    await show(brain({
+      requests: listed(
+        request({ id: 'R2', at: minutesAgo(6), state: 'done', answer: 'old file', done_at: null }),
+        request({ id: 'R1', at, state: 'done', answer: 'fast', done_at: at }),
+      ),
+      checkpoint: { status: 'missing' },
+    }))
+    expect(items()).toEqual(['request R1', 'answer R1', 'request R2', 'loop', 'answer R2'])
+    expect(item('answer R2')).toHaveTextContent('time not known')
+  })
+
+  it('an open question stands in the timeline and its card with the options stays above the box', async () => {
+    await show(brain({ questions: asked(question({ since: minutesAgo(1) })) }))
+    expect(item('question Q7')).toHaveTextContent('Answer it below')
+    expect(within(item('question Q7')).queryAllByRole('button')).toEqual([])
+    expect(within(chat().querySelector('.session-prompts')).getByRole('listitem', { name: /^Q7 / })).toBeInTheDocument()
+  })
+})
+
+describe('T187: a request the brain has taken shows a Thinking line', () => {
+  it('says since when, and goes when the answer comes', async () => {
+    const taken = minutesAgo(4)
+    const f = await show(brain({ chat_runs: true, requests: listed(request({ id: 'R8', state: 'taken', taken_at: taken })) }))
+    const line = within(chat()).getByText(/^Thinking…/)
+    expect(line).toHaveTextContent(`Thinking… since ${localTime(taken)}`)
+    expect(line.closest('[data-item]').dataset.item).toBe('request R8')
+    f.mockResolvedValue(reply(brain({ chat_runs: true, requests: listed(request({ id: 'R8', state: 'done', taken_at: taken, done_at: minutesAgo(1), answer: 'Done: T40 started' })) })))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })))
+    expect(within(chat()).queryByText(/^Thinking…/)).toBeNull()
+    expect(within(chat()).getByText('Done: T40 started')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['taken', { taken_at: minutesAgo(4) }],
+    ['sent', {}],
+  ])('with no brain chat running a %s request says it waits for the brain chat, and no Thinking line', async (state, over) => {
+    await show(brain({ chat_runs: false, requests: listed(request({ state, ...over })) }))
+    expect(within(chat()).queryByText(/^Thinking…/)).toBeNull()
+    expect(within(chat()).getByRole('log')).toHaveTextContent('Waits for the brain chat')
+  })
+
+  it('a done request and one whose chat is not known show no Thinking line', async () => {
+    await show(brain({ chat_runs: true, requests: listed(request({ state: 'done', answer: 'ok', done_at: minutesAgo(1) })) }))
+    expect(within(chat()).queryByText(/^Thinking…/)).toBeNull()
+  })
+})
+
+describe('T187: Follow up on a done request', () => {
+  const posts = (f) => f.mock.calls.filter(([, o]) => o?.method === 'POST').map(([path, o]) => [path, JSON.parse(o.body)])
+  const serve = async (list) => {
+    const f = vi.fn(async (path, options) => (options?.method === 'POST' ? reply({ id: 'R9' }) : reply(brain({ requests: listed(...list) }))))
+    vi.stubGlobal('fetch', f)
+    render(<BrainView />)
+    await screen.findByRole('region', { name: 'Brain' })
+    return f
+  }
+
+  it('opens the box with the request quoted, and Send makes one request that starts with the fixed line', async () => {
+    const f = await serve([request({ state: 'done', answer: 'Started', done_at: minutesAgo(1) })])
+    await act(async () => fireEvent.click(within(chat()).getByRole('button', { name: 'Follow up on R7' })))
+    expect(box()).toHaveFocus()
+    expect(chat().querySelector('.composer')).toHaveTextContent('Follow-up to R7: "Start T40"')
+    fireEvent.change(box(), { target: { value: 'and T41 after it?' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    expect(posts(f)).toEqual([['/api/brain/request', { text: 'Follow-up to R7: "Start T40"\nand T41 after it?', confirmed: true }]])
+    expect(chat().querySelector('.composer')).not.toHaveTextContent('Follow-up to R7')
+    expect(f.mock.calls.some(([path]) => String(path).includes('/api/brain/chat'))).toBe(false) // never starts the brain chat
+  })
+
+  it('quotes the first 120 characters on one line', async () => {
+    const long = `${'a'.repeat(100)}\n${'b'.repeat(50)}`
+    const f = await serve([request({ text: long, state: 'done', answer: 'ok', done_at: minutesAgo(1) })])
+    await act(async () => fireEvent.click(within(chat()).getByRole('button', { name: 'Follow up on R7' })))
+    fireEvent.change(box(), { target: { value: 'more' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    expect(posts(f)[0][1].text).toBe(`Follow-up to R7: "${'a'.repeat(100)} ${'b'.repeat(19)}"\nmore`)
+  })
+
+  it('can be taken back, and the typed text stays', async () => {
+    const f = await serve([request({ state: 'done', answer: 'ok', done_at: minutesAgo(1) })])
+    await act(async () => fireEvent.click(within(chat()).getByRole('button', { name: 'Follow up on R7' })))
+    fireEvent.change(box(), { target: { value: 'plain' } })
+    await act(async () => fireEvent.click(within(chat()).getByRole('button', { name: 'No follow-up' })))
+    expect(chat().querySelector('.composer')).not.toHaveTextContent('Follow-up to')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send' })))
+    expect(posts(f)[0][1].text).toBe('plain')
+  })
+
+  it('a request that is not done, or whose text is hidden, has no Follow up', async () => {
+    await serve([
+      request({ id: 'R9', state: 'taken' }),
+      request({ id: 'R8', state: 'sent' }),
+      request({ text: { hidden: true }, state: 'done', answer: 'ok', done_at: minutesAgo(1) }),
+    ])
+    expect(within(chat()).queryAllByRole('button', { name: /^Follow up/ })).toEqual([])
   })
 })
