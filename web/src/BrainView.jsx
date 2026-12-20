@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { addBrainRequest, answerBrainQuestion, brainNext, brainRecords, getJson, runBrain, runBrainChat, runBrainWindow, turnBrain } from './api.js'
+import { addBrainRequest, answerBrainQuestion, brainNext, brainRecords, brainSettings, getJson, runBrain, runBrainChat, runBrainWindow, turnBrain } from './api.js'
 import { ChatLog } from './ChatFrame.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
@@ -1111,7 +1111,7 @@ const Title = ({ value }) => (value?.hidden ? <span className="muted">Title hidd
  * Ready tickets (T184, FR-161): what `easy-brain next` prints, read when the page opens, after each act and on *Read again*: ready tickets with
  * *Start*, held ones with why, lost ones with *Recover*. Start and Recover ask first. It never starts the brain chat.
  */
-function Tickets({ data, reread }) {
+function Tickets({ data, reread, onRegister }) {
   const [next, setNext] = useState({ status: 'loading' })
   const [asked, setAsked] = useState(null) // {row} for a start, {recover: true}
   const [first, setFirst] = useState('')
@@ -1178,9 +1178,14 @@ function Tickets({ data, reread }) {
         <p className="field-error">{`Could not read the ready tickets${next.message ? `: ${next.message}` : '.'}`}</p>
       )}
       {ok && ready.length === 0 && (
-        <p>
-          No ticket is ready. Tickets come from the boards of the registered repos. To register a repo, run <code>easy-brain repo add &lt;folder&gt;</code> in a terminal.
-        </p>
+        <>
+          <p>No ticket is ready. Tickets come from the boards of the registered repos.</p>
+          <div className="actions">
+            <button type="button" onClick={onRegister}>
+              Register a repo
+            </button>
+          </div>
+        </>
       )}
       {ready.length > 0 && (
         <Table
@@ -1454,6 +1459,402 @@ function Records({ data }) {
       {Object.keys(PARTS).map((of) => (
         <RecordPart key={of} of={of} off={!data.program} />
       ))}
+    </section>
+  )
+}
+
+/** The loop intervals easy-brain takes, in minutes (T186). */
+const LOOP_MINUTES = [1, 2, 5, 10, 15, 30]
+const NEXT_START = 'The chat uses it from its next start.'
+const TIMER_WORDS = { on: 'on', off: 'off', unavailable: 'not available — update easy-brain', unknown: 'unknown' }
+const shownText = (value) => (value?.hidden ? 'hidden: it looks like it holds a secret' : value)
+
+/**
+ * One row of *Settings* (T186): its name, its state, and the controls that `controls(ask, off)` draws. `ask({title, action, command, text,
+ * careful, act, fields})` opens the confirm step; its button runs the act, and what easy-brain printed shows under the row.
+ */
+function SettingRow({ name, state, note, off, after, controls }) {
+  const [asked, setAsked] = useState(null)
+  const { busy, said, run, clear } = useAct(after)
+  const ask = (next) => {
+    clear()
+    setAsked(next)
+  }
+  const go = async () => {
+    const { act, fields } = asked
+    setAsked(null)
+    await run(act, fields)
+  }
+  return (
+    <div className="brain-setting">
+      <h3>{name}</h3>
+      <div className="brain-setting-value">
+        {state != null && <strong>{state}</strong>}
+        {controls(ask, off || busy)}
+        {note && <p className="muted">{note}</p>}
+      </div>
+      {asked && (
+        <Ask title={asked.title} action={asked.action ?? 'Do it'} doing="Running…" careful={asked.careful} busy={busy} onGo={go} onCancel={() => setAsked(null)}>
+          <p>
+            Runs <code>{asked.command}</code>. {asked.text}
+          </p>
+        </Ask>
+      )}
+      <Said said={said} />
+    </div>
+  )
+}
+
+/** A switch's word: on, off, or unknown with no button. */
+const flip = (state) => (state === 'on' ? 'off' : state === 'off' ? 'on' : null)
+
+/** The rows of *Settings*, from what easy-brain printed (`s`) and the registered repos of config.json. `want` focuses the folder field. */
+function SettingRows({ s, repos, off, after, want }) {
+  const choices = Array.isArray(s.profiles) ? s.profiles.filter((p) => !p.name?.hidden && !p.brain) : []
+  const [profile, setProfile] = useState(choices[0]?.name ?? '')
+  const [path, setPath] = useState('')
+  const [minutes, setMinutes] = useState(typeof s.loop_minutes === 'number' ? s.loop_minutes : 5)
+  const folder = useRef(null)
+  useEffect(() => {
+    if (want) folder.current?.focus()
+  }, [want])
+  const notices = flip(s.notices)
+  const remote = flip(s.remote_control)
+  const { state: timer = 'unknown', every } = s.timer ?? {}
+  return (
+    <>
+      <SettingRow
+        name="Profile"
+        state={`Profile: ${shownText(s.profile)}`}
+        note={Array.isArray(s.profiles) ? null : 'easy-brain profile --list did not answer.'}
+        off={off}
+        after={after}
+        controls={(ask, no) =>
+          choices.length > 0 && (
+            <>
+              <label className="field">
+                Profile to use
+                <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+                  {choices.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                disabled={no || !profile}
+                onClick={() =>
+                  ask({
+                    title: `Use profile ${profile}?`,
+                    action: 'Use profile',
+                    careful: true,
+                    command: `easy-brain profile -- ${profile}`,
+                    text: 'easy-brain saves this Claude Code profile in its config.json as the account of the brain.',
+                    act: 'profile',
+                    fields: { name: profile },
+                  })
+                }
+              >
+                Use
+              </button>
+            </>
+          )
+        }
+      />
+      <SettingRow
+        name="Repos"
+        off={off}
+        after={after}
+        controls={(ask, no) => (
+          <>
+            {repos.length === 0 ? (
+              <p className="muted">No repo is registered.</p>
+            ) : (
+              <ul className="brain-repos">
+                {repos.map((name, i) => (
+                  <li key={i}>
+                    <Name value={name} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label className="field brain-setting-path">
+              Folder of the repo
+              <input ref={folder} type="text" value={path} placeholder="/home/you/code/repo" onChange={(e) => setPath(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              disabled={no || path.trim() === ''}
+              onClick={() =>
+                ask({
+                  title: `Register ${path.trim()}?`,
+                  command: `easy-brain repo add -- ${path.trim()}`,
+                  text: 'easy-brain checks that the folder is the main checkout of a git repo, then registers it.',
+                  act: 'repo_add',
+                  fields: { path: path.trim() },
+                })
+              }
+            >
+              Register
+            </button>
+          </>
+        )}
+      />
+      <SettingRow
+        name="Brain folder"
+        off={off}
+        after={after}
+        controls={(ask, no) => (
+          <>
+            <button
+              type="button"
+              disabled={no}
+              onClick={() =>
+                ask({ title: 'Set up the brain folder?', command: 'easy-brain init', text: 'It writes the brain chat’s folder ~/.easy-brain/home/; files that are already there are kept.', act: 'init' })
+              }
+            >
+              Set up
+            </button>
+            <button
+              type="button"
+              disabled={no}
+              onClick={() =>
+                ask({
+                  title: 'Update the chat’s instructions?',
+                  action: 'Update',
+                  careful: true,
+                  command: 'easy-brain init --update',
+                  text: 'It replaces the chat’s CLAUDE.md with the text of this easy-brain. The old file is saved beside it first, and your own edits in it are kept only there. The chat reads the new text at its next start.',
+                  act: 'init_update',
+                })
+              }
+            >
+              Update the chat’s instructions
+            </button>
+          </>
+        )}
+      />
+      <SettingRow
+        name="Desktop notices"
+        state={`Notices: ${s.notices}`}
+        off={off}
+        after={after}
+        controls={(ask, no) =>
+          notices && (
+            <button
+              type="button"
+              disabled={no}
+              onClick={() =>
+                ask({
+                  title: `Turn desktop notices ${notices}?`,
+                  command: `easy-brain notify ${notices}`,
+                  text: notices === 'on' ? 'easy-brain shows a desktop notice when something waits for you.' : 'The loop goes on; only its desktop notices are not shown.',
+                  act: 'notify',
+                  fields: { on: notices === 'on' },
+                })
+              }
+            >
+              {`Turn notices ${notices}`}
+            </button>
+          )
+        }
+      />
+      <SettingRow
+        name="Claude Desktop"
+        off={off}
+        after={after}
+        controls={(ask, no) => (
+          <button
+            type="button"
+            disabled={no}
+            onClick={() =>
+              ask({
+                title: 'Install the MCP server in Claude Desktop?',
+                action: 'Install',
+                careful: true,
+                command: 'easy-brain mcp --install',
+                text: 'It adds easy-brain’s MCP server to Claude Desktop’s config file. Quit Claude Desktop first.',
+                act: 'mcp_install',
+              })
+            }
+          >
+            Install the MCP server
+          </button>
+        )}
+      />
+      <SettingRow
+        name="Loop interval"
+        state={typeof s.loop_minutes === 'number' ? `Every ${s.loop_minutes} min` : 'Every: unknown'}
+        note={NEXT_START}
+        off={off}
+        after={after}
+        controls={(ask, no) => (
+          <>
+            <label className="field">
+              Minutes
+              <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+                {LOOP_MINUTES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={no || minutes === s.loop_minutes}
+              onClick={() =>
+                ask({
+                  title: `Loop every ${minutes} minutes?`,
+                  command: `easy-brain loop ${minutes}`,
+                  text: `It is saved now. ${NEXT_START} This page does not restart it.`,
+                  act: 'loop',
+                  fields: { minutes },
+                })
+              }
+            >
+              Set
+            </button>
+          </>
+        )}
+      />
+      <SettingRow
+        name="Remote Control"
+        state={`Remote Control: ${s.remote_control}`}
+        note={NEXT_START}
+        off={off}
+        after={after}
+        controls={(ask, no) =>
+          remote && (
+            <button
+              type="button"
+              disabled={no}
+              onClick={() =>
+                ask({
+                  title: `Turn Remote Control ${remote}?`,
+                  command: `easy-brain remote-control ${remote}`,
+                  text: `${remote === 'on' ? 'The brain chat can then be read and driven from claude.ai and the Claude app, signed in to its account. ' : ''}It is saved now. ${NEXT_START} This page does not restart it.`,
+                  act: 'remote_control',
+                  fields: { on: remote === 'on' },
+                })
+              }
+            >
+              {`Turn Remote Control ${remote}`}
+            </button>
+          )
+        }
+      />
+      <SettingRow
+        name="Timer"
+        state={`Loop runs as code: ${TIMER_WORDS[timer] ?? TIMER_WORDS.unknown}${timer === 'on' && every ? `, every ${every} min` : ''}`}
+        note={timer === 'unavailable' ? 'This easy-brain has no timer: update easy-brain.' : 'A timer of your computer runs the loop, also when no brain chat runs.'}
+        off={off}
+        after={after}
+        controls={(ask, no) =>
+          timer === 'on' ? (
+            <button
+              type="button"
+              aria-label="Turn off the loop as code"
+              disabled={no}
+              onClick={() =>
+                ask({
+                  title: 'Stop running the loop as code?',
+                  action: 'Turn off',
+                  careful: true,
+                  command: 'easy-brain timer remove',
+                  text: 'easy-brain removes its timer. Then the loop runs only while a brain chat runs.',
+                  act: 'timer',
+                  fields: { on: false },
+                })
+              }
+            >
+              Turn off
+            </button>
+          ) : (
+            ['off', 'unavailable'].includes(timer) && (
+              <button
+                type="button"
+                aria-label="Turn on the loop as code"
+                disabled={no || timer === 'unavailable'}
+                onClick={() =>
+                  ask({
+                    title: 'Run the loop as code?',
+                    action: 'Turn on',
+                    command: 'easy-brain timer install',
+                    text: 'easy-brain installs a timer of your user that runs one loop turn at the loop interval, with no brain chat.',
+                    act: 'timer',
+                    fields: { on: true },
+                  })
+                }
+              >
+                Turn on
+              </button>
+            )
+          )
+        }
+      />
+    </>
+  )
+}
+
+/**
+ * *Settings* (T186, FR-161): the brain's settings as easy-brain prints them, read when the card is first opened, after each act and on
+ * *Read again*; each change runs one fixed easy-brain command after its confirm step. Nothing here starts or stops the brain chat. `want`
+ * (a count) opens it at the folder field, for *Register a repo*.
+ */
+function Settings({ data, reread, want }) {
+  const [settings, setSettings] = useState({ status: 'closed' })
+  const [shown, setShown] = useState(false)
+  const body = useId()
+  const read = useRef(null)
+  read.current = () => brainSettings().then(setSettings, (e) => setSettings({ status: 'error', message: e.message }))
+  const show = () => {
+    setShown(true)
+    if (settings.status === 'closed') {
+      setSettings({ status: 'loading' })
+      read.current()
+    }
+  }
+  const asked = useRef(0)
+  useEffect(() => {
+    if (want === asked.current) return
+    asked.current = want
+    show()
+  })
+  const after = () => {
+    read.current()
+    reread()
+  }
+  const repos = (data.config.repos ?? []).filter((name) => !name.hidden)
+  return (
+    <section className="card brain-settings" aria-labelledby="brain-settings">
+      <h2 id="brain-settings" tabIndex={-1}>
+        Settings
+      </h2>
+      <p className="muted">easy-brain prints them when you open them.</p>
+      <button type="button" className="brain-part-toggle" aria-expanded={shown} aria-controls={body} onClick={() => (shown ? setShown(false) : show())}>
+        <span aria-hidden="true">{shown ? '▾ ' : '▸ '}</span>
+        {shown ? 'Close settings' : 'Open settings'}
+      </button>
+      {shown && (
+        <div id={body} className="brain-part-body">
+          {settings.status === 'loading' && <p className="muted">Reading easy-brain’s settings…</p>}
+          {settings.status === 'no_program' && <p className="muted">{NO_PROGRAM}</p>}
+          {settings.status === 'error' && <p className="field-error">{`Could not read the settings${settings.message ? `: ${settings.message}` : '.'}`}</p>}
+          {settings.status === 'ok' && (
+            <>
+              <SettingRows s={settings} repos={repos} off={!data.program} after={after} want={want} />
+              <div className="actions">
+                <button type="button" onClick={() => read.current()}>
+                  Read again
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </section>
   )
 }
@@ -1786,7 +2187,13 @@ function Status({ data, repos, reread, onOpen }) {
  */
 function Page({ data, head, reread, onOpenSession }) {
   const { folder, config, checkpoint, restarts } = data
-  if (folder !== 'ok') return <First head={head}>{folder === 'missing' ? <NotSetUp /> : <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>}</First>
+  const [wantRepo, setWantRepo] = useState(0) // a click on *Register a repo* (T186)
+  if (folder !== 'ok')
+    return (
+      <First head={head}>
+        {folder === 'missing' ? <NotSetUp program={data.program} reread={reread} /> : <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>}
+      </First>
+    )
   const repos = (config.repos ?? []).filter((name) => !name.hidden)
   return (
     <>
@@ -1795,12 +2202,13 @@ function Page({ data, head, reread, onOpenSession }) {
         <BrainChat data={data} reread={reread} />
       </First>
       <NeedsMe data={data} repos={repos} />
-      <Tickets data={data} reread={reread} />
+      <Tickets data={data} reread={reread} onRegister={() => setWantRepo((n) => n + 1)} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={repos} />
       </Card>
       <Windows data={data} reread={reread} />
       <Records data={data} />
+      <Settings data={data} reread={reread} want={wantRepo} />
       <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl" className="brain-restarts">
         <Restarts {...restarts} />
       </Card>
@@ -1819,15 +2227,41 @@ const First = ({ head, children }) => (
   </div>
 )
 
-/** easy-brain is not installed: what to do (UX-07). */
-function NotSetUp() {
+/** easy-brain is not set up: what to do (UX-07), and *Set up the brain folder* (T186), which runs `easy-brain init` after its confirm step and reads the tab again. */
+function NotSetUp({ program, reread }) {
+  const [asked, setAsked] = useState(false)
+  const { busy, said, run } = useAct(() => reread())
+  const why = useId()
+  const go = async () => {
+    setAsked(false)
+    await run('init')
+  }
   return (
-    <section className="card">
+    <section className="card brain-setup">
       <h2>easy-brain is not set up</h2>
-      <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its loop has run.</p>
+      <p className="muted">There is no ~/.easy-brain folder. This page fills when easy-brain is installed and its folder is set up.</p>
       <p>
-        To install it, run <code>cargo install --path . --locked</code> in the easy-brain repo, then <code>easy-brain init</code>. Its README has the other first steps.
+        To install it, run <code>cargo install --path . --locked</code> in the easy-brain repo. Then set up its folder here: that runs <code>easy-brain init</code>. Its README has the other first steps.
       </p>
+      {asked ? (
+        <Ask title="Set up the brain folder?" action="Do it" doing="Running…" busy={busy} onGo={go} onCancel={() => setAsked(false)}>
+          <p>
+            Runs <code>easy-brain init</code>: it writes the brain chat’s folder ~/.easy-brain/home/. It starts no chat.
+          </p>
+        </Ask>
+      ) : (
+        <div className="brain-control">
+          <button type="button" disabled={!program || busy} aria-describedby={program ? undefined : why} onClick={() => setAsked(true)}>
+            Set up the brain folder
+          </button>
+          {!program && (
+            <span id={why} className="muted">
+              {NO_PROGRAM}
+            </span>
+          )}
+        </div>
+      )}
+      <Said said={said} />
     </section>
   )
 }

@@ -129,7 +129,7 @@ BRAIN_PATTERNS = {
 }
 BRAIN_QUESTION = {"brain_question", "brain_option", "brain_command", "brain_own_words"}
 BRAIN_SHOWN = {"brain_report", "brain_line", "brain_window", "brain_branch", "brain_repo", "brain_request", "brain_answer", "brain_last"} | BRAIN_QUESTION  # T184: `loop.json` `last`
-# T184 (FR-161, DDR-0014): what easy-brain prints for `next`, an act and a record list (T185) is on the guarded `/api/brain/next`, `/api/brain/run` and `/api/brain/records` answers
+# T184 (FR-161, DDR-0014): what easy-brain prints for `next`, an act and a record list (T185) is on the guarded `/api/brain/next`, `/api/brain/run` and `/api/brain/records` answers (and `/api/brain/settings`, T186)
 # (labels start with `BRAIN_SAID`), secret-checked, and nowhere else.
 BRAIN_SAID = "brain printed: "
 BRAIN_PRINTED = {"brain_stdout", "brain_stderr"}
@@ -299,6 +299,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/brain/next": [],  # T184: asked by `brain()`, which plants the fake easy-brain that it runs
     "/api/brain/run": [""],  # T184: asked literally with GET (the 405); the POST is in `brain()`
     "/api/brain/records": ["", "?of=x"],  # T185: refused before any run; `?of=memory` is asked by `brain()`, with its fake easy-brain
+    "/api/brain/settings": [],  # T186: asked by `brain()`, with its fake easy-brain
     "/api/note": [""],  # T164: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS and `note()`
     "/api/repos/addons": ["", "?workspace=acme&repo_no=0", "?workspace=acme&repo_no=9", "?workspace=nope&repo_no=0", "?workspace=acme&repo_no=-1"],  # T175: read only (its `.mcp.json`); the POST is in WRITE_CALLS / GUARD_CALLS, refused only, so the fake `claude` never runs it
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
@@ -1935,13 +1936,15 @@ def brain(run: "Run", checks: list[str], port: int, base: dict[str, str]) -> Non
         ("recover with a secret", "POST", "/api/brain/run", b'{"act":"recover","confirmed":true}', f"echo {v['brain_secret']}", set()),
         # T185: a list shows its rows and its error lines; a line that is no row of it is not shown
         ("records", "GET", "/api/brain/records?of=memory", None, "exit 0", BRAIN_PRINTED - {"brain_stdout"}),
+        # T186: a settings field is only a line of its known shape: neither printed canary is shown
+        ("settings", "GET", "/api/brain/settings", None, "exit 0", set()),
     ):
         fake.write_text(script + tail + "\n")
         status, blob = request(port, method, route, base, body)
         run.add(f"{BRAIN_SAID}{label} -> {status}", blob)
         found = {name for name, _ in run.b143.find(blob)}
         checks.append(f"check T184 brain {label}  {'ok' if status == 200 and found == want else 'FAILED'} (status {status}, {sorted(found)})")
-    good = (run.nowhere / "brain-argv").read_text().endswith(f"resume {name}\n" + "next\n" + "recover\n" * 2 + "memory list\n")
+    good = (run.nowhere / "brain-argv").read_text().endswith(f"resume {name}\n" + "next\n" + "recover\n" * 2 + "memory list\n" + "profile\nprofile --list\nnotify\nloop\nremote-control\ntimer\n")
     checks.append(f"check T184 the fake easy-brain ran next and recover only  {'ok' if good else 'FAILED'}")
     fake.unlink()
 

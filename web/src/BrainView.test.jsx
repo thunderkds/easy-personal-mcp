@@ -1833,7 +1833,7 @@ describe('ready tickets and window actions (T184, FR-161)', () => {
     const base = brain()
     await serve(brain({ checkpoint: { ...base.checkpoint, windows: [], windows_total: 0 } }), EMPTY)
     expect(tickets()).toHaveTextContent('No ticket is ready. Tickets come from the boards of the registered repos.')
-    expect(tickets()).toHaveTextContent('easy-brain repo add')
+    expect(within(tickets()).getByRole('button', { name: 'Register a repo' })).toBeInTheDocument() // T186: the next step is a button, no longer a command to type
     expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull()
     expect(windows()).toHaveTextContent('No session window runs.')
   })
@@ -2010,5 +2010,228 @@ describe('brain records (T185, FR-161)', () => {
     await confirm('Accept')
     expect(server.posts().map(([p]) => p)).toEqual(['/api/brain/run', '/api/brain/run'])
     expect(server.f.mock.calls.some(([p]) => p === '/api/brain/chat')).toBe(false)
+  })
+})
+
+describe('settings (T186, FR-161)', () => {
+  const SETTINGS = {
+    status: 'ok',
+    profile: '/h/.claude-b (config.json)',
+    profiles: [
+      { name: 'claude', path: '/h/.claude', brain: false },
+      { name: 'claude-b', path: '/h/.claude-b', brain: true },
+    ],
+    notices: 'off',
+    loop_minutes: 10,
+    remote_control: 'on',
+    timer: { state: 'on', every: 10 },
+  }
+  const DID = { ok: true, lines: ['done'], cut: false, hidden: false }
+  let late = 0
+  beforeEach(() => {
+    vi.spyOn(performance, 'now').mockImplementation(() => late)
+  })
+  afterEach(() => vi.mocked(performance.now).mockRestore())
+
+  /** A server: `GET /api/brain/settings` answers `server.settings`, `/api/brain/next` nothing ready, a `POST` `server.post(body)`. */
+  const serve = async (settings = SETTINGS, body = brain(), post = () => reply(DID)) => {
+    const server = { settings, body, post }
+    const f = vi.fn(async (path, options) => {
+      if (options?.method === 'POST') return server.post(JSON.parse(options.body))
+      if (path === '/api/brain/settings') return reply(server.settings)
+      if (path === '/api/brain/next') return reply({ status: 'ok', ready: [], held: [], lost: [], errors: [], unread: 0, cut: false })
+      return reply(server.body)
+    })
+    vi.stubGlobal('fetch', f)
+    server.f = f
+    server.posts = () => f.mock.calls.filter(([, o]) => o?.method === 'POST').map(([path, { body: b }]) => [path, JSON.parse(b)])
+    server.reads = () => f.mock.calls.filter(([p]) => p === '/api/brain/settings').length
+    render(<BrainView onOpenSession={vi.fn()} />)
+    await screen.findByRole('heading', { level: 1, name: 'Brain' })
+    await act(async () => {})
+    return server
+  }
+  const card = () => screen.getByRole('region', { name: 'Settings' })
+  const open = async () => {
+    const toggle = within(card()).getByRole('button', { name: /settings$/ })
+    await act(async () => fireEvent.click(toggle))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  }
+  /** The row of `name`: its heading's group. */
+  const row = (name) => screen.getByRole('heading', { level: 3, name }).closest('.brain-setting')
+  const button = (name) => screen.getByRole('button', { name })
+  const press = (name) => act(async () => fireEvent.click(button(name)))
+  const confirm = (name) => {
+    late += 1000
+    return press(name)
+  }
+
+  it('reads nothing until opened; then one row per setting with its state', async () => {
+    const server = await serve()
+    expect(server.reads()).toBe(0)
+    await open()
+    expect(server.reads()).toBe(1)
+    const heads = within(card()).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)
+    expect(heads).toEqual(['Profile', 'Repos', 'Brain folder', 'Desktop notices', 'Claude Desktop', 'Loop interval', 'Remote Control', 'Timer'])
+    expect(row('Profile')).toHaveTextContent('/h/.claude-b (config.json)')
+    expect(row('Repos')).toHaveTextContent('easy-kit')
+    expect(row('Desktop notices')).toHaveTextContent('Notices: off')
+    expect(row('Loop interval')).toHaveTextContent('Every 10 min')
+    expect(row('Loop interval')).toHaveTextContent('The chat uses it from its next start.')
+    expect(row('Remote Control')).toHaveTextContent('Remote Control: on')
+    expect(row('Remote Control')).toHaveTextContent('The chat uses it from its next start.')
+    expect(row('Timer')).toHaveTextContent('Loop runs as code: on, every 10 min')
+  })
+
+  it('Use profile asks carefully, names the command, runs it and reads the settings again', async () => {
+    const server = await serve()
+    await open()
+    fireEvent.change(within(row('Profile')).getByRole('combobox', { name: 'Profile to use' }), { target: { value: 'claude' } })
+    await press('Use')
+    const ask = screen.getByRole('group', { name: 'Use profile claude?' })
+    expect(ask).toHaveTextContent('easy-brain profile -- claude')
+    await press('Use profile') // too soon: the careful box takes no click yet
+    expect(server.posts()).toEqual([])
+    await confirm('Use profile')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'profile', name: 'claude', confirmed: true }]])
+    expect(within(row('Profile')).getByRole('status')).toHaveTextContent('done')
+    expect(server.reads()).toBe(2)
+  })
+
+  it('the brain profile cannot be chosen again, and an unknown list says so', async () => {
+    await serve({ ...SETTINGS, profiles: 'unknown', profile: 'unknown' })
+    await open()
+    expect(row('Profile')).toHaveTextContent('Profile: unknown')
+    expect(row('Profile')).toHaveTextContent('easy-brain profile --list did not answer.')
+    expect(within(row('Profile')).queryByRole('button', { name: 'Use' })).toBeNull()
+  })
+
+  it('init --update, MCP install and timer remove ask carefully; init and timer install ask plainly', async () => {
+    const server = await serve()
+    await open()
+    await press('Update the chat’s instructions')
+    expect(screen.getByRole('group', { name: 'Update the chat’s instructions?' })).toHaveTextContent('easy-brain init --update')
+    await press('Update')
+    expect(server.posts()).toEqual([])
+    await confirm('Update')
+    await press('Install the MCP server')
+    expect(screen.getByRole('group', { name: 'Install the MCP server in Claude Desktop?' })).toHaveTextContent('Quit Claude Desktop first')
+    await press('Install')
+    expect(server.posts()).toHaveLength(1)
+    await confirm('Install')
+    await press('Turn off the loop as code')
+    expect(screen.getByRole('group', { name: 'Stop running the loop as code?' })).toHaveTextContent('easy-brain timer remove')
+    await press('Turn off')
+    expect(server.posts()).toHaveLength(2)
+    await confirm('Turn off')
+    await press('Set up')
+    expect(screen.getByRole('group', { name: 'Set up the brain folder?' })).toHaveTextContent('easy-brain init')
+    await press('Do it')
+    expect(server.posts().map(([, b]) => b)).toEqual([
+      { act: 'init_update', confirmed: true },
+      { act: 'mcp_install', confirmed: true },
+      { act: 'timer', on: false, confirmed: true },
+      { act: 'init', confirmed: true },
+    ])
+  })
+
+  it('notices, loop interval and Remote Control each ask, then run their one command', async () => {
+    const server = await serve()
+    await open()
+    await press('Turn notices on')
+    expect(screen.getByRole('group', { name: 'Turn desktop notices on?' })).toHaveTextContent('easy-brain notify on')
+    await press('Do it')
+    fireEvent.change(within(row('Loop interval')).getByRole('combobox', { name: 'Minutes' }), { target: { value: '2' } })
+    await press('Set')
+    const ask = screen.getByRole('group', { name: 'Loop every 2 minutes?' })
+    expect(ask).toHaveTextContent('easy-brain loop 2')
+    expect(ask).toHaveTextContent('The chat uses it from its next start')
+    await press('Do it')
+    await press('Turn Remote Control off')
+    expect(screen.getByRole('group', { name: 'Turn Remote Control off?' })).toHaveTextContent('easy-brain remote-control off')
+    await press('Do it')
+    expect(server.posts().map(([, b]) => b)).toEqual([
+      { act: 'notify', on: true, confirmed: true },
+      { act: 'loop', minutes: 2, confirmed: true },
+      { act: 'remote_control', on: false, confirmed: true },
+    ])
+  })
+
+  it.each([
+    [{ state: 'off', every: null }, 'Loop runs as code: off', 'Turn on the loop as code', false],
+    [{ state: 'unavailable', every: null }, 'Loop runs as code: not available — update easy-brain', 'Turn on the loop as code', true],
+    [{ state: 'unknown', every: null }, 'Loop runs as code: unknown', null, true],
+  ])('the timer %o reads "%s"', async (timer, text, name, off) => {
+    const server = await serve({ ...SETTINGS, timer })
+    await open()
+    expect(row('Timer')).toHaveTextContent(text)
+    if (name) expect(button(name)).toHaveProperty('disabled', off)
+    if (timer.state === 'unavailable') expect(row('Timer')).toHaveTextContent('This easy-brain has no timer: update easy-brain.')
+    if (timer.state === 'off') {
+      await press(name)
+      expect(screen.getByRole('group', { name: 'Run the loop as code?' })).toHaveTextContent('easy-brain timer install')
+      await press('Turn on')
+      expect(server.posts()).toEqual([['/api/brain/run', { act: 'timer', on: true, confirmed: true }]])
+    }
+  })
+
+  it('Register a repo asks with the path, and easy-brain’s refusal shows under it', async () => {
+    const no = { ok: false, lines: ['/srv/x y: not the main checkout of a git repo'], cut: false, hidden: false }
+    const server = await serve(SETTINGS, brain(), () => reply(no))
+    await open()
+    expect(button('Register')).toBeDisabled()
+    fireEvent.change(within(row('Repos')).getByRole('textbox', { name: 'Folder of the repo' }), { target: { value: '/srv/x y' } })
+    await press('Register')
+    expect(screen.getByRole('group', { name: 'Register /srv/x y?' })).toHaveTextContent('easy-brain repo add -- /srv/x y')
+    await press('Do it')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'repo_add', path: '/srv/x y', confirmed: true }]])
+    expect(within(row('Repos')).getByRole('status')).toHaveTextContent('easy-brain did not do it: /srv/x y: not the main checkout of a git repo')
+  })
+
+  it('Register a repo on an empty ticket list opens Settings at the folder field', async () => {
+    await serve()
+    await press('Register a repo')
+    const field = within(row('Repos')).getByRole('textbox', { name: 'Folder of the repo' })
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('with no program each row says so and no button acts', async () => {
+    await serve({ status: 'no_program' }, brain({ program: false }))
+    await open()
+    expect(card()).toHaveTextContent('easy-brain was not found')
+    expect(within(card()).queryByRole('heading', { level: 3 })).toBeNull()
+  })
+
+  it('no settings control starts or stops the brain chat', async () => {
+    const server = await serve(SETTINGS, brain({ chat_runs: true }))
+    await open()
+    await press('Turn Remote Control off')
+    await press('Do it')
+    fireEvent.change(within(row('Loop interval')).getByRole('combobox', { name: 'Minutes' }), { target: { value: '5' } })
+    await press('Set')
+    await press('Do it')
+    expect(server.posts().map(([p]) => p)).toEqual(['/api/brain/run', '/api/brain/run'])
+    expect(server.f.mock.calls.some(([p]) => p === '/api/brain/chat')).toBe(false)
+  })
+
+  it('first run: the not-set-up screen offers Set up the brain folder, runs easy-brain init and reads the tab again', async () => {
+    const none = { status: 'missing' }
+    const server = await serve(SETTINGS, { folder: 'missing', program: true, config: none, loop: none, checkpoint: none, restarts: none })
+    const reads = server.f.mock.calls.filter(([p]) => p === '/api/brain').length
+    await press('Set up the brain folder')
+    expect(screen.getByRole('group', { name: 'Set up the brain folder?' })).toHaveTextContent('easy-brain init')
+    server.body = brain()
+    await press('Do it')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'init', confirmed: true }]])
+    await act(async () => {})
+    expect(server.f.mock.calls.filter(([p]) => p === '/api/brain').length).toBeGreaterThan(reads)
+    expect(await screen.findByRole('region', { name: 'Settings' })).toBeInTheDocument()
+  })
+
+  it('first run with no program: the button is off with the reason', async () => {
+    const none = { status: 'missing' }
+    await serve(SETTINGS, { folder: 'missing', program: false, config: none, loop: none, checkpoint: none, restarts: none })
+    expect(button('Set up the brain folder')).toBeDisabled()
+    expect(screen.getByText(/easy-brain was not found/)).toBeInTheDocument()
   })
 })

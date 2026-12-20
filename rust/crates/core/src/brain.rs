@@ -16,6 +16,9 @@
 //! T184 (FR-161, DDR-0014): [`next_rows`] turns what `easy-brain next` printed into typed rows, and [`said_lines`] the lines an
 //! action printed into what the page shows; both under the same secret check. [`repo_names`] and [`has_window`] read the
 //! files anew for the checks of an action.
+//!
+//! T186 (FR-161): [`setting`] turns what each settings command of easy-brain printed into one field of the Settings card, under
+//! the same check.
 
 use crate::board::read_capped;
 use crate::live::{clean_block, hidden};
@@ -1205,6 +1208,133 @@ pub fn record_rows(of: Records, out: &str, err: &str, failed: bool, cut: bool) -
         Records::Memory => answer["rows"] = rows.into(),
     }
     answer
+}
+
+/// The loop intervals easy-brain takes, in minutes (`LOOP_CHOICES` in its `src/core/contract.rs`).
+pub const LOOP_MINUTES: [u64; 6] = [1, 2, 5, 10, 15, 30];
+const UNKNOWN: &str = "unknown";
+
+/// One field of `GET /api/brain/settings` (T186, FR-161): the easy-brain command that prints it, and its key in the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Setting {
+    Profile,
+    Profiles,
+    Notices,
+    Loop,
+    RemoteControl,
+    Timer,
+}
+
+impl Setting {
+    pub const ALL: [Setting; 6] = [
+        Setting::Profile,
+        Setting::Profiles,
+        Setting::Notices,
+        Setting::Loop,
+        Setting::RemoteControl,
+        Setting::Timer,
+    ];
+
+    /// The fixed arguments that print it.
+    pub fn args(self) -> &'static [&'static str] {
+        match self {
+            Setting::Profile => &["profile"],
+            Setting::Profiles => &["profile", "--list"],
+            Setting::Notices => &["notify"],
+            Setting::Loop => &["loop"],
+            Setting::RemoteControl => &["remote-control"],
+            Setting::Timer => &["timer"],
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Setting::Profile => "profile",
+            Setting::Profiles => "profiles",
+            Setting::Notices => "notices",
+            Setting::Loop => "loop_minutes",
+            Setting::RemoteControl => "remote_control",
+            Setting::Timer => "timer",
+        }
+    }
+}
+
+/// A Claude Code profile as `profile --list` names it: a folder name with no `/`, space or control character, which easy-brain
+/// takes as `~/.<name>` (`profile_folder` in its `src/surfaces/cli.rs`).
+pub fn is_profile(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.contains('/')
+        && !name.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+/// `on` or `off` after `prefix` on the first line, else unknown.
+fn on_off(first: &str, prefix: &str) -> Value {
+    match first.strip_prefix(prefix) {
+        Some(word @ ("on" | "off")) => json!(word),
+        _ => json!(UNKNOWN),
+    }
+}
+
+/// The rows of `profile --list` (`lines` in easy-brain's `src/core/accounts.rs`): `<name>  <path>[  (runs the brain)]`. A line
+/// that is no row is left out; no account is an empty list.
+fn profile_rows(out: &str) -> Value {
+    let rows: Vec<Value> = out
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.split_once("  ")?;
+            let (path, brain) = match rest.strip_suffix("  (runs the brain)") {
+                Some(path) => (path, true),
+                None => (rest, false),
+            };
+            is_profile(name)
+                .then(|| json!({"name": checked(name), "path": checked(path), "brain": brain}))
+        })
+        .take(MAX_LIST)
+        .collect();
+    rows.into()
+}
+
+/// What the command of `of` printed as its field (T186, FR-161), each text [`checked`]: `"unknown"` when it failed or printed
+/// no line of its known shape; the timer is `{state: on | off | unavailable | unknown, every}`, `unavailable` for an easy-brain
+/// with no `timer` command.
+pub fn setting(of: Setting, out: &str, err: &str, failed: bool) -> Value {
+    let first = out.lines().next().unwrap_or_default();
+    if of == Setting::Timer {
+        let timer = |state: &str, every: Option<u64>| json!({"state": state, "every": every});
+        if failed {
+            let none = err.contains("unrecognized subcommand");
+            return timer(if none { "unavailable" } else { UNKNOWN }, None);
+        }
+        let every = first
+            .strip_prefix("timer: installed, every ")
+            .and_then(|rest| rest.split_once(" min"))
+            .and_then(|(n, _)| n.parse().ok());
+        return match every {
+            Some(n) => timer("on", Some(n)),
+            None if first == "timer: not installed" || first.starts_with("timer: not enabled") => {
+                timer("off", None)
+            }
+            None => timer(UNKNOWN, None),
+        };
+    }
+    if failed {
+        return json!(UNKNOWN);
+    }
+    match of {
+        Setting::Profile => first
+            .strip_prefix("profile: ")
+            .map_or(json!(UNKNOWN), checked),
+        Setting::Profiles => profile_rows(out),
+        Setting::Notices => on_off(first, "notices: "),
+        Setting::RemoteControl => on_off(first, "remote control: "),
+        _ => first
+            .strip_prefix("loop: every ")
+            .and_then(|rest| rest.strip_suffix(" minutes"))
+            .and_then(|n| n.parse::<u64>().ok())
+            .filter(|n| LOOP_MINUTES.contains(n))
+            .map_or(json!(UNKNOWN), Value::from),
+    }
 }
 
 #[cfg(test)]
@@ -2789,6 +2919,125 @@ r  2026-12-19
                 && !is_learned_id("l1")
                 && !is_learned_id("L1x")
                 && !is_learned_id("-L1")
+        );
+    }
+
+    // ---- T186: settings ----
+
+    #[test]
+    fn each_setting_is_read_from_what_easy_brain_prints() {
+        let at = |of, out: &str| setting(of, out, "", false);
+        assert_eq!(
+            at(
+                Setting::Profile,
+                "profile: /home/u/.claude-b (config.json)\n"
+            ),
+            "/home/u/.claude-b (config.json)"
+        );
+        assert_eq!(
+            at(
+                Setting::Profile,
+                "profile: /x/sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n"
+            ),
+            json!({"hidden": true})
+        );
+        assert_eq!(
+            at(
+                Setting::Profiles,
+                "claude  /home/u/.claude\nclaude-b  /home/u/.claude b  (runs the brain)\nodd line\na/b  /x\n"
+            ),
+            json!([
+                {"name": "claude", "path": "/home/u/.claude", "brain": false},
+                {"name": "claude-b", "path": "/home/u/.claude b", "brain": true},
+            ])
+        );
+        let none = "no Claude Code account with a login in /home/u; log in with `claude`\n";
+        assert_eq!(at(Setting::Profiles, none), json!([]));
+        assert_eq!(at(Setting::Notices, "notices: off\n"), "off");
+        assert_eq!(
+            at(
+                Setting::RemoteControl,
+                "remote control: on\nthe brain chat (pid 7) runs with remote control off\n"
+            ),
+            "on"
+        );
+        assert_eq!(at(Setting::Loop, "loop: every 15 minutes\n"), 15);
+        assert_eq!(at(Setting::Loop, "loop: every 7 minutes\n"), "unknown");
+        assert_eq!(
+            at(
+                Setting::Timer,
+                "timer: installed, every 5 min (/home/u/.config/systemd/user/easy-brain-tick.timer)\n"
+            ),
+            json!({"state": "on", "every": 5})
+        );
+        assert_eq!(
+            at(Setting::Timer, "timer: installed, every 2 min\n"),
+            json!({"state": "on", "every": 2})
+        );
+        assert_eq!(
+            at(Setting::Timer, "timer: not installed\n"),
+            json!({"state": "off", "every": null})
+        );
+        assert_eq!(
+            at(
+                Setting::Timer,
+                "timer: not enabled; run easy-brain timer install\n"
+            ),
+            json!({"state": "off", "every": null})
+        );
+    }
+
+    #[test]
+    fn a_failed_or_unknown_print_is_unknown_and_no_timer_command_is_unavailable() {
+        for of in Setting::ALL {
+            let value = setting(of, "notices: on\n", "boom\n", true);
+            let want = if of == Setting::Timer {
+                json!({"state": "unknown", "every": null})
+            } else {
+                json!("unknown")
+            };
+            assert_eq!(value, want, "{of:?}");
+        }
+        for (of, out) in [
+            (Setting::Profile, "who: x\n"),
+            (Setting::Notices, "notices: maybe\n"),
+            (Setting::RemoteControl, ""),
+            (Setting::Loop, "loop: soon\n"),
+        ] {
+            assert_eq!(setting(of, out, "", false), "unknown", "{of:?}");
+        }
+        assert_eq!(
+            setting(Setting::Timer, "timer: odd\n", "", false),
+            json!({"state": "unknown", "every": null})
+        );
+        let err = "error: unrecognized subcommand 'timer'\n\nUsage: easy-brain <COMMAND>\n";
+        assert_eq!(
+            setting(Setting::Timer, "", err, true),
+            json!({"state": "unavailable", "every": null})
+        );
+        let keys: Vec<&str> = Setting::ALL.iter().map(|of| of.key()).collect();
+        assert_eq!(
+            keys,
+            [
+                "profile",
+                "profiles",
+                "notices",
+                "loop_minutes",
+                "remote_control",
+                "timer"
+            ]
+        );
+    }
+
+    #[test]
+    fn profile_names_are_folder_names() {
+        assert!(is_profile("claude") && is_profile("claude-hung2") && is_profile("-x"));
+        assert!(
+            !is_profile("")
+                && !is_profile("a/b")
+                && !is_profile("a b")
+                && !is_profile("a\nb")
+                && !is_profile(&"c".repeat(256))
         );
     }
 }
