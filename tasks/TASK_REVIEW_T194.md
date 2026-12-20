@@ -32,3 +32,21 @@ Reviewer: T194 (fresh context), commit 103575a5, diff `git diff 19db2166 103575a
 **DELTA**: the owner can run one command to see, per week, how many sessions used an easy-personal MCP tool.
 
 **WITNESS**: reviewer T194, 2026-12-20, temp store in the session scratchpad; Supervisor to confirm from `memory/event-trace/T194.jsonl`.
+
+---
+
+## Review 2 (delta)
+
+Reviewer: T194 (fresh context), commit 84a237a5 (re-stack of 103575a5 + 72f8bf88 + 20a7a336 onto e208fb29). Verdict: **PASS** (no P0-P3 findings).
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| Re-stack carried nothing extra, nothing missing | ☑ pass | `diff <(git diff 19db2166 T194-pre-restack -- rust/crates/app/src/cli_cmds.rs rust/crates/app/src/main.rs rust/parity/leak_rust.py README.md) <(git diff e208fb29 84a237a5 -- <same paths>)` (the `index` lines removed): empty, printed `SAME`. Whole-commit view: `git diff --stat e208fb29 84a237a5` and `git diff --stat 19db2166 T194-pre-restack` give the same six files and the same counts (PRD.md +1, README.md +2, cli_cmds.rs +205, main.rs +10, leak_rust.py +2, tasks/TASK_REVIEW_T194.md +34; 254 insertions). |
+| The four new `adoption` calls in `CLI_CALLS` (`rust/parity/leak_rust.py:2806`) | ☑ pass | `(0, ["adoption"])`, `(0, ["adoption", "--json"])`, `(0, ["adoption", "--weeks", "520"])`, `(2, ["adoption", "--weeks", "0"])`. Exit codes match review 1's real-binary run: valid runs on a store exit 0; `--weeks 0` is refused by clap's `1..=520` range with exit 2 (`0 is not in 1..=520`). The empty-folder exit 1 case is not listed, and the gate's store exists, so 0 is right for the other three. |
+| `--weeks 0` uses `0`, not `{key}`: reasoning | ☑ sound | clap puts the refused value into its error text on stderr (`invalid value '0' for '--weeks <WEEKS>'`, seen in review 1). The gate scans stderr of every call for the canary key, so `{key}` would echo the canary and register a leak hit; and `{key}` is not a number, so clap would refuse it for the type, not the range. `0` is a real out-of-range value that tests the range check and holds no canary. The in-file comment says the same. The existing line above it (`agent-run nope`, "clap echoes an unknown subcommand's name") uses the same pattern. |
+| Leak gate passes | ☑ pass | `cd rust && env -u CLAUDE_CONFIG_DIR PATH=/usr/bin:/bin <repo .venv>/bin/python parity/leak_rust.py`: `check cli commands all registered   ok (26 commands)`, `check cli exit codes as expected    ok (107 calls, one process each)`, `check cli account was found ok`, final line `leak check: 0 hits over 42 canaries, 1642 surfaces, 3364306 bytes`, rc=0. |
+| verify | ☐ pending | The earlier auto run on 72f8bf88 failed on the unregistered `adoption` (that is the defect this delta fixes). The hook runs again on the re-stacked commit; I leave its row alone. |
+
+Caveats: no cargo build (memory limit), so the gate ran against the existing `rust/target/debug/easy-personal-rs` built before the re-stack. The adoption code is byte-identical (the diff above), and the gate's registered-commands check reads that binary's `--help`, which lists `adoption`. The binary may not carry T191/T192 changes made in the re-stack base; those are not in T194's diff and were reviewed under their own tasks. The full cargo test suite was not re-run.
+
+No `Outside the list:` lines in 84a237a5. No acceptance criterion changed.
