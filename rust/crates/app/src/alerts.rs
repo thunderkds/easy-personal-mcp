@@ -44,6 +44,20 @@ pub(crate) const LOW_BATTERY: u8 = 15;
 /// A battery at or above this percent re-arms it.
 const REARM_BATTERY: u8 = 20;
 const SHORT_ID: usize = 8;
+/// T191: pace looks at the plan-limit readings of this last stretch (seconds).
+const PACE_SPAN_S: i64 = 30 * 60;
+/// T191: pace needs readings that span at least this long (seconds).
+const PACE_MIN_SPAN_S: i64 = 10 * 60;
+/// T191: pace speaks only from this use on (percent), and only below [`HIGH`], where the plan limit alert speaks.
+const PACE_FROM: f64 = 50.0;
+/// T191: a reading this many points under the one before is a reset: the readings before it are dropped.
+const RESET_DROP: f64 = 20.0;
+/// T191: with no reset time, a window warns when full within this long (seconds): 5-hour, 7-day.
+const PACE_NO_RESET_S: [f64; 2] = [3600.0, 86400.0];
+/// T191: a live session raises a runaway alert at each this many tool calls.
+pub(crate) const RUNAWAY_STEP: i64 = 1_000;
+/// T191: a session gone from the snapshot this long (seconds) is forgotten by the runaway check.
+const RUNAWAY_FORGET_S: i64 = 3600;
 const PIECE_MAX: usize = 64;
 
 /// One alert: what `GET /api/alerts` lists.
@@ -51,7 +65,8 @@ const PIECE_MAX: usize = 64;
 pub(crate) struct Alert {
     /// Seconds since the epoch (UTC).
     pub t: i64,
-    /// `session_waiting`, `session_failing`, `session_your_turn`, `plan_limit`, `disk`, `ram` or `battery`.
+    /// `session_waiting`, `session_failing`, `session_your_turn`, `session_runaway`, `plan_limit`, `limit_pace`,
+    /// `disk`, `ram` or `battery`.
     pub kind: &'static str,
     pub text: String,
     pub account: Option<i64>,
@@ -128,6 +143,10 @@ pub(crate) struct Engine {
     turns: HashMap<String, (Instant, bool)>,
     waiting: Vec<Alert>,
     last_popup: Option<Instant>,
+    /// T191: per `pace:<account>:<window>`, the readings of the last [`PACE_SPAN_S`]: (round time, percent).
+    pace: HashMap<String, VecDeque<(i64, f64)>>,
+    /// T191: per full session id, the highest thousand of tool calls told and when the session was last seen.
+    runaway: HashMap<String, (i64, i64)>,
 }
 
 /// Raise-once with hysteresis. Returns true when `trigger` holds and the key was armed. A tripped key is re-armed
@@ -197,6 +216,8 @@ impl Engine {
             turns: HashMap::new(),
             waiting: Vec::new(),
             last_popup: None,
+            pace: HashMap::new(),
+            runaway: HashMap::new(),
         }
     }
 
@@ -217,8 +238,12 @@ impl Engine {
         if let Some(sample) = machine {
             self.machine(now, sample, &mut raised);
         }
-        if let Some(rows) = limits.and_then(|r| r.rows.as_ref()) {
+        if let Some(round) = limits
+            && let Some(rows) = round.rows.as_ref()
+        {
             self.limits(now, rows, &mut raised);
+            let active = live.and_then(|l| l["sessions"].as_array()).map(Vec::len);
+            self.pace(now, round.t, rows, active, &mut raised);
         }
         let paused = self.shared.paused();
         for alert in raised {
@@ -256,6 +281,28 @@ impl Engine {
             };
             let id = short_id(full);
             let project = s["project"].as_str().and_then(clean);
+            if let Some(calls) = s["tool_calls"].as_i64() {
+                let step = calls / RUNAWAY_STEP;
+                let told = self.runaway.get(full).map_or(0, |&(told, _)| told);
+                if step >= 1 && step > told {
+                    let who = id
+                        .as_ref()
+                        .map_or("A session".to_string(), |id| format!("Session {id}"));
+                    let place = project
+                        .as_ref()
+                        .map(|p| format!(" in {p}"))
+                        .unwrap_or_default();
+                    found.push(Alert {
+                        t: now,
+                        kind: "session_runaway",
+                        text: format!("{who}{place}: {} tool calls", thousands(calls)),
+                        account: None,
+                        session: id.clone(),
+                        open: Some(full.to_string()),
+                    });
+                }
+                self.runaway.insert(full.to_string(), (told.max(step), now));
+            }
             for a in s["attention"].as_array().into_iter().flatten() {
                 let (state, kind, head) = match a["state"].as_str() {
                     Some("waiting") => ("waiting", "session_waiting", "Waiting for you"),
@@ -307,6 +354,8 @@ impl Engine {
         }
         self.sessions_on = on;
         self.turns = turns;
+        self.runaway
+            .retain(|_, &mut (_, seen)| now - seen <= RUNAWAY_FORGET_S);
         raised.extend(found);
     }
 
@@ -341,6 +390,69 @@ impl Engine {
         }
     }
 
+    /// T191: the limit pace. Per account and window, the readings of the last [`PACE_SPAN_S`] (one per round, the
+    /// round's own time). A pace alert is raised once when the use is at least [`PACE_FROM`] and under [`HIGH`] and the
+    /// line through the readings reaches 100 % before the window resets (no reset time: within [`PACE_NO_RESET_S`]); it
+    /// re-arms when that no longer holds or the use drops under [`PACE_FROM`]. A window with no reading changes nothing.
+    fn pace(
+        &mut self,
+        now: i64,
+        at: i64,
+        rows: &[easy_personal_core::accounts::LimitPercents],
+        active: Option<usize>,
+        raised: &mut Vec<Alert>,
+    ) {
+        for row in rows {
+            for (i, (window, label, value, resets)) in [
+                ("5h", "5-hour", row.five_h_pct, row.five_h_resets),
+                ("7d", "7-day", row.seven_d_pct, row.seven_d_resets),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let Some(v) = value else { continue };
+                let key = format!("pace:{}:{window}", row.id);
+                let readings = self.pace.entry(key.clone()).or_default();
+                if readings.back().is_none_or(|&(t, _)| at > t) {
+                    if readings.back().is_some_and(|&(_, p)| p - v >= RESET_DROP) {
+                        readings.clear();
+                    }
+                    readings.push_back((at, v));
+                    while readings.front().is_some_and(|&(t, _)| at - t > PACE_SPAN_S) {
+                        readings.pop_front();
+                    }
+                }
+                let full = full_in(readings);
+                let reset_in = resets.map(|r| r - at as f64);
+                let before = full.is_some_and(|f| f < reset_in.unwrap_or(PACE_NO_RESET_S[i]));
+                let trigger = before && (PACE_FROM..HIGH).contains(&v);
+                if cross(&mut self.tripped, &key, trigger, !before || v < PACE_FROM)
+                    && let Some(full) = full
+                {
+                    let reset = reset_in
+                        .map(|r| format!(", resets in {}", span(r)))
+                        .unwrap_or_default();
+                    let mut who = vec![format!("account {}", row.id)];
+                    who.extend(
+                        active.map(|n| format!("{} active", plural(n, "session", "sessions"))),
+                    );
+                    raised.push(Alert {
+                        t: now,
+                        kind: "limit_pace",
+                        text: format!(
+                            "{label} limit at {v:.0} %: full in about {} at this pace{reset} ({})",
+                            span(full),
+                            who.join(", ")
+                        ),
+                        account: Some(row.id),
+                        session: None,
+                        open: None,
+                    });
+                }
+            }
+        }
+    }
+
     fn limits(
         &mut self,
         now: i64,
@@ -369,6 +481,53 @@ impl Engine {
     }
 }
 
+/// T191: when a window is full at the pace of `readings` (seconds from the last one), by a least-squares line over
+/// them. `None` with readings that span less than [`PACE_MIN_SPAN_S`] or a line that does not rise.
+fn full_in(readings: &VecDeque<(i64, f64)>) -> Option<f64> {
+    let (&(first, _), &(last, used)) = (readings.front()?, readings.back()?);
+    if last - first < PACE_MIN_SPAN_S {
+        return None;
+    }
+    let n = readings.len() as f64;
+    let mean_t = readings
+        .iter()
+        .map(|&(t, _)| (t - first) as f64)
+        .sum::<f64>()
+        / n;
+    let mean_p = readings.iter().map(|&(_, p)| p).sum::<f64>() / n;
+    let (mut num, mut den) = (0.0, 0.0);
+    for &(t, p) in readings {
+        let dt = (t - first) as f64 - mean_t;
+        num += dt * (p - mean_p);
+        den += dt * dt;
+    }
+    let slope = num / den; // percent per second
+    (den > 0.0 && slope > 0.0).then(|| (100.0 - used).max(0.0) / slope)
+}
+
+/// T191: a span of seconds in words: `38 min`, `3 h 2 min`, `2 d 5 h`.
+fn span(seconds: f64) -> String {
+    let minutes = (seconds / 60.0).round().max(0.0) as i64;
+    match minutes {
+        m if m < 90 => format!("{m} min"),
+        m if m < 48 * 60 => format!("{} h {} min", m / 60, m % 60),
+        m => format!("{} d {} h", m / (24 * 60), m % (24 * 60) / 60),
+    }
+}
+
+/// `1234567` -> `1,234,567`.
+fn thousands(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
 /// The popup for what waits: the text of one alert, or a count per group for several.
 fn popup(waiting: &[Alert]) -> (&'static str, String) {
     const TITLE: &str = "Easy Personal";
@@ -382,7 +541,9 @@ fn popup(waiting: &[Alert]) -> (&'static str, String) {
             "session_failing" => 1,
             "session_your_turn" => 2,
             "plan_limit" => 3,
-            _ => 4,
+            "limit_pace" => 4,
+            "session_runaway" => 5,
+            _ => 6,
         };
         *counts.entry(group).or_default() += 1;
     }
@@ -393,6 +554,8 @@ fn popup(waiting: &[Alert]) -> (&'static str, String) {
             1 => format!("{} failing", plural(n, "session", "sessions")),
             2 => format!("{} for your turn", plural(n, "session", "sessions")),
             3 => plural(n, "plan limit alert", "plan limit alerts"),
+            4 => plural(n, "pace alert", "pace alerts"),
+            5 => plural(n, "runaway session", "runaway sessions"),
             _ => plural(n, "machine alert", "machine alerts"),
         })
         .collect();
@@ -931,6 +1094,7 @@ mod tests {
                         label: format!("secret-label-{id}"),
                         five_h_pct,
                         seven_d_pct,
+                        ..Default::default()
                     })
                     .collect(),
             ),
@@ -1753,6 +1917,248 @@ mod tests {
             "no more than the list holds"
         );
         shared.push(alert("ram")); // the lock was let go
+    }
+
+    // ---- T191: limit pace and runaway sessions ----
+
+    /// A round at `t` (seconds) for account 1 with the 5-hour use and its reset time.
+    fn pace_round(t: i64, five: f64, five_resets: Option<i64>) -> Round {
+        Round {
+            t,
+            rows: Some(vec![LimitPercents {
+                id: 1,
+                label: "secret-label-1".into(),
+                five_h_pct: Some(five),
+                five_h_resets: five_resets.map(|r| r as f64),
+                ..Default::default()
+            }]),
+        }
+    }
+
+    /// Feeds one round a minute from `T0`, the use going `from` -> `to` by `step` a minute, with `live` sessions.
+    fn climb(
+        rig: &mut Rig,
+        minutes: std::ops::RangeInclusive<i64>,
+        pct: impl Fn(i64) -> f64,
+        resets: Option<i64>,
+        live: Option<&Value>,
+    ) {
+        for m in minutes {
+            rig.look(
+                60,
+                live,
+                None,
+                Some(&pace_round(T0 + m * 60, pct(m), resets)),
+            );
+        }
+    }
+
+    fn texts(rig: &Rig) -> Vec<String> {
+        rig.shared
+            .list
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|a| a.text.clone())
+            .collect()
+    }
+
+    /// AC 2, 3: 50 -> 62 % over 12 min (1 point a minute), reset 3 h after the last reading: one pace alert, raised at
+    /// the first look with 10 min of readings (60 %), with the time to full (40 min), the reset and the sessions active.
+    #[test]
+    fn a_fast_climb_raises_one_pace_alert() {
+        let mut rig = Rig::new();
+        let sessions = live(json!([
+            { "session_id": "aaaaaaaa-1", "project": "orderly", "tool_calls": 3 },
+            { "session_id": "bbbbbbbb-2", "project": "web", "tool_calls": 4 },
+            { "session_id": "cccccccc-3", "project": "web", "tool_calls": 5 },
+        ]));
+        climb(
+            &mut rig,
+            0..=12,
+            |m| 50.0 + m as f64,
+            Some(T0 + 12 * 60 + 3 * 3600),
+            Some(&sessions),
+        );
+        assert_eq!(rig.kinds(), ["limit_pace"]);
+        assert_eq!(
+            texts(&rig),
+            [
+                "5-hour limit at 60 %: full in about 40 min at this pace, resets in 3 h 2 min (account 1, 3 sessions active)"
+            ]
+        );
+        // it holds: more of the same climb raises nothing new
+        climb(
+            &mut rig,
+            13..=20,
+            |m| 50.0 + m as f64,
+            Some(T0 + 12 * 60 + 3 * 3600),
+            Some(&sessions),
+        );
+        assert_eq!(rig.kinds(), ["limit_pace"]);
+    }
+
+    /// AC 2: the same climb with the reset 10 min away is no alert: the window resets before it is full.
+    #[test]
+    fn a_climb_that_ends_after_the_reset_raises_nothing() {
+        let mut rig = Rig::new();
+        climb(
+            &mut rig,
+            0..=12,
+            |m| 50.0 + m as f64,
+            Some(T0 + 22 * 60),
+            None,
+        );
+        assert_eq!(rig.count(), 0);
+    }
+
+    /// AC 2: flat use, a climb under 50 %, fewer than 10 min of readings, and a climb at or over 90 % raise no pace alert.
+    #[test]
+    fn flat_low_short_or_high_raises_no_pace_alert() {
+        let far = Some(T0 + 10 * 3600);
+        let mut rig = Rig::new();
+        climb(&mut rig, 0..=20, |_| 70.0, far, None);
+        assert_eq!(rig.count(), 0, "flat");
+        let mut rig = Rig::new();
+        climb(&mut rig, 0..=20, |m| 20.0 + m as f64, far, None);
+        assert_eq!(rig.count(), 0, "under 50 %");
+        let mut rig = Rig::new();
+        climb(&mut rig, 0..=8, |m| 60.0 + 2.0 * m as f64, far, None);
+        assert_eq!(rig.count(), 0, "8 min of readings");
+        let mut rig = Rig::new();
+        climb(&mut rig, 0..=12, |m| 80.0 + m as f64, far, None);
+        assert_eq!(
+            rig.kinds(),
+            ["plan_limit"],
+            "at 90 % the plan limit alert speaks, not pace"
+        );
+    }
+
+    /// AC 2: with no reset time, the 5-hour window warns only when full within 1 h.
+    #[test]
+    fn no_reset_time_means_within_one_hour() {
+        let mut rig = Rig::new();
+        climb(&mut rig, 0..=12, |m| 50.0 + m as f64 / 4.0, None, None); // 53 %, 0.25/min: full in 188 min
+        assert_eq!(rig.count(), 0);
+        let mut rig = Rig::new();
+        climb(&mut rig, 0..=12, |m| 50.0 + m as f64, None, None); // at 10 min: 60 %, full in 40 min
+        assert_eq!(rig.kinds(), ["limit_pace"]);
+        assert!(
+            texts(&rig)[0]
+                .starts_with("5-hour limit at 60 %: full in about 40 min at this pace (account 1)"),
+            "{:?}",
+            texts(&rig)
+        );
+    }
+
+    /// AC 4: a raised pace alert re-arms when use drops under 50 % (a reset), then a new climb raises again. The same
+    /// round seen on several ticks counts once.
+    #[test]
+    fn pace_rearms_after_a_reset_and_counts_a_round_once() {
+        let mut rig = Rig::new();
+        let resets = Some(T0 + 10 * 3600);
+        climb(&mut rig, 0..=12, |m| 50.0 + m as f64, resets, None);
+        assert_eq!(rig.count(), 1);
+        // the window resets: 3 %, then a new fast climb from 50 %
+        rig.look(60, None, None, Some(&pace_round(T0 + 13 * 60, 3.0, resets)));
+        climb(&mut rig, 14..=26, |m| 50.0 + (m - 14) as f64, resets, None);
+        assert_eq!(rig.kinds(), ["limit_pace", "limit_pace"]);
+        // one round looked at 12 times (the engine ticks faster than the sampler) is one reading
+        let mut rig = Rig::new();
+        for _ in 0..12 {
+            rig.look(5, None, None, Some(&pace_round(T0, 60.0, resets)));
+        }
+        rig.look(5, None, None, Some(&pace_round(T0 + 60, 70.0, resets)));
+        assert_eq!(
+            rig.count(),
+            0,
+            "two readings a minute apart are not 10 min of readings"
+        );
+    }
+
+    /// AC 2: a stale reading (no percent) keeps the readings and raises nothing.
+    #[test]
+    fn a_missing_reading_changes_nothing() {
+        let mut rig = Rig::new();
+        let resets = Some(T0 + 10 * 3600);
+        climb(&mut rig, 0..=6, |m| 50.0 + m as f64, resets, None);
+        rig.look(60, None, None, Some(&limit(None, None)));
+        climb(&mut rig, 7..=12, |m| 50.0 + m as f64, resets, None);
+        assert_eq!(rig.kinds(), ["limit_pace"]);
+    }
+
+    fn busy(id: &str, project: &str, calls: i64) -> Value {
+        json!({ "session_id": id, "project": project, "account": 1, "tool_calls": calls, "attention": [] })
+    }
+
+    /// AC 5: one runaway alert at 1,000 tool calls and one more at each next 1,000; the popup opens the session.
+    #[test]
+    fn a_runaway_session_alerts_at_each_thousand() {
+        let mut rig = Rig::new();
+        for calls in [999, 1_001, 1_500, 1_999, 2_000, 2_400] {
+            rig.look(
+                11,
+                Some(&live(json!([busy("ab12cd34-full-id", "orderly", calls)]))),
+                None,
+                None,
+            );
+        }
+        assert_eq!(rig.kinds(), ["session_runaway", "session_runaway"]);
+        assert_eq!(
+            texts(&rig),
+            [
+                "Session ab12cd34 in orderly: 1,001 tool calls",
+                "Session ab12cd34 in orderly: 2,000 tool calls"
+            ]
+        );
+        assert_eq!(
+            rig.fake.opens(),
+            [
+                Some("ab12cd34-full-id".to_string()),
+                Some("ab12cd34-full-id".to_string())
+            ]
+        );
+        assert_eq!(rig.shared.json()["alerts"][0]["session"], "ab12cd34");
+    }
+
+    /// AC 5: a session that leaves the snapshot and comes back is not told again for the same thousand; one already
+    /// past 3,000 at the first look raises one alert, not three.
+    #[test]
+    fn a_runaway_is_told_once_per_thousand() {
+        let mut rig = Rig::new();
+        rig.look(11, Some(&live(json!([busy("s1", "a", 3_666)]))), None, None);
+        rig.look(11, Some(&live(json!([]))), None, None);
+        rig.look(11, Some(&live(json!([busy("s1", "a", 3_700)]))), None, None);
+        assert_eq!(texts(&rig), ["Session s1 in a: 3,666 tool calls"]);
+    }
+
+    /// AC 6: a secret-looking project name is left out; the text keeps only fixed words, the short id and the number.
+    #[test]
+    fn a_runaway_text_drops_a_secret_project() {
+        let mut rig = Rig::new();
+        rig.look(
+            11,
+            Some(&live(json!([busy(
+                "s2",
+                "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                1_000
+            )]))),
+            None,
+            None,
+        );
+        assert_eq!(texts(&rig), ["Session s2: 1,000 tool calls"]);
+    }
+
+    /// AC 7: several of the new kinds in one popup are counted in groups of their own.
+    #[test]
+    fn popup_groups_the_new_kinds() {
+        let (_, body) = popup(&[
+            alert("limit_pace"),
+            alert("limit_pace"),
+            alert("session_runaway"),
+            alert("disk"),
+        ]);
+        assert_eq!(body, "2 pace alerts, 1 runaway session, 1 machine alert");
     }
 }
 

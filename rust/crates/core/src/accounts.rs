@@ -337,12 +337,16 @@ fn limits(account: &Account, now: i64) -> Value {
 /// One Claude account's plan-limit percents, for the Watch sampler (T073): the 5 h and 7 d `used_percentage` from the
 /// status-line snapshot through [`limits`] (no second parser). A window that is missing, broken or stale (its reset time
 /// passed) is `None`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct LimitPercents {
     pub id: i64,
     pub label: String,
     pub five_h_pct: Option<f64>,
     pub seven_d_pct: Option<f64>,
+    /// T191: when the 5 h window resets, seconds since the epoch; `None` when its percent is `None` or no time is given.
+    pub five_h_resets: Option<f64>,
+    /// T191: when the 7 d window resets, as [`LimitPercents::five_h_resets`].
+    pub seven_d_resets: Option<f64>,
 }
 
 /// [`LimitPercents`] of every stored Claude account that is not ignored, by id. `now` is microseconds since the epoch.
@@ -359,11 +363,22 @@ pub fn limit_percents(conn: &Connection, now: i64) -> Result<Vec<LimitPercents>>
         .filter(|a| a.provider == "claude" && a.status != "ignored")
         .map(|a| {
             let l = limits(a, now);
+            let (five_h_pct, seven_d_pct) = (percent(&l, "five_hour"), percent(&l, "seven_day"));
+            // T191: the reset time as a number, read from the same file; only for a window that has a percent
+            let raw = (five_h_pct.is_some() || seven_d_pct.is_some())
+                .then(|| read_json(&Path::new(&a.folder).join(LIMITS_FILE), MAX_LIMITS_JSON))
+                .flatten();
+            let resets = |window: &str, pct: Option<f64>| -> Option<f64> {
+                pct?;
+                number(raw.as_ref()?.get(window)?.get("resets_at")).map(|(_, f)| f)
+            };
             LimitPercents {
                 id: a.id,
                 label: a.label.clone().unwrap_or_else(|| a.provider.clone()),
-                five_h_pct: percent(&l, "five_hour"),
-                seven_d_pct: percent(&l, "seven_day"),
+                five_h_resets: resets("five_hour", five_h_pct),
+                seven_d_resets: resets("seven_day", seven_d_pct),
+                five_h_pct,
+                seven_d_pct,
             }
         })
         .collect())

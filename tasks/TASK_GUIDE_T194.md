@@ -76,7 +76,7 @@ What the store can prove: sessions per week, and sessions whose tool calls inclu
 ### Verification Command (exact, runnable)
 
 ```bash
-python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -p easy-personal-app adoption
+python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -p easy-personal-rs adoption
 ```
 
 ### Evidence (filled by reviewer at Stage 4/5)

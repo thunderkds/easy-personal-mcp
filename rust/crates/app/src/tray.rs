@@ -753,6 +753,7 @@ mod tests {
                         label: label.into(),
                         five_h_pct,
                         seven_d_pct,
+                        ..Default::default()
                     })
                     .collect(),
             ),
