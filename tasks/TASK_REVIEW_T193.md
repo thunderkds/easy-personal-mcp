@@ -46,3 +46,42 @@
 **P3-5 — switch accessible name.** `SettingsView.jsx:262`: `aria-label="Show Labs pages"` differs from the visible button text "Turn on"/"Turn off" (WCAG 2.5.3 label in name). It copies the shape of the existing answer-bridge row (text + status + Turn on/off button), so consistent; speech-input users say "Turn on". Optional.
 
 Checked, no finding: storage read/write wrapped in try/catch (`App.jsx:127-142`), junk values read as off (tested), blocked storage tested; turning Labs off on a Labs tab stays on it (tested); `FIRST_TAB` computed from the unfiltered `PAGES`, first tab `start` unchanged; badges for hidden pages are computed from the same data as before and simply not drawn (no throw, suite green); `site/index.html` and README edits are the guide's "Stale references" checklist item, not outside the list in spirit (one line each, accurate).
+
+---
+
+## Review 2 — commit `4ce2af50`, diff `4e56f07b..4ce2af50` (fix of review 1 P2-1, P3-2, P3-4)
+
+### Verdict: PASS (no P0/P1/P2; two P3)
+
+### Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| New tests cover the fix | pass | `web/src/TodayView.test.jsx:112-143` (3 tests, `labs: false`), `web/src/Labs.test.jsx` ("AC4: with Labs off, Today draws no tile ...", "AC4: with Labs on, Today links to Kit", AC1 `toHaveLength(3)`) |
+| Verification command | pass | `cd web && npx vitest run` -> `Test Files 71 passed (71)`, `Tests 2562 passed (2562)` (2558 before, +4); `npm run build` -> `✓ built in 4.91s` (only the pre-existing chunk-size warning) |
+| Negative cases (mutation, tree restored with `git checkout` after each; `git diff --stat` non-empty each time) | pass | (a) `TodayView.jsx` put back to the `4e56f07b` content (22 ins / 27 del): `Failed Tests 3` (Labs.test AC4 off; TodayView "nothing waits"; TodayView "only the brain asks"). (b) `const brain = labs && brainRead...` -> `const brain = brainRead...` (1 line): `Failed Tests 2` (the same two TodayView tests). (c) `App.jsx` drop `labs={labs}` from `<TodayView>` (1 line): `Failed Tests 1` (Labs.test AC4 off). (d) `App.jsx` scope note back to the fixed string "Filters Usage, Kit and Board." (1 line): `Failed Tests 1` (Labs.test AC4 off). One new test does not fail under any of these (P3-1) |
+| verify | left for the auto verify hook | |
+| Review scope | pass | Read the full diff (4 files) and all of `TodayView.jsx`; the one caller (`grep "<TodayView"`: `App.jsx:413` only). Not read: hidden pages' views (untouched) |
+| Full smoke suite | pass | same run, 2562/2562; no test weakened (the one replaced Labs test, "link on Today to Kit opens it with Labs off", became a Labs-on test, which still pins the link and the open) |
+| UI: visual / responsiveness | pass | Viewed `/tmp/claude-1000/s/494666569976/scratchpad/t193/shots/today-labs-off-1280.png` and `-375.png`: two tiles (Usage, Setup), "All clear / Nothing waits for you.", status line "0 running · 0 need you · 5h limit no data", scope note "Filters Usage.", no overflow at 375 |
+
+### Checks asked for
+
+| Check | Verdict | Evidence |
+|-------|---------|----------|
+| Labs off, Today names no hidden page: tiles | pass | tiles gated `TodayView.jsx:148-170`; test asserts the tile list is exactly Usage, Setup |
+| status line | pass | `brain` is null with Labs off (`:75`), so no "brain on" in the line (`:92`) |
+| brain block and "Answer the brain" | pass | `brainAsks` is 0, so neither the brain block nor `need` counts it |
+| scope note | pass | `App.jsx:469` "Filters Usage." |
+| First card text and Setup tile text | pass | `TodayView.jsx:113`, `:168` |
+| Waiting-session row stays and opens Sessions | pass | `onOpenSession(top.session_id)` unchanged (`:127`); test clicks "Open session →" and expects `onOpenSession('w1')` |
+| Labs on unchanged | pass | Old text and tiles restored verbatim in the `labs` branches; old Today tests (default `labs=true`) pass untouched |
+| Default `labs = true` right? | pass | Only caller (`App.jsx:413`) passes the real value, so the default never applies in the app; true keeps every pre-T193 test and any bare caller showing the full page (the safe failure mode: extra links, not a missing one). Comment at `TodayView.jsx:64` states it |
+
+### Findings
+
+**P3-1 — the "a session waits" test cannot fail on its negative assertions (`web/src/TodayView.test.jsx:125-135`).** It queries `/more need/` and "Answer the brain" synchronously, before the stubbed `/api/brain` fetch resolves, so `brainAsks` is 0 even without the fix; no mutation in (a)-(d) turned it red. Its positive half (the row shows, "Open session →" calls `onOpenSession('w1')`) is real. The brain-question suppression is pinned by the other two tests (mutation (b)). Fix by awaiting something that appears after the fetch, such as `await screen.findByText(/1 running/)`, before the negative queries. Not a blocker.
+
+**P3-2 — Today still fetches `/api/brain` with Labs off (`web/src/TodayView.jsx:74`).** `useLoad(() => getJson('/api/brain'))` runs regardless; only the use of the result is gated. Harmless (read only, ignored), and `onBrain(null)` clears the sidebar badge, but an unused read of the brain folder happens on every Today load. Optional: skip the load when `labs` is false.
+
+Checked, no finding: with Labs off and two or more waiting sessions, "N more need you →" still shows and opens Sessions (`:121-125`), which keeps the "waiting row opens Sessions" rule and names no page; untested but the same `go('sessions')` path. Review 1's P3-2 (rail tab order) is now pinned by `Labs.test.jsx` AC1 (`getAllByRole('button')` length 3 plus the names). P3-4 (stale wording) is fixed at all three places. P2-1 is resolved.
