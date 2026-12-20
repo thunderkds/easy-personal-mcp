@@ -35,3 +35,7 @@ export const viewIs = (view) => {
   expect(pageButton(page)).toHaveAttribute('aria-current', 'page')
   if (tab) expect(tabs(page).getByRole('button', { name: tab })).toHaveAttribute('aria-pressed', 'true')
 }
+
+// T193: Sessions, Brain, Kit and Scheduled jobs are hidden from the rail until Labs is on (Settings > Show Labs pages, remembered in localStorage).
+// A test that clicks one of them in the rail calls this first, after it clears localStorage and before it renders App.
+export const labsOn = () => window.localStorage.setItem('easy-personal.labs', '1')

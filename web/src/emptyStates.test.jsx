@@ -7,7 +7,7 @@ import AgentsView from './AgentsView.jsx'
 import Empty from './Empty.jsx'
 import { ToastProvider } from './Toast.jsx'
 import { emptyBreakdown, emptyOutliers, emptySessions, emptySummary, fakeFetch, statusLine, workspaceOverrides } from './test/fixtures.js'
-import { nav, open, viewIs } from './test/pages.js'
+import { labsOn, nav, open, viewIs } from './test/pages.js'
 
 // T178: empty states that say what to do next, with a link or button (UX-07, 08, 09, 11, 12, 31). jsdom applies no CSS, so UX-12 pins the rule itself.
 const app = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
@@ -15,6 +15,7 @@ const app = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
 beforeEach(() => {
   window.location.hash = '#secret-token'
   window.localStorage.clear()
+  labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
   vi.stubGlobal('fetch', fakeFetch())
 })
 afterEach(() => {

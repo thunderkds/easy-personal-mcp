@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
+import { labsOn } from './test/pages.js'
 import LiveView from './LiveView.jsx'
 import { ToastProvider } from './Toast.jsx'
 import WorkspacesView from './WorkspacesView.jsx'
@@ -39,6 +40,7 @@ function both(server, overrides = {}) {
 beforeEach(() => {
   window.location.hash = '#secret-token'
   window.localStorage.clear()
+  labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
   FakeEventSource.instances = []
   vi.stubGlobal('EventSource', FakeEventSource)
 })

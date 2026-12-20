@@ -248,10 +248,29 @@ function AgentRunAccount({ initial, accounts, onOpenAgents }) {
   )
 }
 
+/** T193: the Labs switch. Off by default; on brings back Sessions, Brain, Kit and Scheduled jobs. The choice is kept by the page shell. */
+function LabsBlock({ labs, onChange }) {
+  return (
+    <section aria-labelledby="h-labs" className="card">
+      <h2 id="h-labs">Labs</h2>
+      <p>Sessions, Brain, Kit and Scheduled jobs are hidden by default. Nothing is removed: turn this on and they come back.</p>
+      <div className="bridge-row">
+        <span className="account-text">Show Labs pages</span>
+        <span className="bridge-status" data-status={labs ? 'on' : 'off'}>
+          {labs ? 'on' : 'off'}
+        </span>
+        <button type="button" role="switch" aria-checked={labs} aria-label="Show Labs pages" onClick={() => onChange(!labs)}>
+          {labs ? 'Turn off' : 'Turn on'}
+        </button>
+      </div>
+    </section>
+  )
+}
+
 const load = () => Promise.all([getAgentRun(), getJson('/api/accounts?by=account')])
 
 /** The Settings view: *Agent run account* (T092) and *Answer terminal sessions from the app* (T107). `settingsAt` (T157): 'answer-bridge' brings that block into view. */
-export default function SettingsView({ nested = false, onOpenAgents, settingsAt = null }) {
+export default function SettingsView({ nested = false, onOpenAgents, settingsAt = null, labs = false, onLabsChange = () => {} }) {
   const state = useLoad(load, [])
   const [agentRun, accounts] = state.status === 'ready' ? state.data : []
   return (
@@ -266,6 +285,7 @@ export default function SettingsView({ nested = false, onOpenAgents, settingsAt 
       {state.status === 'ready' && agentRun === null && <p className="muted">No settings are available in this version of the app.</p>}
       {state.status === 'ready' && agentRun && <AgentRunAccount initial={agentRun} accounts={accounts.accounts} onOpenAgents={onOpenAgents} />}
       {state.status === 'ready' && <AnswerBridge accounts={accounts.accounts.filter(isChoice)} focus={settingsAt === 'answer-bridge'} onOpenAgents={onOpenAgents} />}
+      <LabsBlock labs={labs} onChange={onLabsChange} />
     </main>
   )
 }

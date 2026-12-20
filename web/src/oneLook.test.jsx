@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
+import { labsOn } from './test/pages.js'
 import AgentsView from './AgentsView.jsx'
 import SavedReports from './SavedReports.jsx'
 import Timeline from './Timeline.jsx'
@@ -26,6 +27,7 @@ class FakeEventSource {
 beforeEach(() => {
   window.location.hash = '#secret-token'
   window.localStorage.clear()
+  labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
   vi.stubGlobal('EventSource', FakeEventSource)
   vi.stubGlobal('fetch', fakeFetch())
 })
