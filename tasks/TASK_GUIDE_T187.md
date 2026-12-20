@@ -43,7 +43,7 @@ Owner, 2026-12-19, `[admin]`: "4. Chat UX: follow-ups on a done request, thinkin
 
 ## Questions Log
 
-- 2026-12-19 Q1 How does a follow-up name the earlier request, with no `--reply-to` in `easy-brain request add`? → the new request's text starts with one fixed line `Follow-up to <R-id>: "<first 120 chars of the earlier request>"`, then the owner's text; sent by today's `POST /api/brain/request` (FR-148). To be settled by Debate (2 Advocates, Risk Medium) at pickup.
+- 2026-12-19 Q1 How does a follow-up name the earlier request, with no `--reply-to` in `easy-brain request add`? → the new request's text starts with one fixed line `Follow-up to <R-id>: "<first 120 chars of the earlier request>"`, then the owner's text; sent by today's `POST /api/brain/request` (FR-148). DECIDED: owner, 2026-12-20, at pickup ("Fixed first line"): this fixed first line, no Debate.
 - 2026-12-19 Q2 What is "thinking"? → a request whose file says taken and not answered; the line says since when (the request's taken time) and never shows a fake timer. RULE: `user-steps.md` section 4 step 3.
 
 ---
