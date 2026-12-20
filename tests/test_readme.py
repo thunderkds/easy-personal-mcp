@@ -76,7 +76,7 @@ def test_status_names_v0_4_0_not_planning():
     assert "v0.1.0" not in README and "v0.2.0" not in README and "Status: v0.3.0" not in README
     assert "The first command prints `0.4.0`" in README
     assert 'version = "0.4.0"' in (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "Live, Board, Scheduled, Memory, Usage, Warnings & plan, Kit, Workspaces and Agents" in README
+    assert "The sidebar has six pages (T188): **Today**" in README  # T189: the T188 pages, not the old tab list
 
 
 def test_live_view_is_documented():
