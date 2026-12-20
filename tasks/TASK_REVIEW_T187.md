@@ -68,8 +68,20 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 > **before any implementation commit exists**; if it does not (docs, templates, skill-instruction
 > text), BEFORE is the **verbatim prior content** of what changed — a quoted excerpt, not a command.
 
-**BEFORE**: [pasted timestamped command output showing the thing absent/failing, captured before the
-first implementation commit] OR [verbatim excerpt of the prior content, for non-executable changes]
+**BEFORE** (Supervisor, worktree `wt-T187` on `98510a03`, before any implementation commit; the new core test is written, the code unchanged):
+
+```
+2026-12-20T04:22:37Z
+$ grep -c -E "taken_at|done_at|answered_at|Follow up|Thinking" web/src/BrainView.jsx
+0
+$ cargo test -p easy-personal-core a_request_and_a_question_give (new test, code unchanged)
+thread 'brain::tests::a_request_and_a_question_give_the_times_easy_brain_wrote_and_null_for_none_or_a_bad_one' (234640) panicked at crates/core/src/brain.rs:3050:9:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 201 filtered out; finished in 0.00s
+$ cd web && npx vitest run src/BrainView.test.jsx src/BrainChat.test.jsx
+2026-12-20T04:22:44Z
+ Test Files  2 passed (2)
+      Tests  233 passed (233)
+```
 
 **AFTER**: [same command, post-change] OR [verbatim excerpt of the new content]
 
