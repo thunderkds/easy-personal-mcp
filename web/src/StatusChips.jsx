@@ -39,11 +39,11 @@ function highestFiveHour(accounts) {
 }
 
 /**
- * The top bar's status chips (G1): live sessions, sessions waiting, last ingest, 5-hour plan limit.
+ * The top bar's status chips (G1): live sessions, sessions waiting, last ingest, 5-hour plan limit. T188: each is a button to its page (Sessions, Setup, Usage).
  * Live counts come from the page's one stream (LiveContext); the rest from data App already loads.
  * `steps`, `health`, `accounts`: undefined while loading (chip left out), null when the request failed (shown as no data).
  */
-export default function StatusChips({ steps, health, accounts, onOpenLive }) {
+export default function StatusChips({ steps, health, accounts, onOpenLive, onOpenUsage, onOpenSetup }) {
   const live = useContext(LiveContext)
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -80,26 +80,28 @@ export default function StatusChips({ steps, health, accounts, onOpenLive }) {
         </button>
       )}
       {health !== undefined && (
-        <span
+        <button
+          type="button"
+          onClick={onOpenSetup}
           className={`status-chip status-ingest${ingestTone ? ` tone-${ingestTone}` : ''}`}
           title={`Last ingest${ingest ? `: ${new Date(ingest).toLocaleString()}` : ': no time stored'}${noTimer ? '. The ingest timer is not installed' : ''}`}
         >
           {noTimer && <Warning />}
           {ingestText}
-        </span>
+        </button>
       )}
       {accounts !== undefined &&
         (five ? (
-          <span className={`status-chip status-limit tone-${limitTone(pct)}`} title={`5-hour plan limit: ${five.name}, resets ${reset === 'soon' ? 'soon' : `in ${reset}`}`}>
+          <button type="button" onClick={onOpenUsage} className={`status-chip status-limit tone-${limitTone(pct)}`} title={`5-hour plan limit: ${five.name}, resets ${reset === 'soon' ? 'soon' : `in ${reset}`}`}>
             {`5h ${pct}%`}
             <span className="status-bar" aria-hidden="true">
               <span className="status-bar-fill" style={{ width: `${barPct}%` }} />
             </span>
-          </span>
+          </button>
         ) : (
-          <span className="status-chip tone-faint" title="5-hour plan limit: no status-line data">
+          <button type="button" onClick={onOpenUsage} className="status-chip tone-faint" title="5-hour plan limit: no status-line data">
             5h no data
-          </span>
+          </button>
         ))}
     </div>
   )

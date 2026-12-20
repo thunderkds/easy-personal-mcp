@@ -668,3 +668,20 @@ describe('memory on vs off block (HUN-198 AC4..AC7)', () => {
     expect(group.ownerDocument.body.innerHTML).not.toMatch(/SECRET_P|SECRET_S/)
   })
 })
+
+describe('notes list (T188 Kit › Memory)', () => {
+  it('lists the notes with their changed and gone marks, and a note picked there shows name, description and path', async () => {
+    const marked = nodes.map((n) => (n.name === 'glossary' ? { ...n, stale: 'stale' } : n.name === 'LR-0001' ? { ...n, stale: 'gone' } : n))
+    stub({ graphs: { '/work/alpha': graph({ nodes: marked }) } })
+    render(<MemoryView nested />)
+    const notes = await screen.findByRole('region', { name: 'Memory notes (5)' }) // the dangling link is not a note
+    expect(within(notes).queryByRole('button', { name: /ghost/ })).toBeNull()
+    expect(within(notes).getByRole('img', { name: 'changed since the newest note' })).toHaveTextContent('!')
+    expect(within(notes).getByRole('img', { name: 'file gone' })).toHaveTextContent('×')
+    fireEvent.click(within(notes).getByRole('button', { name: 'decisions' }))
+    const panel = screen.getByRole('complementary', { name: 'Selected note' })
+    expect(within(panel).getByRole('heading', { name: 'decisions' })).toBeInTheDocument()
+    expect(within(panel).getByText('Why we chose things')).toBeInTheDocument()
+    expect(within(panel).getByText('memory/decisions.md')).toBeInTheDocument()
+  })
+})

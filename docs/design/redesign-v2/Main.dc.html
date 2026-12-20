@@ -1,0 +1,1180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Easy Personal prototype</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#121413}
+a{color:#7EDDB0;text-decoration:none}a:hover{color:#B2EDCF}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #3CF5A8;outline-offset:2px}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.card{border:1px solid #262B29;border-radius:8px;padding:18px 20px;box-sizing:border-box;min-width:0;display:flex;flex-direction:column;gap:10px}
+.btn{min-height:40px;padding:0 14px;border:1px solid #2C3230;border-radius:6px;background:transparent;color:#DCE0DD;font-size:14px}.btn:hover{background:#181B1A}
+.btnp{min-height:40px;padding:0 16px;border:0;border-radius:6px;background:#3CF5A8;color:#0B120E;font-weight:600;font-size:14px;box-shadow:0 0 0 1px #3cf5a840,0 0 18px #3cf5a840}
+.btnr{min-height:40px;padding:0 14px;border:1px solid rgba(232,150,143,.5);border-radius:6px;background:transparent;color:#E8968F;font-size:14px}
+.tab{min-height:36px;padding:0 12px;border:0;border-radius:4px;font-size:14px;background:transparent;color:#ABB3AE}
+.tabon{min-height:36px;padding:0 12px;border:0;border-radius:4px;font-size:14px;background:rgba(60,245,168,.08);color:#3CF5A8}
+.tabs{display:flex;flex-wrap:wrap;border:1px solid #2C3230;border-radius:6px;padding:3px;gap:2px}
+.inp{min-height:40px;padding:0 10px;background:#0E100F;border:1px solid #2C3230;border-radius:6px;font-size:14px;min-width:0;box-sizing:border-box}
+.lbl{font-size:13px;color:#8C9590}
+.row{border-top:1px solid #1F2321;padding:9px 0;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:14px}
+.hov:hover{background:#181B1A}
+.note{border:1px dashed #E3B66B;border-radius:8px;padding:10px 14px;color:#E3B66B;font-size:13px;background:rgba(227,182,107,.06)}
+.code{background:#0E100F;border:1px solid #2C3230;border-radius:6px;padding:10px 12px;font-size:13px;white-space:pre-wrap;margin:0;overflow-x:auto}
+h1,h2,h3{margin:0;color:#EAEDEA;font-weight:600}h2{font-size:16px}h3{font-size:14px}p{margin:0}
+.neon h1::before{content:'> ';color:#3CF5A8;text-shadow:0 0 14px #3cf5a8aa}
+.neon h2:not(.mono)::before{content:'';display:inline-block;width:7px;height:7px;border-radius:4px;background:#3CF5A8;box-shadow:0 0 10px #3CF5A8;margin-right:9px;vertical-align:middle}
+.neon [style*="color: #3CF5A8"],.neon [style^="color: rgb(60, 245, 168)"],.neon [style*="; color: rgb(60, 245, 168)"]{text-shadow:0 0 10px #3cf5a8aa}.neon [style*="color: #E3B66B"],.neon [style^="color: rgb(227, 182, 107)"],.neon [style*="; color: rgb(227, 182, 107)"]{text-shadow:0 0 10px rgba(227,182,107,.55)}
+.neon .tabon{box-shadow:inset 0 0 0 1px rgba(60,245,168,.45),0 0 14px rgba(60,245,168,.3);text-shadow:0 0 10px #3cf5a8aa}
+.neon .card{transition:border-color .15s,box-shadow .15s}.neon .card:hover{border-color:rgba(60,245,168,.4);box-shadow:0 0 18px rgba(60,245,168,.12)}
+.neon .btn:hover{border-color:#3CF5A8;color:#3CF5A8;box-shadow:0 0 12px rgba(60,245,168,.3)}
+.neon header{border-bottom-color:rgba(60,245,168,.3)!important;box-shadow:0 1px 18px rgba(60,245,168,.12)}
+.neon .btnp{box-shadow:0 0 0 1px #3cf5a899,0 0 26px #3cf5a880}
+.neon nav button[aria-current="page"]{box-shadow:inset 0 0 0 1px rgba(60,245,168,.55),0 0 18px rgba(60,245,168,.3)!important;text-shadow:0 0 10px #3cf5a8cc}
+.neon [style*="border-color: rgba(60,245,168,.35)"],.neon [style*="border-color: rgba(60, 245, 168, 0.35)"]{box-shadow:0 0 0 1px #3cf5a855,0 0 30px #3cf5a845}
+.neon [style*="border-color: rgba(227,182,107,.5)"],.neon [style*="border-color: rgba(227, 182, 107, 0.5)"]{box-shadow:0 0 16px rgba(227,182,107,.35)}
+.neon [style*="font-size: 26px"],.neon [style*="font-size: 28px"],.neon [style*="font-size: 22px"]{color:#3CF5A8!important;text-shadow:0 0 16px #3cf5a8aa}
+.neon aside > div:first-child span{text-shadow:0 0 14px #3cf5a866}.neon aside svg{filter:drop-shadow(0 0 5px #3CF5A8)}
+@media (prefers-reduced-motion: reduce){.neon .card{transition:none}}
+</style>
+</helmet>
+<div class="{{ neonCls }}" style="min-height: 100vh; background: #121413; color: #DCE0DD; font-family: Inter, system-ui, sans-serif; font-size: 15px; line-height: 1.5; display: flex; flex-wrap: wrap; align-items: stretch">
+
+<aside style="flex: 1 1 232px; min-width: 232px; max-width: 100%; box-sizing: border-box; padding: 18px 14px; border-right: 1px solid #1F2321; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px">
+<svg width="24" height="24" viewBox="0 0 26 26" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="23" rx="5" stroke="#3CF5A8" stroke-width="1.5"></rect><circle cx="13" cy="10" r="3.2" stroke="#3CF5A8" stroke-width="1.4"></circle><path d="M7 19.5c1.2-3 3.4-4.4 6-4.4s4.8 1.4 6 4.4" stroke="#3CF5A8" stroke-width="1.4" stroke-linecap="round"></path></svg>
+<span style="font-weight: 600; font-size: 18px; color: #EAEDEA">Easy Personal</span>
+</div>
+<nav aria-label="Views" style="display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ nav }}" as="item" hint-placeholder-count="6">
+<button type="button" onClick="{{ item.go }}" aria-current="{{ item.current }}" style="display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 12px; border: 0; border-radius: 6px; text-align: left; font-size: 15px; background: {{ item.bg }}; color: {{ item.color }}; box-shadow: {{ item.ring }}">
+<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 3px; background: {{ item.dot }}"></span>
+<span style="flex: 1">{{ item.label }}</span>
+<sc-if value="{{ item.hasBadge }}" hint-placeholder-val="{{ false }}"><span class="mono" style="font-size: 12px; padding: 1px 7px; border-radius: 10px; background: rgba(227,182,107,.14); color: #E3B66B">{{ item.badge }}</span></sc-if>
+</button>
+</sc-for>
+</nav>
+<div style="display: flex; flex-direction: column; gap: 6px; padding: 0 8px">
+<label for="ws" class="mono lbl" style="font-size: 12px">// workspace</label>
+<select id="ws" class="inp"><option>All workspaces</option><option>easy-family</option><option>personal</option></select>
+<label for="acct" class="mono lbl" style="font-size: 12px; margin-top: 6px">// account</label>
+<select id="acct" class="inp"><option>All accounts</option><option>claude-work</option><option>claude-home</option></select>
+<p class="lbl" style="font-size: 12px">Filters Usage, Kit and Board. 1 ignored account hidden.</p>
+</div>
+<section aria-labelledby="uw" class="uw" style="margin: 0 8px; min-width: 0; border: 1px solid rgba(60,245,168,.35); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #151817; box-shadow: {{ uwGlow }}; overflow-wrap: anywhere; line-height: 1.4">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; position: relative">
+<h2 id="uw" class="mono" style="font-size: 12px; color: #3CF5A8; font-weight: 500">// usage now</h2>
+<button type="button" class="mono hov" onClick="{{ uwToggle }}" aria-haspopup="true" aria-expanded="{{ uwOpen }}" aria-label="Choose account" style="font-size: 12px; min-height: 28px; padding: 0 8px; border: 1px solid #2C3230; border-radius: 6px; background: transparent; color: #EAEDEA">{{ uwAcct }} ▾</button>
+</div>
+<sc-if value="{{ uwOpen }}" hint-placeholder-val="{{ false }}">
+<div role="menu" style="display: flex; flex-direction: column; border: 1px solid #2C3230; border-radius: 6px; padding: 4px; background: #121413">
+<sc-for list="{{ uwAccts }}" as="a" hint-placeholder-count="2"><button type="button" role="menuitemradio" aria-checked="{{ a.on }}" class="hov mono" onClick="{{ a.pick }}" style="display: flex; justify-content: space-between; gap: 8px; text-align: left; font-size: 12px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 4px; background: transparent; color: {{ a.color }}"><span>{{ a.label }}</span><span>{{ a.mark }}</span></button></sc-for>
+</div>
+</sc-if>
+<sc-for list="{{ limits }}" as="l" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 4px; min-width: 0">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 13px"><span>{{ l.short }}</span><span class="mono" style="color: #EAEDEA">{{ l.pct }}</span></div>
+<div style="height: 5px; border-radius: 3px; background: #232826"><div style="width: {{ l.pct }}; height: 5px; border-radius: 3px; background: {{ l.fill }}; box-shadow: {{ uwGlow }}"></div></div>
+<span class="mono lbl" style="font-size: 11px">{{ l.reset }}</span>
+</div>
+</sc-for>
+<div style="display: flex; flex-direction: column; gap: 2px; border-top: 1px solid #232826; padding-top: 8px">
+<span class="lbl" style="font-size: 12px">Today</span>
+<span class="mono" style="font-size: 13px; color: #EAEDEA">{{ uwTok }} tokens</span>
+<span class="mono" style="font-size: 13px; color: #EAEDEA">{{ uwCost }} <span class="lbl" style="font-size: 11px">API-equivalent</span></span>
+</div>
+<button type="button" class="btn" onClick="{{ goUsage }}" style="min-height: 32px; font-size: 13px; color: #7EDDB0; white-space: normal; text-align: left">Open usage →</button>
+</section>
+<div style="margin-top: auto; padding: 14px 8px 0; border-top: 1px solid #1F2321; display: flex; flex-direction: column; gap: 6px; font-size: 14px">
+<span class="mono lbl" style="font-size: 12px">// family</span>
+<a href="https://easy-kits.vercel.app/">Easy Kit</a>
+<a href="https://easy-memory.vercel.app/">Easy Memory</a>
+<a href="https://easy-verifier.vercel.app/">Easy Verifier</a>
+</div>
+</aside>
+
+<div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 28px; min-height: 56px; box-sizing: border-box; border-bottom: 1px solid #232826">
+<p style="font-weight: 600; color: #EAEDEA; font-size: 16px; flex: 1 1 auto">{{ title }}</p>
+<button type="button" class="btn mono" onClick="{{ goRunning }}" style="font-size: 13px"><span style="color: #3CF5A8">●</span> {{ runningCount }} active</button>
+<button type="button" class="btn mono" onClick="{{ goWaiting }}" style="font-size: 13px; border-color: {{ waitBorder }}; color: {{ waitColor }}">⚠ {{ waitingCount }} waiting</button>
+<button type="button" class="btn mono" onClick="{{ goUsage }}" style="font-size: 13px">5h limit {{ uw5h }}</button>
+<button type="button" class="btn mono" onClick="{{ goSetup }}" style="font-size: 13px; border-color: {{ ingestBorder }}; color: {{ ingestColor }}">{{ ingestText }}</button>
+</header>
+
+<main style="padding: 28px; display: flex; flex-direction: column; gap: 22px; max-width: 1240px; width: 100%; box-sizing: border-box">
+
+<sc-if value="{{ showNotes }}" hint-placeholder-val="{{ true }}">
+<p class="note"><strong>Holds today's:</strong> {{ note }}</p>
+</sc-if>
+
+<!-- ============ TODAY ============ -->
+<sc-if value="{{ isHome }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 20px; max-width: 980px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<p class="mono" style="color: #3CF5A8; font-size: 13px; text-shadow: 0 0 12px #3cf5a859">&gt; start here</p>
+<h1 style="font-size: 30px">Today</h1>
+<p class="mono" style="font-size: 14px; color: #ABB3AE">{{ todayLine }}</p>
+</div>
+
+<section class="card" aria-labelledby="first" style="border-color: {{ needsBorder }}">
+<h2 id="first" style="font-size: 18px">{{ firstTitle }}</h2>
+<sc-if value="{{ nothingNeeds }}" hint-placeholder-val="{{ false }}"><p style="color: #ABB3AE">Nothing waits for you. Sessions and the brain run on their own.</p></sc-if>
+<sc-for list="{{ waitingFirst }}" as="s" hint-placeholder-count="1">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p><span class="mono lbl">{{ s.repo }} · {{ s.task }}</span> <span class="mono" style="font-size: 13px; color: #E3B66B">{{ s.kind }}</span></p>
+<p style="color: #EAEDEA; font-size: 17px">{{ s.ask }}</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ s.opts }}" as="o" hint-placeholder-count="2"><button type="button" class="{{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button></sc-for>
+<button type="button" class="btn" onClick="{{ s.open }}" style="border-color: transparent; color: #7EDDB0">Open session →</button>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{ brainFirst }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<p style="flex: 1 1 260px"><span class="mono" style="font-size: 13px; color: #E3B66B">brain asks</span> {{ brainNeedsCount }} question(s) wait for your answer.</p>
+<button type="button" class="btnp" onClick="{{ goBrainNeeds }}">Answer the brain</button>
+</div>
+</sc-if>
+<sc-if value="{{ hasMore }}" hint-placeholder-val="{{ true }}">
+<button type="button" class="btn" onClick="{{ goMore }}" style="align-self: flex-start; border-color: transparent; color: #7EDDB0; padding-left: 0">{{ moreLabel }} →</button>
+</sc-if>
+</section>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<h2 style="font-size: 18px">What you can do here</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px">
+<sc-for list="{{ doTiles }}" as="t" hint-placeholder-count="6">
+<button type="button" class="card hov" onClick="{{ t.go }}" style="text-align: left; cursor: pointer; gap: 6px; min-height: 112px; background: #151817; color: #DCE0DD; width: 100%">
+<span style="display: flex; justify-content: space-between; gap: 8px; align-items: baseline"><span style="font-size: 16px; font-weight: 600; color: #EAEDEA">{{ t.verb }}</span><span class="mono" style="font-size: 12px; color: {{ t.statColor }}">{{ t.stat }}</span></span>
+<span style="font-size: 14px; color: #ABB3AE">{{ t.what }}</span>
+<span class="mono" style="font-size: 12px; color: #7EDDB0; margin-top: auto">{{ t.where }} →</span>
+</button>
+</sc-for>
+</div>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ SESSIONS ============ -->
+<sc-if value="{{ isSessions }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<h1 style="font-size: 30px; flex: 1 1 auto">Sessions</h1>
+<div class="tabs" role="group" aria-label="Live or past"><sc-for list="{{ sessTabs }}" as="t" hint-placeholder-count="2"><button type="button" class="{{ t.cls }}" aria-pressed="{{ t.on }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+<button type="button" class="btnp" onClick="{{ openNew }}">New session</button>
+</div>
+
+<sc-if value="{{ newOpen }}" hint-placeholder-val="{{ false }}">
+<section class="card" aria-labelledby="newsess" style="border-color: rgba(60,245,168,.35)">
+<h2 id="newsess">New session</h2>
+<div class="tabs" role="group" aria-label="Session type" style="align-self: flex-start"><sc-for list="{{ newTypes }}" as="t" hint-placeholder-count="3"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+<p class="lbl">{{ newTypeHelp }}</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Repo<select class="inp"><option>{{ newRepo }}</option><option>easy-kit</option><option>easy-ui-mcp</option></select></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Account<select class="inp"><option>claude-work</option><option>claude-home</option></select></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Model<select class="inp"><option>default</option><option>opus-5-5</option><option>sonnet-5-5</option></select></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Mode<select class="inp"><option>default</option><option>plan</option><option>accept edits</option><option>auto</option></select></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Effort<select class="inp"><option>default</option><option>low</option><option>high</option></select></label>
+</div>
+<label style="display: flex; gap: 10px; align-items: center; font-size: 14px"><input type="checkbox" style="width: 18px; height: 18px; accent-color: #3CF5A8">Run in a new worktree</label>
+<div style="display: flex; gap: 8px"><button type="button" class="btnp" onClick="{{ startNew }}">Start session</button><button type="button" class="btn" onClick="{{ closeNew }}">Cancel</button></div>
+</section>
+</sc-if>
+
+<sc-if value="{{ sessLive }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+<div class="tabs" role="group" aria-label="Filter"><sc-for list="{{ filters }}" as="f" hint-placeholder-count="3"><button type="button" class="{{ f.cls }}" aria-pressed="{{ f.on }}" onClick="{{ f.pick }}">{{ f.label }}</button></sc-for></div>
+<label class="lbl" style="display: flex; gap: 8px; align-items: center">Project<select class="inp"><option>All projects</option><option>easy-brain</option><option>easy-kit</option><option>easy-ui-mcp</option></select></label>
+</div>
+<section class="card" style="padding: 12px 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center">
+<p class="lbl">All live sessions</p>
+<p class="mono" style="font-size: 14px">tool calls <span style="color: #EAEDEA">243</span></p>
+<p class="mono" style="font-size: 14px">tokens in <span style="color: #EAEDEA">4.0M</span></p>
+<p class="mono" style="font-size: 14px">tokens out <span style="color: #EAEDEA">212k</span></p>
+<p class="mono" style="font-size: 14px">cost <span style="color: #EAEDEA">$16.00</span></p>
+<button type="button" class="btn" onClick="{{ toggleFeed }}" aria-expanded="{{ feedOpen }}" style="margin-left: auto; min-height: 34px">{{ feedLabel }}</button>
+</div>
+<sc-if value="{{ feedOpen }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column">
+<sc-for list="{{ feed }}" as="f" hint-placeholder-count="5"><p class="row mono" style="font-size: 13px"><span class="lbl">{{ f.t }}</span><span style="color: #EAEDEA">{{ f.tool }}</span><span class="lbl">{{ f.repo }}</span></p></sc-for>
+</div>
+</sc-if>
+</section>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<div class="card" style="flex: 1 1 280px; padding: 8px; gap: 2px">
+<sc-if value="{{ listEmpty }}" hint-placeholder-val="{{ false }}"><p style="padding: 12px; color: #8C9590">No sessions here.</p></sc-if>
+<sc-for list="{{ list }}" as="s" hint-placeholder-count="4">
+<button type="button" class="hov" onClick="{{ s.open }}" style="display: flex; flex-direction: column; gap: 2px; text-align: left; border: 0; padding: 10px 12px; border-radius: 6px; background: {{ s.bg }}; box-shadow: {{ s.ring }}">
+<span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><span class="mono" style="font-size: 12px; color: #8C9590">{{ s.repo }} · {{ s.task }}</span><span class="mono" style="font-size: 12px; color: {{ s.statusColor }}">{{ s.status }}</span></span>
+<span style="color: #EAEDEA">{{ s.name }}</span>
+</button>
+</sc-for>
+</div>
+<div class="card" style="flex: 2.4 1 460px; gap: 14px">
+<sc-if value="{{ hasSel }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<sc-if value="{{ notRenaming }}" hint-placeholder-val="{{ true }}"><h2 style="font-size: 20px; flex: 1 1 auto">{{ sel.name }}</h2><button type="button" class="btn" onClick="{{ startRename }}" style="min-height: 34px">Rename</button></sc-if>
+<sc-if value="{{ renaming }}" hint-placeholder-val="{{ false }}"><label for="rn" style="position: absolute; left: -9999px">Session name</label><input id="rn" class="inp" value="{{ renameDraft }}" onChange="{{ onRename }}" style="flex: 1 1 240px"><button type="button" class="btnp" onClick="{{ saveRename }}">Save</button></sc-if>
+</div>
+<p class="mono" style="font-size: 13px; color: {{ sel.statusColor }}">{{ sel.status }} · {{ sel.age }} · {{ sel.kindLabel }}</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; font-size: 14px">
+<div><p class="lbl">Account</p><p class="mono">{{ sel.account }}</p></div>
+<div><p class="lbl">Branch</p><p class="mono">{{ sel.branch }}</p></div>
+<div><p class="lbl">Folder</p><p class="mono">~/code/{{ sel.repo }}</p></div>
+<div><p class="lbl">Tokens · tools · cost</p><p class="mono">{{ sel.tokens }} · {{ sel.tools }} · {{ sel.cost }}</p></div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span class="lbl">Context use</span><span class="mono">{{ sel.ctx }} of 200k</span></div>
+<div style="height: 6px; border-radius: 3px; background: #232826"><div style="width: {{ sel.ctxPct }}; height: 6px; border-radius: 3px; background: {{ sel.ctxFill }}"></div></div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Model<select class="inp"><option>opus-5-5</option><option>sonnet-5-5</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Mode<select class="inp"><option>accept edits</option><option>plan</option><option>default</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Effort<select class="inp"><option>high</option><option>default</option><option>low</option></select></label>
+<button type="button" class="btn" onClick="{{ interrupt }}">Interrupt</button>
+<button type="button" class="btnr" onClick="{{ askStop }}">Stop</button>
+</div>
+<sc-if value="{{ stopAsk }}" hint-placeholder-val="{{ false }}">
+<div class="card" style="border-color: rgba(232,150,143,.5); padding: 12px 14px">
+<p>Stop this session? Claude Code ends it; the transcript stays.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btnr" onClick="{{ doStop }}">Stop</button><button type="button" class="btnr" onClick="{{ doStop }}">Force stop</button><button type="button" class="btn" onClick="{{ cancelStop }}">Cancel</button></div>
+</div>
+</sc-if>
+<sc-if value="{{ flash }}" hint-placeholder-val="{{ false }}"><p class="mono" style="font-size: 13px; color: #3CF5A8">{{ flash }}</p></sc-if>
+<sc-if value="{{ sel.pending }}" hint-placeholder-val="{{ true }}">
+<div style="border: 1px solid rgba(60,245,168,.35); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 0 0 1px #3cf5a840, 0 0 18px #3cf5a840">
+<p class="mono" style="font-size: 13px; color: #E3B66B">{{ sel.kind }}</p>
+<p style="color: #EAEDEA">{{ sel.ask }}</p>
+<sc-if value="{{ sel.isPlan }}" hint-placeholder-val="{{ false }}"><pre class="code mono">{{ sel.plan }}</pre></sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{ sel.opts }}" as="o" hint-placeholder-count="2"><button type="button" class="{{ o.cls }}" onClick="{{ o.pick }}">{{ o.label }}</button></sc-for><button type="button" class="btn">Other…</button></div>
+</div>
+</sc-if>
+<sc-if value="{{ sel.done }}" hint-placeholder-val="{{ false }}"><p style="color: #ABB3AE">You answered: <span class="mono" style="color: #EAEDEA">{{ sel.answer }}</span>.</p></sc-if>
+<div class="tabs" role="group" aria-label="Session detail" style="align-self: flex-start"><sc-for list="{{ detailTabs }}" as="t" hint-placeholder-count="4"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+<sc-if value="{{ dConv }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<sc-for list="{{ sel.convo }}" as="m" hint-placeholder-count="3">
+<div style="align-self: {{ m.align }}; max-width: 85%; background: {{ m.bg }}; border: 1px solid #262B29; border-radius: 8px; padding: 8px 12px"><p class="mono" style="font-size: 12px; color: {{ m.whoColor }}">{{ m.who }}</p><p style="font-size: 14px; white-space: pre-line">{{ m.text }}</p></div>
+</sc-for>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<label for="reply" style="position: absolute; left: -9999px">Message to Claude</label>
+<input id="reply" class="inp" value="{{ replyDraft }}" onChange="{{ onReply }}" onKeyDown="{{ onReplyKey }}" placeholder="Message to Claude (drop files here)" style="flex: 1 1 260px">
+<button type="button" class="btnp" onClick="{{ sendReply }}">Send</button>
+<button type="button" class="btn" onClick="{{ handBack }}">Hand back to terminal</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ dTerm }}" hint-placeholder-val="{{ false }}">
+<pre class="code mono" style="min-height: 180px; color: #ABB3AE">{{ sel.term }}</pre>
+<p class="lbl">Live terminal of the session. Keys you type go to it. Disconnecting keeps the session running.</p>
+</sc-if>
+<sc-if value="{{ dAgents }}" hint-placeholder-val="{{ false }}">
+<div><sc-for list="{{ sel.agents }}" as="a" hint-placeholder-count="2"><p class="row"><span class="mono" style="color: #EAEDEA">{{ a.name }}</span><span class="lbl">{{ a.state }}</span><span class="mono lbl">{{ a.log }}</span></p></sc-for></div>
+</sc-if>
+<sc-if value="{{ dFiles }}" hint-placeholder-val="{{ false }}">
+<div><sc-for list="{{ sel.files }}" as="f" hint-placeholder-count="3"><p class="row mono"><span style="flex: 1">{{ f }}</span></p></sc-for></div>
+<button type="button" class="btn" onClick="{{ goChanges }}" style="align-self: flex-start">Open in Changes</button>
+</sc-if>
+</div>
+</sc-if>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ sessPast }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Kind<select class="inp"><option>All kinds</option><option>Terminal</option><option>App</option><option>Agent run</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Account<select class="inp"><option>All</option><option>claude-work</option><option>claude-home</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Model<select class="inp"><option>All</option><option>opus-5-5</option><option>sonnet-5-5</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Project<select class="inp"><option>All projects</option><option>easy-verifier-mcp</option><option>easy-kit</option></select></label>
+</div>
+<div class="card" style="padding: 8px 16px; gap: 0; overflow-x: auto">
+<sc-for list="{{ past }}" as="p" hint-placeholder-count="4">
+<div class="row">
+<span style="flex: 2 1 220px"><span class="mono lbl">{{ p.repo }} · {{ p.branch }}</span><br>{{ p.name }}</span>
+<span class="mono lbl" style="flex: 1 1 120px">{{ p.kind }} · {{ p.model }}</span>
+<span class="mono lbl" style="flex: 1 1 120px">{{ p.when }}</span>
+<button type="button" class="btn" onClick="{{ p.resume }}" style="min-height: 34px">Resume in app</button>
+<button type="button" class="btn" onClick="{{ p.cont }}" style="min-height: 34px">Continue folder</button>
+</div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<!-- ============ BRAIN ============ -->
+<sc-if value="{{ isBrain }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<h1 style="font-size: 30px; flex: 1 1 auto">Brain</h1>
+<p class="mono lbl" style="font-size: 13px"><span style="color: {{ bOnColor }}">● brain {{ bOnText }}</span> · loop {{ bLoop }} · slots {{ bUsed }}/{{ bTotal }}</p>
+<button type="button" class="btn" onClick="{{ bTogglePause }}">{{ bPauseLabel }}</button>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<section class="card" aria-label="Brain chat" style="flex: 2 1 460px; gap: 12px">
+<div aria-live="polite" style="display: flex; flex-direction: column; gap: 10px; max-height: 560px; min-height: 360px; overflow: auto">
+<sc-for list="{{ bLog }}" as="m" hint-placeholder-count="3">
+<div style="align-self: {{ m.align }}; max-width: 85%; background: {{ m.bg }}; border: 1px solid #262B29; border-radius: 8px; padding: 10px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<p class="mono" style="font-size: 12px; color: {{ m.whoColor }}">{{ m.who }} · {{ m.time }}</p>
+<sc-for list="{{ m.parts }}" as="p" hint-placeholder-count="1">
+<sc-if value="{{ p.isP }}" hint-placeholder-val="{{ true }}"><p style="font-size: 14.5px">{{ p.text }}</p></sc-if>
+<sc-if value="{{ p.isPre }}" hint-placeholder-val="{{ false }}"><pre class="code mono" style="white-space: pre">{{ p.text }}</pre></sc-if>
+<sc-if value="{{ p.isRl }}" hint-placeholder-val="{{ false }}"><div class="mono" style="display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 10px; font-size: 13px"><sc-for list="{{ p.rows }}" as="r" hint-placeholder-count="3"><span style="color: {{ r.c }}"><span aria-hidden="true">● </span>{{ r.repo }}</span><span>{{ r.text }}</span></sc-for></div></sc-if>
+</sc-for>
+</div>
+</sc-for>
+</div>
+<div style="position: relative; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #1F2321; padding-top: 12px">
+<sc-if value="{{ bAcOpen }}" hint-placeholder-val="{{ false }}">
+<div role="listbox" aria-label="Commands" style="position: absolute; bottom: 100%; left: 0; width: min(440px, 100%); background: #181B1A; border: 1px solid #2C3230; border-radius: 8px; padding: 4px; margin-bottom: 6px">
+<sc-for list="{{ bAc }}" as="a" hint-placeholder-count="4"><button type="button" class="hov" onClick="{{ a.pick }}" style="display: flex; gap: 10px; width: 100%; text-align: left; border: 0; background: transparent; padding: 7px 9px; border-radius: 6px; font-size: 13px"><code class="mono" style="color: #3CF5A8; white-space: nowrap">{{ a.cmd }}</code><span class="lbl">{{ a.help }}</span></button></sc-for>
+</div>
+</sc-if>
+<div style="display: flex; gap: 8px">
+<label for="bin" style="position: absolute; left: -9999px">Message the brain</label>
+<input id="bin" class="inp" value="{{ bDraft }}" onChange="{{ bOnDraft }}" onKeyDown="{{ bOnKey }}" placeholder="Ask the brain, or type / for commands" style="flex: 1">
+<button type="button" class="btnp" onClick="{{ bSend }}">Send</button>
+</div>
+<div style="display: flex; gap: 6px; flex-wrap: wrap">
+<sc-for list="{{ bHints }}" as="h" hint-placeholder-count="5"><button type="button" class="btn mono" onClick="{{ h.run }}" style="font-size: 12px; min-height: 32px; padding: 0 10px">{{ h.label }}</button></sc-for>
+</div>
+</div>
+</section>
+
+<div style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 16px; min-width: 0">
+<section class="card" style="border-color: {{ bInboxBorder }}">
+<h2>Asks you ({{ bQCount }})</h2>
+<sc-if value="{{ bNoQs }}" hint-placeholder-val="{{ false }}"><p style="color: #ABB3AE; font-size: 14px">Nothing waits for you.</p></sc-if>
+<sc-for list="{{ bQs }}" as="q" hint-placeholder-count="3">
+<div style="border-top: 1px solid #1F2321; padding-top: 10px; display: flex; flex-direction: column; gap: 6px">
+<p class="mono" style="font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px"><span style="color: {{ q.c }}"><span aria-hidden="true">● </span>{{ q.w }}</span><span class="lbl">{{ q.since }}</span></p>
+<p style="font-size: 14px">{{ q.text }} <sc-if value="{{ q.own }}" hint-placeholder-val="{{ false }}"><span class="mono" style="font-size: 11px; color: #E8968F">owner only</span></sc-if></p>
+<sc-if value="{{ q.hasCmd }}" hint-placeholder-val="{{ false }}"><pre class="code mono">{{ q.cmd }}</pre></sc-if>
+<sc-for list="{{ q.opts }}" as="o" hint-placeholder-count="2">
+<button type="button" class="btn" onClick="{{ o.pick }}" style="display: flex; gap: 8px; align-items: center; text-align: left; border-color: {{ o.border }}"><span class="mono lbl">{{ o.n }}</span><span style="flex: 1">{{ o.label }}</span><sc-if value="{{ o.rec }}" hint-placeholder-val="{{ false }}"><span class="mono" style="font-size: 11px; color: #3CF5A8">recommended</span></sc-if></button>
+</sc-for>
+</div>
+</sc-for>
+</section>
+
+<section class="card">
+<h2>Windows ({{ bUsed }}/{{ bTotal }} slots)</h2>
+<sc-for list="{{ bWins }}" as="w" hint-placeholder-count="4">
+<button type="button" class="hov" onClick="{{ w.read }}" style="display: flex; flex-direction: column; gap: 1px; text-align: left; border: 0; background: transparent; border-top: 1px solid #1F2321; padding: 8px 4px; width: 100%">
+<span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><span class="mono" style="font-size: 13px; color: {{ w.c }}"><span aria-hidden="true">● </span>{{ w.r }}/{{ w.t }}</span><span class="mono" style="font-size: 12px; color: {{ w.sc }}">{{ w.st }}</span></span>
+<span class="mono lbl" style="font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%">{{ w.last }}</span>
+</button>
+</sc-for>
+</section>
+
+<section class="card">
+<h2>Ready tickets</h2>
+<sc-for list="{{ bTks }}" as="t" hint-placeholder-count="3">
+<div class="row">
+<div style="flex: 1 1 180px"><p class="mono" style="font-size: 13px; color: {{ t.c }}"><span aria-hidden="true">● </span>{{ t.r }} {{ t.t }}</p><p style="font-size: 13px">{{ t.d }}</p><p class="mono lbl" style="font-size: 12px">{{ t.meta }}</p></div>
+<button type="button" class="btn" onClick="{{ t.start }}" disabled="{{ t.off }}" title="{{ t.why }}" style="opacity: {{ t.op }}">Start</button>
+</div>
+</sc-for>
+<p class="mono lbl" style="font-size: 12px">held: {{ bHeld }}</p>
+</section>
+</div>
+</div>
+</div>
+</sc-if>
+
+<!-- ============ USAGE ============ -->
+<sc-if value="{{ isUsage }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<h1 style="font-size: 30px; flex: 1 1 auto">Usage and plan</h1>
+<div class="tabs" role="group" aria-label="Usage view"><sc-for list="{{ usageTabs }}" as="t" hint-placeholder-count="4"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+<div class="tabs" role="group" aria-label="Period"><sc-for list="{{ periods }}" as="p" hint-placeholder-count="4"><button type="button" class="{{ p.cls }}" onClick="{{ p.pick }}">{{ p.label }}</button></sc-for></div>
+</div>
+<p class="lbl">Only Claude Code sessions stored on this machine. Cost is tokens times the API price table (2026-10-21), not what a subscription pays.</p>
+
+<sc-if value="{{ uOverview }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div class="card" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px">
+<sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4"><div><p class="lbl">{{ k.label }}</p><p class="mono" style="font-size: 26px; color: {{ k.color }}">{{ k.value }}</p><p class="mono" style="font-size: 12px; color: #ABB3AE">{{ k.trend }}</p></div></sc-for>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px">
+<section class="card" style="flex: 1 1 300px">
+<h2>Plan limits</h2>
+<sc-for list="{{ limits }}" as="l" hint-placeholder-count="2">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; font-size: 14px"><span>{{ l.name }}</span><span class="mono">{{ l.pct }} · {{ l.reset }}</span></div>
+<div style="height: 6px; border-radius: 3px; background: #232826"><div style="width: {{ l.pct }}; height: 6px; border-radius: 3px; background: {{ l.fill }}"></div></div>
+<p class="mono lbl" style="font-size: 12px">{{ l.account }}</p>
+</div>
+</sc-for>
+<p class="lbl">Bars turn amber at 70%, red at 90%.</p>
+</section>
+</div>
+<section class="card" aria-labelledby="machine">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px"><h2 id="machine">This machine, last 24 h</h2><span class="lbl">One sample a minute, kept in memory</span></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+<sc-for list="{{ machine }}" as="m" hint-placeholder-count="6">
+<div style="border: 1px solid #262B29; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
+<p class="lbl">{{ m.name }}</p>
+<p class="mono" style="color: #EAEDEA; font-size: 18px">{{ m.v }}</p>
+<div style="display: flex; align-items: flex-end; gap: 2px; height: 24px"><sc-for list="{{ m.spark }}" as="b" hint-placeholder-count="12"><span style="flex: 1; height: {{ b.h }}; background: {{ sparkColor }}; box-shadow: {{ sparkGlow }}; border-radius: 1px"></span></sc-for></div>
+</div>
+</sc-for>
+</div>
+</section>
+<section class="card">
+<h2>Tokens by day</h2>
+<div style="display: flex; align-items: flex-end; gap: 10px; height: 150px; border-bottom: 1px solid #262B29">
+<sc-for list="{{ bars }}" as="b" hint-placeholder-count="7"><div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; justify-content: flex-end; height: 100%"><span class="mono" style="font-size: 11px; color: #8C9590">{{ b.v }}</span><div style="width: 100%; height: {{ b.h }}; background: {{ b.c }}; border-radius: 3px 3px 0 0"></div></div></sc-for>
+</div>
+<div style="display: flex; gap: 10px"><sc-for list="{{ bars }}" as="b" hint-placeholder-count="7"><span class="mono" style="flex: 1; text-align: center; font-size: 12px; color: #8C9590">{{ b.d }}</span></sc-for></div>
+</section>
+<section class="card">
+<h2>Totals</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; font-size: 14px">
+<sc-for list="{{ totals }}" as="t" hint-placeholder-count="8"><div><p class="lbl">{{ t.k }}</p><p class="mono">{{ t.v }}</p></div></sc-for>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ uBreak }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px">
+<sc-for list="{{ breakdowns }}" as="b" hint-placeholder-count="4">
+<section class="card">
+<h2>{{ b.title }}</h2>
+<sc-for list="{{ b.rows }}" as="r" hint-placeholder-count="3">
+<div style="display: flex; flex-direction: column; gap: 3px; border-top: 1px solid #1F2321; padding-top: 7px">
+<div style="display: flex; justify-content: space-between; font-size: 14px"><span class="mono">{{ r.k }}</span><span class="mono" style="color: #ABB3AE">{{ r.v }}</span></div>
+<div style="height: 4px; border-radius: 2px; background: #232826"><div style="width: {{ r.w }}; height: 4px; border-radius: 2px; background: rgba(60,245,168,.5)"></div></div>
+</div>
+</sc-for>
+<p class="lbl" style="font-size: 12px">{{ b.foot }}</p>
+</section>
+</sc-for>
+</div>
+</sc-if>
+
+<sc-if value="{{ uSessions }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="card">
+<h2>Outlier sessions (2)</h2>
+<p class="lbl">90 or more tool calls, or a context of 200,000 tokens or more.</p>
+<p class="row"><span class="mono" style="flex: 1 1 200px">easy-kit · T415</span><span class="mono lbl">118 tool calls</span><span class="mono lbl">212k context</span><button type="button" class="btn" onClick="{{ openS2 }}" style="min-height: 34px">Open</button></p>
+<p class="row"><span class="mono" style="flex: 1 1 200px">easy-verifier-mcp · T061</span><span class="mono lbl">201 tool calls</span><span class="mono lbl">188k context</span><button type="button" class="btn" style="min-height: 34px">Open</button></p>
+</section>
+<section class="card">
+<h2>Session timeline</h2>
+<p class="lbl">One bar per session, start to end. Shaded bands are pauses of 30 min or more.</p>
+<sc-for list="{{ timeline }}" as="t" hint-placeholder-count="4">
+<div style="display: flex; gap: 12px; align-items: center"><span class="mono lbl" style="width: 160px; flex: none">{{ t.name }}</span><div style="flex: 1; height: 14px; background: #181B1A; border-radius: 3px; position: relative"><div style="position: absolute; left: {{ t.l }}; width: {{ t.w }}; top: 0; bottom: 0; background: rgba(60,245,168,.45); border-radius: 3px"></div></div><span class="mono lbl" style="width: 52px; text-align: right">{{ t.share }}</span></div>
+</sc-for>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ uPlan }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="card" style="gap: 4px">
+<h2 style="margin-bottom: 6px">Fix next, first one first</h2>
+<sc-for list="{{ fixes }}" as="w" hint-placeholder-count="3">
+<div style="border-top: 1px solid #1F2321">
+<button type="button" class="hov" onClick="{{ w.toggle }}" aria-expanded="{{ w.open }}" style="width: 100%; display: flex; gap: 10px; text-align: left; border: 0; background: transparent; padding: 12px 6px; min-height: 44px"><span class="mono" style="color: #E3B66B; font-size: 13px">{{ w.id }}</span><span style="flex: 1">{{ w.title }}</span><span aria-hidden="true">{{ w.chev }}</span></button>
+<sc-if value="{{ w.open }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 0 6px 14px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: #ABB3AE">
+<p><strong style="color: #DCE0DD">Why it matters:</strong> {{ w.why }}</p>
+<p><strong style="color: #DCE0DD">Why this happened:</strong> {{ w.cause }}</p>
+<p class="code mono" style="color: #DCE0DD"><span style="color: #3CF5A8">$</span> {{ w.cmd }}</p>
+</div>
+</sc-if>
+</div>
+</sc-for>
+<div style="border-top: 1px solid #1F2321">
+<button type="button" class="hov" onClick="{{ toggleUnchecked }}" style="width: 100%; display: flex; gap: 10px; text-align: left; border: 0; background: transparent; padding: 12px 6px; min-height: 44px"><span style="flex: 1">Not checked (6). Not measured is not the same as passed.</span><span aria-hidden="true">{{ uncheckedChev }}</span></button>
+<sc-if value="{{ uncheckedOpen }}" hint-placeholder-val="{{ false }}"><p style="padding: 0 6px 12px; font-size: 14px; color: #ABB3AE">W4 verifier score trend · W5 easy-ui coverage · W6 index freshness · W7 kit trace gaps · W8 agent mix · W9 connector use. Confirm the accounts you use to check them.</p></sc-if>
+</div>
+</section>
+<section class="card">
+<h2>Ask Claude to investigate</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><code class="mono code" style="flex: 1 1 280px">/mcp__easy-personal__investigate</code><button type="button" class="btn" onClick="{{ copyCmd }}">{{ copyLabel }}</button></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; border-top: 1px solid #1F2321; padding-top: 10px">
+<p style="flex: 1 1 260px">Agent run on <span class="mono">claude-work</span>: <span class="mono" style="color: {{ runColor }}">{{ runState }}</span></p>
+<button type="button" class="btnp" onClick="{{ runInvestigate }}">{{ runBtn }}</button>
+</div>
+</section>
+<section class="card">
+<h2>Saved reports</h2>
+<sc-for list="{{ reports }}" as="r" hint-placeholder-count="2">
+<div style="border-top: 1px solid #1F2321">
+<button type="button" class="hov" onClick="{{ r.toggle }}" style="width: 100%; display: flex; gap: 10px; text-align: left; border: 0; background: transparent; padding: 10px 6px; min-height: 44px"><span class="mono lbl">{{ r.date }}</span><span style="flex: 1">{{ r.title }}</span><span aria-hidden="true">{{ r.chev }}</span></button>
+<sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}"><div style="padding: 0 6px 12px; font-size: 14px; color: #ABB3AE; display: flex; flex-direction: column; gap: 4px"><p><strong style="color: #DCE0DD">Summary:</strong> {{ r.summary }}</p><p class="mono">W1 then 44% · now 52%</p><p class="mono">W2 then 7 · now 4</p></div></sc-if>
+</div>
+</sc-for>
+</section>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<!-- ============ KIT ============ -->
+<sc-if value="{{ isKit }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<h1 style="font-size: 30px; flex: 1 1 auto">Kit</h1>
+<div class="tabs" role="group" aria-label="Kit view"><sc-for list="{{ kitTabs }}" as="t" hint-placeholder-count="5"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+</div>
+
+<sc-if value="{{ kitBoard }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<label class="lbl" style="display: flex; gap: 8px; align-items: center">Project<select class="inp"><option>All projects</option><option>easy-kit</option><option>easy-brain</option></select></label>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px">
+<sc-for list="{{ columns }}" as="col" hint-placeholder-count="3">
+<section class="card"><h2 class="mono" style="font-size: 13px; color: #8C9590; font-weight: 500">// {{ col.name }} ({{ col.count }})</h2>
+<sc-for list="{{ col.cards }}" as="c" hint-placeholder-count="2"><div style="border: 1px solid #2C3230; border-radius: 6px; padding: 10px 12px; background: #181B1A"><p class="mono" style="font-size: 12px; color: #8C9590">{{ c.id }} · {{ c.repo }}</p><p style="font-size: 14px">{{ c.t }}</p></div></sc-for>
+</section>
+</sc-for>
+</div>
+<p class="lbl">Projects without a board file: easy-note-mcp, easy-memory-mcp.</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ kitFlow }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+<div class="tabs" role="group" aria-label="Flow"><sc-for list="{{ flows }}" as="t" hint-placeholder-count="3"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+<button type="button" class="btn" onClick="{{ newFlow }}">New flow</button>
+<button type="button" class="btn" onClick="{{ copyFlow }}">Copy to my flows</button>
+<sc-if value="{{ flowOwn }}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" onClick="{{ toggleEdit }}">{{ editLabel }}</button><button type="button" class="btnr" onClick="{{ deleteFlow }}">Delete flow</button></sc-if>
+</div>
+<p class="lbl">A highlighted step has an agent working now.</p>
+<div class="card" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px">
+<sc-for list="{{ stages }}" as="s" hint-placeholder-count="6">
+<div style="border: 1px solid {{ s.border }}; border-radius: 6px; padding: 12px; box-shadow: {{ s.glow }}; display: flex; flex-direction: column; gap: 4px">
+<p class="mono" style="font-size: 12px; color: {{ s.numColor }}">{{ s.n }}</p><p style="color: #EAEDEA">{{ s.name }}</p><p class="mono lbl" style="font-size: 12px">{{ s.live }}</p><p class="mono" style="font-size: 11px; color: #E3B66B">{{ s.gate }}</p>
+<sc-if value="{{ s.editing }}" hint-placeholder-val="{{ false }}"><div style="display: flex; gap: 4px"><button type="button" class="btn" aria-label="Move left" style="min-height: 30px; padding: 0 8px">←</button><button type="button" class="btn" aria-label="Move right" style="min-height: 30px; padding: 0 8px">→</button><button type="button" class="btnr" aria-label="Remove step" onClick="{{ s.remove }}" style="min-height: 30px; padding: 0 8px">×</button></div></sc-if>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ flowEditing }}" hint-placeholder-val="{{ false }}">
+<section class="card">
+<h2>Edit flow</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><label class="lbl" style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px">Flow name<input class="inp" value="{{ flowName }}"></label><label class="lbl" style="display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px">New step<input class="inp" placeholder="e.g. Security review"></label></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btn" onClick="{{ addStep }}">Add step</button><button type="button" class="btn">Add gate</button></div>
+<p class="lbl">Repositories on this flow (a live session in a checked repo is drawn on it):</p>
+<div style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 14px"><label><input type="checkbox" checked="{{ true }}" style="accent-color: #3CF5A8"> easy-kit</label><label><input type="checkbox" style="accent-color: #3CF5A8"> easy-brain</label><label><input type="checkbox" style="accent-color: #3CF5A8"> easy-ui-mcp</label></div>
+</section>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ kitChanges }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Repository<select class="inp"><option>easy-brain</option><option>easy-kit</option><option>easy-ui-mcp</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Work tree<select class="inp"><option>T054-retry</option><option>main (default)</option></select></label>
+<label class="lbl" style="display: flex; gap: 6px; align-items: center">Compare with<select class="inp"><option>main</option><option>HEAD~1</option><option>Pick a base…</option></select></label>
+<button type="button" class="btn">Refresh</button>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<section class="card" style="flex: 1 1 260px; gap: 4px">
+<h2>Commits</h2>
+<p class="row mono" style="font-size: 13px"><span class="lbl">a41c9e2</span>T054: retry with backoff</p>
+<p class="row mono" style="font-size: 13px"><span class="lbl">7d0b113</span>T054: failing test first</p>
+<h2 style="margin-top: 10px">Files (4)</h2>
+<sc-for list="{{ diffFiles }}" as="f" hint-placeholder-count="4"><button type="button" class="hov mono" onClick="{{ f.pick }}" style="text-align: left; border: 0; border-radius: 4px; padding: 8px; font-size: 13px; background: {{ f.bg }}; color: {{ f.color }}">{{ f.name }} <span class="lbl">{{ f.stat }}</span></button></sc-for>
+</section>
+<section class="card" style="flex: 2 1 420px">
+<h2 class="mono" style="font-size: 14px">{{ diffName }}</h2>
+<div class="code mono" style="display: flex; flex-direction: column"><sc-for list="{{ diffLines }}" as="l" hint-placeholder-count="6"><span style="color: {{ l.c }}; background: {{ l.bg }}; white-space: pre">{{ l.t }}</span></sc-for></div>
+</section>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ kitMemory }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<label class="lbl" style="display: flex; gap: 8px; align-items: center">Project<select class="inp"><option>easy-kit</option><option>easy-brain</option></select></label>
+<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+<section class="card" style="flex: 1 1 260px; gap: 4px">
+<h2>Memory notes (4)</h2>
+<p class="lbl" style="font-size: 12px">! changed since the newest note · × file gone</p>
+<sc-for list="{{ notes }}" as="n" hint-placeholder-count="4"><button type="button" class="hov mono" onClick="{{ n.pick }}" style="text-align: left; border: 0; border-radius: 4px; padding: 8px; font-size: 13px; background: {{ n.bg }}; color: {{ n.color }}">{{ n.name }} <span style="color: #E3B66B">{{ n.mark }}</span></button></sc-for>
+</section>
+<section class="card" style="flex: 2 1 380px">
+<h2 class="mono" style="font-size: 14px">{{ noteSel.name }}</h2>
+<p style="font-size: 14px">{{ noteSel.desc }}</p>
+<p class="mono lbl" style="font-size: 12px">{{ noteSel.path }}</p>
+</section>
+</div>
+<section class="card">
+<h2>easy-memory</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 24px"><p>Hit rate <span class="mono" style="color: #3CF5A8">71%</span></p><p>Memory on <span class="mono">1.8M tok/task</span> vs off <span class="mono">2.4M</span></p><p class="lbl">saved per day, last 30 days: <span class="mono">~140k</span></p></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ kitHealth }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="card">
+<h2>Kit by workspace</h2>
+<p class="lbl">Newest verifier score per repo, and easy-ui use in the period.</p>
+<sc-for list="{{ kitWs }}" as="r" hint-placeholder-count="3"><p class="row"><span class="mono" style="flex: 1 1 180px">{{ r.repo }}</span><span class="mono lbl">verifier {{ r.score }}</span><span class="mono lbl">easy-ui {{ r.ui }}</span></p></sc-for>
+</section>
+<section class="card">
+<h2>Kit by project</h2>
+<p class="lbl">How the agent kit, code index and verifier are doing per project. "no data" is not zero.</p>
+<sc-for list="{{ kitProj }}" as="r" hint-placeholder-count="3"><p class="row mono" style="font-size: 13px"><span style="flex: 1 1 160px; color: #EAEDEA">{{ r.repo }}</span><span class="lbl">kernel {{ r.k }}</span><span class="lbl">index {{ r.i }}</span><span class="lbl">verifier {{ r.v }}</span><span class="lbl">easy-ui {{ r.u }}</span></p></sc-for>
+<p class="lbl" style="font-size: 12px">1 gone folder hidden.</p>
+</section>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px">
+<section class="card"><h2>easy-ui checks (overall)</h2><p class="mono" style="font-size: 22px; color: #EAEDEA">38 / 41 pass</p><p class="lbl">last 7 days, 3 screens fail at 375 px</p></section>
+<section class="card"><h2>Effectiveness</h2>
+<p class="row mono" style="font-size: 13px"><span style="flex: 1">Tokens per task done</span><span>2.1M</span></p>
+<p class="row mono" style="font-size: 13px"><span style="flex: 1">Tokens per good result</span><span>2.6M</span></p>
+<p class="row mono" style="font-size: 13px"><span style="flex: 1">Tasks done · good results</span><span>14 · 11</span></p>
+</section>
+</div>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<!-- ============ SETUP ============ -->
+<sc-if value="{{ isSetup }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+<h1 style="font-size: 30px; flex: 1 1 auto">Setup</h1>
+<div class="tabs" role="group" aria-label="Setup view"><sc-for list="{{ setupTabs }}" as="t" hint-placeholder-count="5"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div>
+</div>
+
+<sc-if value="{{ sStart }}" hint-placeholder-val="{{ true }}">
+<section class="card">
+<div style="display: flex; justify-content: space-between"><h2>Get started</h2><span class="mono lbl">{{ doneCount }} of 4 done</span></div>
+<div style="height: 6px; border-radius: 3px; background: #232826"><div style="width: {{ donePct }}; height: 6px; border-radius: 3px; background: #3CF5A8; box-shadow: 0 0 8px #3CF5A8"></div></div>
+<sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+<div class="row">
+<span class="mono" style="color: #3CF5A8; font-size: 13px">{{ s.n }}</span>
+<div style="flex: 1 1 240px"><p style="color: #EAEDEA">{{ s.t }} <span class="mono" style="font-size: 12px; color: {{ s.stateColor }}">{{ s.state }}</span></p><sc-if value="{{ s.hasCmd }}" hint-placeholder-val="{{ false }}"><p class="mono" style="font-size: 13px; color: #ABB3AE"><span style="color: #3CF5A8">$</span> {{ s.cmd }}</p></sc-if></div>
+<sc-if value="{{ s.todo }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" onClick="{{ s.check }}">{{ s.action }}</button></sc-if>
+</div>
+</sc-for>
+</section>
+</sc-if>
+
+<sc-if value="{{ sWs }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><p class="lbl" style="flex: 1 1 300px">A workspace groups repos and connectors. Secrets go to your OS keychain and are never shown again. Every change is shown before it is written.</p><button type="button" class="btnp" onClick="{{ addWs }}">+ Add workspace</button></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px">
+<sc-for list="{{ workspaces }}" as="w" hint-placeholder-count="3">
+<section class="card" style="border-color: {{ w.border }}">
+<div style="display: flex; gap: 8px; align-items: center"><span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 5px; background: {{ w.color }}"></span><h2 class="mono" style="flex: 1">{{ w.name }}</h2><button type="button" class="btn" onClick="{{ w.edit }}" style="min-height: 34px">{{ w.editLabel }}</button></div>
+<p class="lbl">{{ w.desc }}</p>
+<p style="font-size: 14px"><span class="lbl">Repos:</span> <span class="mono">{{ w.repos }}</span></p>
+<p style="font-size: 14px"><span class="lbl">Connectors:</span> <span class="mono">{{ w.conns }}</span></p>
+<sc-if value="{{ w.real }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" class="btn" onClick="{{ w.newSess }}" style="min-height: 34px">New session</button><button type="button" class="btn" onClick="{{ w.cont }}" style="min-height: 34px">Continue in app</button></div></sc-if>
+</section>
+</sc-for>
+</div>
+<sc-if value="{{ wsEditing }}" hint-placeholder-val="{{ false }}">
+<section class="card" style="border-color: rgba(60,245,168,.35)">
+<h2>Edit {{ wsEditName }}</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Name<input class="inp" value="{{ wsEditName }}"></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Description<input class="inp" value="Kit and plug-in repos"></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Color<input class="inp" type="color" value="#3cf5a8" style="padding: 2px"></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Icon<select class="inp"><option>folder</option><option>briefcase</option><option>home</option></select></label>
+</div>
+<h3>Repos</h3>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><input class="inp" placeholder="~/code/…" style="flex: 1 1 240px"><button type="button" class="btn">Browse…</button><button type="button" class="btn">Add repo</button></div>
+<h3>Add connector</h3>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px">
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Provider<select class="inp"><option>Choose a provider</option><option>GitHub</option><option>Linear</option><option>Slack</option><option>Gmail</option></select></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Alias (optional)<input class="inp" placeholder="github-work"></label>
+<label class="lbl" style="display: flex; flex-direction: column; gap: 4px">Token (to keychain)<input class="inp" type="password" placeholder="••••••"></label>
+</div>
+<button type="button" class="btn" onClick="{{ previewConn }}" style="align-self: flex-start">Show what will change</button>
+<sc-if value="{{ connPreview }}" hint-placeholder-val="{{ false }}"><pre class="code mono">This will change:
++ claude-work  .claude.json  mcpServers.github-work
++ keychain     easy-personal/github-work</pre><div style="display: flex; gap: 8px"><button type="button" class="btnp" onClick="{{ confirmConn }}">Confirm</button><button type="button" class="btn" onClick="{{ previewConn }}">Cancel</button></div></sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; border-top: 1px solid #1F2321; padding-top: 10px"><button type="button" class="btnp">Save</button><button type="button" class="btn">Move a connector…</button><button type="button" class="btnr">Delete workspace</button></div>
+</section>
+</sc-if>
+<section class="card">
+<h2>Repos not in a workspace (1)</h2>
+<div class="row"><span class="mono" style="flex: 1 1 200px">~/code/scratch-notes</span><select class="inp"><option>Choose a workspace</option><option>easy-family</option><option>personal</option></select><button type="button" class="btn" style="min-height: 34px">Add to workspace</button></div>
+<h2 style="margin-top: 8px">Legacy connectors (1)</h2>
+<div class="row"><span class="mono" style="flex: 1 1 200px">slack (before workspaces)</span><button type="button" class="btn" style="min-height: 34px">Adopt</button></div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ sAcc }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><p class="lbl" style="flex: 1 1 300px">Agent accounts found on this machine. Every change to Claude Code is shown before it is written.</p><div class="tabs" role="group" aria-label="Group by"><sc-for list="{{ groupTabs }}" as="t" hint-placeholder-count="2"><button type="button" class="{{ t.cls }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for></div></div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px">
+<sc-for list="{{ accounts }}" as="a" hint-placeholder-count="3">
+<section class="card">
+<div style="display: flex; gap: 8px; align-items: center"><h2 class="mono" style="flex: 1">{{ a.name }}</h2><span class="mono" style="font-size: 12px; color: {{ a.color }}">{{ a.status }}</span></div>
+<p class="lbl">{{ a.folder }} · {{ a.plan }}</p>
+<p style="font-size: 14px"><span class="lbl">Uses workspaces:</span> <span class="mono">{{ a.ws }}</span></p>
+<p class="lbl" style="font-size: 12px">{{ a.limits }}</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-if value="{{ a.detected }}" hint-placeholder-val="{{ false }}"><button type="button" class="btnp" onClick="{{ a.confirm }}" style="min-height: 34px">Confirm</button><button type="button" class="btn" onClick="{{ a.ignore }}" style="min-height: 34px">Ignore</button></sc-if>
+<sc-if value="{{ a.confirmed }}" hint-placeholder-val="{{ true }}"><button type="button" class="btn" style="min-height: 34px">Rename</button><button type="button" class="btn" style="min-height: 34px">Choose workspaces</button></sc-if>
+</div>
+</section>
+</sc-for>
+</div>
+<section class="card">
+<h2>New account</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><input class="inp" placeholder="new-account-name" aria-label="New account name" style="flex: 1 1 240px"><button type="button" class="btn">Create</button></div>
+<p class="lbl" style="font-size: 12px">Lower-case letters, digits and dashes, up to 30. The folder is named .claude-name.</p>
+<p class="lbl">Removed accounts (1): <span class="mono">.claude-old</span>, folder gone, usage kept in reports.</p>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ sJobs }}" hint-placeholder-val="{{ false }}">
+<section class="card">
+<h2>Scheduled jobs</h2>
+<p class="row"><span class="mono" style="flex: 1 1 200px">easy-personal ingest</span><span class="lbl">systemd timer · daily 03:00</span><span class="mono" style="color: {{ ingestColor }}; font-size: 13px">{{ ingestJob }}</span></p>
+<p class="row"><span class="mono" style="flex: 1 1 200px">easy-brain watch</span><span class="lbl">systemd service · always on</span><span class="mono" style="color: #3CF5A8; font-size: 13px">running</span></p>
+<p class="row"><span class="mono" style="flex: 1 1 200px">backup-notes.sh</span><span class="lbl">crontab · 0 */6 * * *</span><span class="mono lbl" style="font-size: 13px">ok</span></p>
+<h2 style="margin-top: 8px">Agent jobs</h2>
+<p class="row"><span class="mono" style="flex: 1 1 200px">investigate (agent run)</span><span class="lbl">claude-work</span><span class="mono lbl" style="font-size: 13px">{{ runState }}</span></p>
+<p class="lbl" style="font-size: 12px">/loop jobs and cloud routines are not included.</p>
+</section>
+</sc-if>
+
+<sc-if value="{{ sSet }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 16px">
+<section class="card">
+<h2>Agent run account</h2>
+<p style="font-size: 14px">{{ runAcctText }}</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><select class="inp" aria-label="Account for agent runs"><option>claude-work</option><option>claude-home</option></select><button type="button" class="btn" onClick="{{ useRunAcct }}">Use this account</button><button type="button" class="btn" onClick="{{ offRunAcct }}">Turn off</button></div>
+</section>
+<section class="card">
+<h2>Answer terminal sessions from the app</h2>
+<p style="font-size: 14px; color: #ABB3AE">When on for an account, a terminal session that asks a question or a permission shows it in Sessions, and your answer goes back to it. Only sessions started after you turn it on.</p>
+<p>State: <span class="mono" style="color: {{ bridgeColor }}">{{ bridgeState }}</span></p>
+<button type="button" class="btn" onClick="{{ bridgeAsk }}" style="align-self: flex-start">{{ bridgeBtn }}</button>
+<sc-if value="{{ bridgePreview }}" hint-placeholder-val="{{ false }}"><pre class="code mono">Add these entries to ~/.claude-work/settings.json:
++ hooks.PermissionRequest  easy-personal answer-bridge
++ hooks.Notification       easy-personal answer-bridge
++ hooks.Stop               easy-personal answer-bridge
+Every other key stays. A copy of the old file goes to ~/.easy-personal/backups/</pre><div style="display: flex; gap: 8px"><button type="button" class="btnp" onClick="{{ bridgeConfirm }}">Add these entries</button><button type="button" class="btn" onClick="{{ bridgeAsk }}">Cancel</button></div></sc-if>
+</section>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"showNotes":{"editor":"boolean","default":true},"neon":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      view: 'home', sel: 's1', filter: 'all', sessTab: 'live', detail: 'conv', newOpen: false, newType: 'new', newRepo: 'easy-brain',
+      answered: {}, brainAns: {}, period: '7', usageTab: 'overview', kitTab: 'board', brainTab: 'chat', setupTab: 'start', uwAcct: 'claude-work',
+      open: { W1: true }, reportsOpen: {}, steps: { 1: true, 2: false, 3: true, 4: false }, paused: false, chatProc: true,
+      bridge: false, bridgePreview: false, runAcct: true, runState: 'idle', copied: false, uncheckedOpen: false, feedOpen: false,
+      draft: '', thinking: false, replyDraft: '', convo: {}, names: {}, renaming: false, renameDraft: '', stopAsk: false, stopped: {}, flash: '',
+      reqDraft: '', requests: [{ text: 'Run T416 after T415 merges', state: 'picked up', answer: 'Queued behind T415. Will start when its verify passes.' }, { text: 'Restart easy-ui-mcp if it stalls again tonight', state: 'sent' }],
+      flow: 'kit', myFlows: [], editing: false, extraSteps: 0, removed: {}, diffFile: 0, note: 0, wsEdit: null, connPreview: false, connDone: false,
+      groupBy: 'account', accStatus: { 'claude-new': 'detected' }, reportFull: false,
+      ...this.bInit(),
+      chat: [{ who: 'brain', text: 'Good afternoon. 4 sessions run. I answered 3 for you today.\nTwo sessions and one question of mine need you.' }],
+    };
+  }
+  get RC() { return { 'easy-kit': '#FF6B61', 'easy-ui-mcp': '#4DC8FF', 'easy-verifier-mcp': '#A8E63A', 'easy-memory-mcp': '#FFC93D', 'easy-personal-mcp': '#FF6FD8', 'easy-note-mcp': '#3EE8B5', 'easy-brain': '#A99BFF' }; }
+  get CMDS() { return [['/status', 'brain, slots, loop, chat and every window'], ['/next', 'ready tickets, the most urgent first'], ['/start', '<repo> --ticket <ID>'], ['/read', '<repo>/<ID> last lines of a window'], ['/send', '<repo>/<ID> <text> paste text and press Enter'], ['/questions', 'what waits for you'], ['/answer', '<id> <n> answer one question'], ['/stop', '<repo>/<ID> end one window'], ['/off', 'stop every start and send'], ['/on', 'allow start and send again'], ['/notify', 'on | off desktop notices'], ['/chat', 'start | stop the brain chat process'], ['/requests', 'your open requests'], ['/report', 'the last loop report by repo'], ['/restarts', 'last 10 restarts and registered repos'], ['/help', 'all of this'], ['/clear', 'clear the chat']]; }
+  // ---------- Brain assistant (from the brain chat design) ----------
+  bInit() {
+    return {
+      bOn: true, bNotify: true, bChatProc: true, bLoop: 252, bTick: 0, bQid: 8, bTotal: 5, bDraft: '', bHeld: 'easy-kit T349 (waits for T348)',
+      bWins: [
+        { r: 'easy-kit', t: 'T348', st: 'waiting', stage: 'review passed', idle: '4m', last: 'Review 1: ready to merge, P0 0, P1 0' },
+        { r: 'easy-ui-mcp', t: 'T021', st: 'waiting', stage: 'code', idle: '1m', last: 'Do you want to run this command?' },
+        { r: 'easy-verifier-mcp', t: 'T019', st: 'working', stage: 'test first', idle: '0s', last: 'cargo test scorer::flaky -- 3 failed (red)' },
+        { r: 'easy-personal-mcp', t: 'T112', st: 'waiting', stage: 'code', idle: '6m', last: 'Read(.env.local) needs approval' },
+      ],
+      bQs: [
+        { id: 'q-7f2a', w: 'easy-ui-mcp/T021', since: '05:09', kind: 'permission', text: 'The window wants to discard files. The brain never picks Yes for this.', cmd: 'rm -rf ./reports/tmp && git clean -fd', opts: ['Yes', "Yes, and don't ask again for git clean", 'No, tell Claude what to do instead'], rec: 3, own: false },
+        { id: 'q-3c91', w: 'easy-kit/T348', since: '05:04', kind: 'merge', text: 'Reviewer passed and auto verify passed on 9b1c3e2. Risk High, so the tag is [ticket]. Merge T348?', opts: ['Accept: send merge T348 [admin], then [stop]', 'Hold: leave the window waiting', 'Read the review first'], rec: 1, own: true },
+        { id: 'q-55d0', w: 'easy-personal-mcp/T112', since: '05:02', kind: 'secret', text: 'The window asks to read .env.local. Keys and .env files always go to you.', cmd: 'Read(.env.local)', opts: ['Allow this one read', 'Deny, and tell it to use .env.example'], rec: 2, own: true },
+      ],
+      bTks: [
+        { r: 'easy-memory-mcp', t: 'T044', d: 'Cross-repo read for memory_search', p: 'P0', cx: 'C2', rk: 'Medium' },
+        { r: 'easy-note-mcp', t: 'T031', d: 'Quick note from the tray menu', p: 'P1', cx: 'C1', rk: 'Low' },
+        { r: 'easy-brain', t: 'T053', d: 'A .deb package of Brain Assistant', p: 'P1', cx: 'C1', rk: 'Low' },
+      ],
+      bReqs: [{ text: 'Run T416 after T415 merges', state: 'picked up: queued behind T415' }],
+      bLog: [{ who: 'b', time: '05:10', parts: [
+        { k: 'p', text: 'Brain chat is up in ~/.easy-brain/home/. Loop every 5 min, watch every 2 s.' },
+        { k: 'rl', rows: [['easy-kit', 'T348 review and verify passed, waits for your merge answer'], ['easy-ui-mcp', 'T021 wants to discard files, waits for you'], ['easy-verifier-mcp', 'T019 test first, 3 red'], ['easy-personal-mcp', 'T112 asks to read .env.local, waits for you']] },
+        { k: 'p', text: '3 things wait for you, on the right. Type /help for commands.' }] }],
+    };
+  }
+  componentDidMount() {
+    this.bTimer = setInterval(() => {
+      this.setState((s) => {
+        const tick = s.bTick + 1; let next = { bTick: tick, bLoop: s.bLoop > 0 ? s.bLoop - 1 : 300 };
+        if (tick === 30 && s.bOn) {
+          const wins = s.bWins.map((w) => w.r === 'easy-verifier-mcp' && w.st === 'working' ? { ...w, st: 'waiting', last: 'Which weight for a flaky test? 1) 0.5 2) 0.25 3) drop it' } : w);
+          const q = { id: 'q-' + s.bQid + 'b4d', w: 'easy-verifier-mcp/T019', since: this.now(), kind: 'menu', text: 'Which weight should a flaky test get in the score? The PRD does not say, so the brain asks you.', opts: ['0.5', '0.25', 'Drop flaky tests from the score'], rec: 2, own: false };
+          next = { ...next, bWins: wins, bQs: s.bQs.concat([q]), bQid: s.bQid + 1, bLog: s.bLog.concat([{ who: 'b', time: this.now(), parts: [{ k: 'p', text: 'New question from easy-verifier-mcp/T019. It is in your inbox' + (s.bNotify ? ', and a desktop notice went out.' : '.') }] }]) };
+        }
+        return next;
+      });
+    }, 1000);
+  }
+  componentWillUnmount() { clearInterval(this.bTimer); }
+  now() { return new Date().toTimeString().slice(0, 5); }
+  bSay(who, parts) { this.setState((s) => ({ bLog: s.bLog.concat([{ who, time: this.now(), parts }]) })); }
+  bUsed(s) { return s.bWins.filter((w) => w.st !== 'ended').length; }
+  bFmt(n) { return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0'); }
+  bStatus(s) {
+    return 'brain: ' + (s.bOn ? 'on' : 'off') + '\nslots: total ' + s.bTotal + ', used ' + this.bUsed(s) + ', free ' + Math.max(0, s.bTotal - this.bUsed(s)) + '\nloop: next turn in ' + this.bFmt(s.bLoop) + '\nchat: ' + (s.bChatProc ? 'running (pid 48211)' : 'stopped') + '\n' + s.bWins.map((w) => (w.r + '/' + w.t).padEnd(24) + ' ' + (w.st === 'ended' ? 'ended  ' : 'running') + ' idle ' + w.idle.padEnd(4) + ' ' + w.last).join('\n');
+  }
+  bFind(arg) {
+    if (!arg) return -1; const a = arg.toLowerCase().replace(/\s+--ticket\s+/, '/').replace(/\s+/, '/');
+    return this.state.bWins.findIndex((w) => (w.r + '/' + w.t).toLowerCase() === a || w.t.toLowerCase() === a || (!a.includes('/') && w.r.toLowerCase().includes(a)));
+  }
+  bStart(i) {
+    const s = this.state; const t = s.bTks[i]; if (!t) return;
+    if (!s.bOn) return this.bSay('b', [{ k: 'p', text: 'Refused: the brain is off. Type /on first.' }]);
+    if (this.bUsed(s) >= s.bTotal) return this.bSay('b', [{ k: 'p', text: 'Refused: no slot is free (' + this.bUsed(s) + '/' + s.bTotal + '). Close a Done window or wait.' }]);
+    const tag = (t.rk === 'Low' || t.rk === 'Medium') && t.cx !== 'C3' ? '[admin]' : '[ticket]';
+    this.setState({ bTks: s.bTks.filter((_, k) => k !== i), bWins: s.bWins.concat([{ r: t.r, t: t.t, st: 'working', stage: 'wake', idle: '0s', last: 'Skill(wake) …' }]) });
+    this.bSay('b', [{ k: 'p', text: 'Started ' + t.r + '/' + t.t + ' in ~/.easy-brain/worktrees/' + t.r + '/' + t.t + ' with ' + tag + '.' }, { k: 'pre', text: 'easy-brain start ' + t.r + ' --ticket ' + t.t + ' "' + tag + '"' }]);
+  }
+  bAnswer(id, n) {
+    const s = this.state; const q = s.bQs.find((x) => x.id === id);
+    if (!q) return this.bSay('b', [{ k: 'p', text: 'No open question ' + id + '.' }]);
+    n = +n; if (!(n >= 1 && n <= q.opts.length)) return this.bSay('b', [{ k: 'p', text: 'Option ' + n + ' is not on ' + q.id + '. It has 1 to ' + q.opts.length + '.' }]);
+    const [r, t] = q.w.split('/'); const parts = [{ k: 'pre', text: 'easy-brain answer ' + q.id + ' --hash ' + q.id.slice(2) + 'e1 --option ' + n }];
+    let qs = s.bQs.filter((x) => x.id !== id); let wins = s.bWins; let tks = s.bTks; let held = s.bHeld;
+    const upd = (f) => { wins = wins.map((w) => (w.r === r && w.t === t ? f(w) : w)); };
+    if (q.kind === 'merge' && n === 1) { parts.push({ k: 'p', text: 'Passed on to ' + q.w + ': merge T348 [admin], then [stop]. The window merges under its own repo\'s gates.' }); upd((w) => ({ ...w, st: 'working', stage: 'merge', last: 'git merge --no-ff T348 …' })); held = 'none'; tks = tks.concat([{ r: 'easy-kit', t: 'T349', d: 'Stop record hook for the brain', p: 'P1', cx: 'C2', rk: 'Medium' }]); }
+    else if (q.kind === 'merge' && n === 3) { parts.push({ k: 'pre', text: 'easy-brain read easy-kit --ticket T348 --lines 6\n## Review 1 on 9b1c3e2: ready to merge\nP0 0 · P1 0 · P2 1 · P3 3\nP2: board row says In Progress after close-out\nauto verify: pass (run on 9b1c3e2)' }, { k: 'p', text: 'The question stays open for you.' }); qs = s.bQs; }
+    else { parts.push({ k: 'p', text: 'Sent key ' + n + ' to ' + q.w + ', for ' + q.id + ' only: “' + q.opts[n - 1] + '”.' }); upd((w) => ({ ...w, st: 'working', idle: '0s', last: q.kind === 'secret' && n === 2 ? 'Using .env.example instead …' : 'Continuing …' })); }
+    this.setState({ bQs: qs, bWins: wins, bTks: tks, bHeld: held });
+    this.bSay('b', parts);
+  }
+  bReport() { const s = this.state; this.bSay('b', [{ k: 'p', text: 'Loop turn done. Report:' }, { k: 'rl', rows: s.bWins.map((w) => [w.r, w.t + ' ' + (w.st === 'waiting' ? 'waits for you' : w.st) + ' · ' + w.stage]).concat([['easy-brain', s.bTks.length + ' ready, ' + s.bQs.length + ' waiting for you']]) }]); }
+  bRun(raw) {
+    const s = raw.trim(); if (!s) return; this.bSay('u', [{ k: s.startsWith('/') ? 'pre' : 'p', text: s }]); this.setState({ bDraft: '' });
+    const [cmd, ...rest] = s.split(/\s+/); const arg = rest.join(' '); const low = s.toLowerCase();
+    setTimeout(() => {
+      const st = this.state; const B = (parts) => this.bSay('b', parts); const P = (text) => B([{ k: 'p', text }]);
+      if (/\b(push|force|release|deploy)\b/.test(low) && !low.startsWith('/send')) return P("I can't do that. The chat has no push, release or deploy tool, and it never edits a repo. A window merges and pushes only under its own repo's gates.");
+      switch (cmd.toLowerCase()) {
+        case '/help': return B([{ k: 'pre', text: this.CMDS.map(([a, b]) => a.padEnd(12) + b).join('\n') }, { k: 'p', text: 'Plain words work too: “start T31 of easy-note”, “what does easy-kit do now?”.' }]);
+        case '/status': return B([{ k: 'pre', text: this.bStatus(st) }]);
+        case '/next': return st.bTks.length ? B([{ k: 'rl', rows: st.bTks.map((t) => [t.r, t.t + ' ' + t.d + ' · ' + t.p + ' ' + t.cx + ' ' + t.rk]) }, { k: 'p', text: 'held: ' + st.bHeld + ' · lost: none' }]) : P('No ready tickets.');
+        case '/start': { const m = s.match(/(T\d+)/i); const i = st.bTks.findIndex((t) => m && t.t.toLowerCase() === m[1].toLowerCase()); return i < 0 ? P('Refused: that ticket is not ready on any board. /next lists the ready ones.') : this.bStart(i); }
+        case '/read': { const i = this.bFind(arg); if (i < 0) return P('No window matches ' + arg + '.'); const w = st.bWins[i]; return B([{ k: 'pre', text: 'easy-brain read ' + w.r + ' --ticket ' + w.t + ' --lines 4\n… ' + w.stage + '\n' + w.last }]); }
+        case '/send': { const i = this.bFind(rest[0]); if (i < 0) return P('No window matches ' + (rest[0] || '') + '.'); if (!st.bOn) return P('Refused: the brain is off.'); const w = st.bWins[i]; this.setState({ bWins: st.bWins.map((x, k) => (k === i ? { ...x, last: '› ' + rest.slice(1).join(' '), idle: '0s' } : x)) }); return P('Pasted into ' + w.r + '/' + w.t + ' and pressed Enter.'); }
+        case '/stop': { const i = this.bFind(arg); if (i < 0) return P('No window matches ' + arg + '.'); const w = st.bWins[i]; this.setState({ bWins: st.bWins.map((x, k) => (k === i ? { ...x, st: 'ended', last: 'stopped by you; easy-brain resume keeps its context' } : x)) }); return P('Ended ' + w.r + '/' + w.t + '. Its slot is free.'); }
+        case '/questions': return st.bQs.length ? B([{ k: 'rl', rows: st.bQs.map((q) => [q.w.split('/')[0], q.id + ' ' + q.text]) }]) : P('Nothing waits for you.');
+        case '/answer': return this.bAnswer(rest[0], rest[1]);
+        case '/off': this.setState({ bOn: false }); return P('brain: off. No start or send runs until /on. Windows keep working.');
+        case '/on': this.setState({ bOn: true }); return P('brain: on.');
+        case '/notify': this.setState({ bNotify: arg !== 'off' }); return P('notices: ' + (arg !== 'off' ? 'on' : 'off'));
+        case '/chat': this.setState({ bChatProc: arg !== 'stop' }); return P(arg === 'stop' ? 'Brain chat process stopped (easy-brain chat --stop). This window stays open.' : 'Brain chat process started (easy-brain chat --detach).');
+        case '/requests': return st.bReqs.length ? B([{ k: 'rl', rows: st.bReqs.map((r) => ['easy-brain', r.text + ' · ' + r.state]) }]) : P('No open requests.');
+        case '/report': return this.bReport();
+        case '/restarts': return B([{ k: 'rl', rows: [['easy-kit', 'T348 restarted 09:12 (stalled 20 min)'], ['easy-ui-mcp', 'T061 restarted 08:40 (context full)'], ['easy-brain', 'registered: ' + Object.keys(this.RC).length + ' repos']] }]);
+        case '/clear': return this.setState({ bLog: [] });
+        default: break;
+      }
+      if (cmd.startsWith('/')) return P('Unknown command ' + cmd + '. Try /help.');
+      const tm = s.match(/\bT\d+\b/i);
+      if (/start|run|begin/.test(low) && tm) { const i = st.bTks.findIndex((t) => t.t.toLowerCase() === tm[0].toLowerCase()); return i < 0 ? P(tm[0] + ' is not a ready ticket. /next lists them.') : this.bStart(i); }
+      if (/merge/.test(low)) return P('Merges pass through a question so you decide once. q-3c91 asks about T348: answer it in the inbox.');
+      if (/what|doing|status|how/.test(low)) { const r = Object.keys(this.RC).find((k) => low.includes(k.replace('-mcp', '')) || low.includes(k)); if (r) { const ws = st.bWins.filter((w) => w.r === r); return ws.length ? B([{ k: 'rl', rows: ws.map((w) => [w.r, w.t + ' ' + w.st + ' · ' + w.stage + ' · ' + w.last]) }]) : P(r + ' has no window now.'); } return B([{ k: 'pre', text: this.bStatus(st) }]); }
+      this.setState({ bReqs: [{ text: s, state: 'sent, the brain acts on it' }].concat(st.bReqs) });
+      B([{ k: 'p', text: 'Noted as a request for the loop. I act on it at the next turn (in ' + this.bFmt(st.bLoop) + ').' }, { k: 'pre', text: 'easy-brain request add - <<< "' + s + '"' }]);
+    }, 260);
+  }
+  bVals() {
+    const s = this.state; const self = this; const RC = this.RC; const col = (r) => RC[r] || '#8C9590';
+    const used = this.bUsed(s);
+    const stColor = { working: ['#3CF5A8', ''], waiting: ['#E3B66B', ''], idle: ['#8C9590', ''], ended: ['#E8968F', ''] };
+    const free = used < s.bTotal && s.bOn;
+    const tog = (label, on, flip) => ({ label, on, flip, track: on ? 'rgba(60,245,168,.35)' : '#28313B', knob: on ? '16px' : '2px', dot: on ? '#3CF5A8' : '#8C9590' });
+    const ac = s.bDraft.startsWith('/') && !s.bDraft.includes(' ') ? this.CMDS.filter(([a]) => a.startsWith(s.bDraft.toLowerCase())) : [];
+    return {
+      bOnText: s.bOn ? 'on' : 'off', bOnColor: s.bOn ? '#3CF5A8' : '#E3B66B', bLoop: this.bFmt(s.bLoop), bBeat: s.bTick % 2, bUsed: used, bTotal: s.bTotal, bQCount: s.bQs.length,
+      bToggles: [tog('Brain', s.bOn, () => self.bRun(s.bOn ? '/off' : '/on')), tog('Notices', s.bNotify, () => self.bRun(s.bNotify ? '/notify off' : '/notify on')), tog('Chat process', s.bChatProc, () => self.bRun(s.bChatProc ? '/chat stop' : '/chat start'))],
+      bSlots: Array.from({ length: s.bTotal }, (_, i) => ({ c: i < used ? '#3CF5A8' : '#28313B', g: i < used ? '0 0 8px rgba(60,245,168,.6)' : 'none' })),
+      bNoWins: s.bWins.length === 0,
+      bWins: s.bWins.map((w) => ({ ...w, c: col(w.r), sc: stColor[w.st][0], sbg: stColor[w.st][1], read: () => self.bRun('/read ' + w.r + '/' + w.t) })),
+      bRepos: Object.keys(RC).map((name) => ({ name, c: RC[name] })),
+      bTogglePause: () => self.bRun(s.bOn ? '/off' : '/on'), bPauseLabel: s.bOn ? 'Pause the brain' : 'Resume the brain', bInboxBorder: s.bQs.length ? 'rgba(60,245,168,.35)' : '#262B29',
+      bLog: s.bLog.map((m) => ({ whoColor: m.who === 'u' ? '#8C9590' : '#3CF5A8', who: m.who === 'u' ? 'you' : 'brain', time: m.time, av: m.who === 'u' ? 'you' : 'eb', avBg: m.who === 'u' ? '#1C232B' : '#A99BFF', avColor: m.who === 'u' ? '#DCE0DD' : '#14121F', align: m.who === 'u' ? 'flex-end' : 'flex-start', dir: m.who === 'u' ? 'row-reverse' : 'row', bg: m.who === 'u' ? '#181B1A' : '#0E100F',
+        parts: m.parts.map((p) => ({ isP: p.k === 'p', isPre: p.k === 'pre', isRl: p.k === 'rl', text: p.text || '', rows: (p.rows || []).map(([repo, text]) => ({ repo, text, c: col(repo) })) })) })),
+      bAcOpen: ac.length > 0, bAc: ac.map(([cmd, help]) => ({ cmd, help, pick: () => self.setState({ bDraft: cmd + ' ' }) })),
+      bDraft: s.bDraft, bOnDraft: (e) => self.setState({ bDraft: e.target.value }),
+      bOnKey: (e) => { if (e.key === 'Enter') { e.preventDefault(); self.bRun(self.state.bDraft); } else if (e.key === 'Tab' && ac.length) { e.preventDefault(); self.setState({ bDraft: ac[0][0] + ' ' }); } else if (e.key === 'Escape') self.setState({ bDraft: '' }); },
+      bSend: () => self.bRun(s.bDraft),
+      bHints: ['/status', '/next', '/report', '/help', 'what does easy-kit do now?'].map((label) => ({ label, run: () => self.bRun(label) })),
+      bNoQs: s.bQs.length === 0,
+      bQs: s.bQs.map((q) => ({ ...q, c: col(q.w.split('/')[0]), hasCmd: Boolean(q.cmd), cmd: q.cmd || '', opts: q.opts.map((o, i) => ({ n: i + 1, label: o, rec: q.rec === i + 1, border: q.rec === i + 1 ? 'rgba(60,245,168,.6)' : '#2C3230', pick: () => { self.bSay('u', [{ k: 'p', text: 'Option ' + (i + 1) + ' on ' + q.id }]); setTimeout(() => self.bAnswer(q.id, i + 1), 200); } })) })),
+      bTks: s.bTks.map((t, i) => ({ ...t, c: col(t.r), meta: t.p + ' · ' + t.cx + ' · ' + t.rk, off: !free, op: free ? 1 : 0.4, why: free ? 'Start this ticket' : 'No slot is free, or the brain is off', bg: col(t.r) + '24', start: () => { self.bSay('u', [{ k: 'p', text: 'Start ' + t.t }]); setTimeout(() => self.bStart(i), 200); } })),
+      bHeld: s.bHeld,
+      bReqs: s.bReqs.map((r) => ({ ...r, c: r.state.startsWith('sent') ? '#E3B66B' : '#3CF5A8' })),
+    };
+  }
+  sessions() {
+    return [
+      { id: 's1', repo: 'easy-brain', task: 'T054', name: 'Add retry to the watcher loop', branch: 'T054-retry', kindLabel: 'app session', account: 'claude-work', age: '12 min', tokens: '1.1M', tools: '64', cost: '$4.10', ctx: 96, kind: 'asks permission', ask: 'Run cargo test -p watcher --all-features?', opts: ['Allow once', 'Deny'], files: ['watcher/src/loop.rs', 'watcher/src/retry.rs', 'watcher/tests/retry.rs', 'Cargo.lock'], agents: [{ name: 'main', state: 'waiting', log: '~/.claude/…/s1.jsonl' }, { name: 'reviewer', state: 'not started', log: '—' }], convo: [['you', 'Add retry with backoff to the watcher loop. Test first.'], ['claude', 'Wrote a failing test in watcher/tests/retry.rs, then retry.rs with 3 tries and backoff. I want to run the tests.']] },
+      { id: 's2', repo: 'easy-kit', task: 'T415', name: 'Merge gate: stop board-wide block', branch: 'T415-gate', kindLabel: 'terminal session', account: 'claude-work', age: '25 min', tokens: '2.3M', tools: '118', cost: '$8.90', ctx: 212, kind: 'has a plan, asks to leave plan mode', ask: 'When one task fails verify, block only that task?', plan: '1. merge_gate.py: key the block by task id\n2. Keep board-wide block behind --strict\n3. Tests: one failing task leaves others mergeable', isPlan: true, opts: ['Approve plan', 'Keep planning'], files: ['scripts/merge_gate.py', 'tests/test_merge_gate.py'], agents: [{ name: 'main', state: 'waiting', log: '~/.claude/…/s2.jsonl' }], convo: [['you', 'Fix the merge gate so one failure does not block the board.'], ['claude', 'Here is my plan. Approve to leave plan mode.']] },
+      { id: 's3', repo: 'easy-ui-mcp', task: 'T088', name: 'Screenshot diff at 375px', branch: 'T088-diff', kindLabel: 'terminal session', account: 'claude-home', age: '18 min', tokens: '640k', tools: '42', cost: '$2.20', ctx: 88, files: ['src/diff.ts', 'src/report.ts'], agents: [{ name: 'main', state: 'working', log: '~/.claude-home/…/s3.jsonl' }, { name: 'qa-expert', state: 'working', log: '~/.claude-home/…/s3-qa.jsonl' }], convo: [['you', 'Add a 375px screenshot diff.'], ['claude', 'Comparing 12 screens now.']] },
+      { id: 's4', repo: 'easy-personal-mcp', task: 'T159', name: 'Tray: group alerts by repo', branch: 'T159-tray', kindLabel: 'app session', account: 'claude-work', age: '6 min', tokens: '210k', tools: '19', cost: '$0.80', ctx: 31, files: ['rust/crates/tray/src/menu.rs'], agents: [{ name: 'main', state: 'working', log: '~/.claude/…/s4.jsonl' }], convo: [['you', 'Group the tray alerts by repo.'], ['claude', 'Reading tray/menu.rs.']] },
+    ];
+  }
+  reply(text) {
+    const t = text.toLowerCase(); const w = this.waitingIds().length;
+    if (t.includes('pause')) { this.setState({ paused: true }); return 'Paused. I answer no session until you say resume. Running sessions keep running.'; }
+    if (t.includes('resume')) { this.setState({ paused: false }); return 'Resumed. I answer Low and Medium risk again.'; }
+    if (t.includes('wait')) return w === 0 ? 'No session waits for you.' : w + ' sessions wait for you. See Today or Sessions.';
+    if (t.includes('status') || t.includes('how')) return '4 running, ' + w + ' waiting on you. 5-hour limit at 62%. No failed verify runs.';
+    if (t.includes('merge') || t.includes('push')) return 'I do not merge or push from chat. Approve it in the session.';
+    return 'Noted. I add it to the next cycle and tell you here when it is done.';
+  }
+  send(text) {
+    if (!text || !text.trim()) return;
+    this.setState({ chat: this.state.chat.concat([{ who: 'you', text: text.trim() }]), draft: '', thinking: true });
+    setTimeout(() => { const r = this.reply(text); this.setState((s) => ({ chat: s.chat.concat([{ who: 'brain', text: r }]), thinking: false })); }, 600);
+  }
+  waitingIds() { return this.sessions().filter((s) => s.opts && !this.state.answered[s.id] && !this.state.stopped[s.id]).map((s) => s.id); }
+  brainQs() {
+    return [
+      { id: 'b1', repo: 'easy-verifier-mcp', win: '3', ask: 'T062 wants a new dependency (csv-writer, MIT). Allow it?', opts: ['Allow', 'Use the std library'] },
+      { id: 'b2', repo: 'easy-note-mcp', win: '5', ask: 'Two tasks touch the same file. Run T021 before T022?', opts: ['Yes, T021 first', 'Run both'] },
+    ];
+  }
+  renderVals() {
+    const st = this.state; const self = this;
+    const all = this.sessions().filter((s) => !st.stopped[s.id]);
+    const waitIds = this.waitingIds();
+    const go = (v) => () => this.setState({ view: v, flash: '' });
+    const cls = (on) => (on ? 'tabon' : 'tab');
+    const seg = (cur, key, pairs) => pairs.map(([id, label]) => ({ label, on: cur === id, cls: cls(cur === id), pick: () => self.setState({ [key]: id }) }));
+    const answer = (id, label) => () => this.setState({ answered: { ...st.answered, [id]: label } });
+    const openS = (id) => () => this.setState({ view: 'sessions', sessTab: 'live', sel: id, detail: 'conv', renaming: false, stopAsk: false, flash: '' });
+    const nameOf = (s) => st.names[s.id] || s.name;
+    const statusOf = (s) => (waitIds.includes(s.id) ? ['waiting', '#E3B66B'] : ['running', '#3CF5A8']);
+    const decorate = (s) => {
+      const [status, statusColor] = statusOf(s);
+      const extra = (st.convo[s.id] || []);
+      return { ...s, name: nameOf(s), title: nameOf(s), status, statusColor, open: openS(s.id),
+        opts: (s.opts || []).map((o, i) => ({ label: o, cls: i === 0 ? 'btnp' : 'btn', pick: answer(s.id, o) })),
+        convo: s.convo.map(([who, text]) => ({ who, text })).concat(extra).map((m) => ({ ...m, align: m.who === 'you' ? 'flex-end' : 'flex-start', bg: m.who === 'you' ? '#181B1A' : '#0E100F', whoColor: m.who === 'you' ? '#8C9590' : '#3CF5A8' })),
+        term: '$ claude --resume ' + s.id + '\n● ' + s.repo + ' (' + s.branch + ')\n  ⎿ Read ' + s.files[0] + '\n  ⎿ Edit ' + s.files[0] + ' (+42 −6)\n' + (waitIds.includes(s.id) ? '\n? ' + s.ask + '\n  › ' + s.opts.join('   ') : '\n✻ Working… (esc to interrupt)'),
+        ctxPct: Math.min(100, Math.round(s.ctx / 2)) + '%', ctx: s.ctx + 'k', ctxFill: s.ctx >= 180 ? '#E8968F' : s.ctx >= 140 ? '#E3B66B' : '#3CF5A8' };
+    };
+    const brainOpen = st.bQs;
+    const setupLeft = 4 - Object.values(st.steps).filter(Boolean).length;
+    const nav = [['home', 'Today', 0], ['sessions', 'Sessions', waitIds.length], ['brain', 'Brain', brainOpen.length], ['usage', 'Usage', 0], ['kit', 'Kit', 0], ['setup', 'Setup', setupLeft]].map(([id, label, badge]) => {
+      const on = st.view === id;
+      return { label, go: go(id), current: on ? 'page' : undefined, bg: on ? 'rgba(60,245,168,.08)' : 'transparent', color: on ? '#3CF5A8' : '#B5BCB7', ring: on ? 'inset 0 0 0 1px rgba(60,245,168,.35)' : 'none', dot: on ? '#3CF5A8' : '#3A413E', hasBadge: badge > 0, badge };
+    });
+    const notes = {
+      home: 'Start page, kept simple: one line of status, the one thing that needs you first, then six doors to what the app does. Plan limits and the machine graphs moved to Usage › Overview; next actions live in Usage › Fix plan; running sessions live in Sessions.',
+      sessions: 'Live (list, filters, all-session totals, tool-call feed, session panel: rename, model/mode/effort, interrupt, stop, force stop, context use, conversation, reply, hand back, terminal, sub-agents, changed files, prompt cards incl. plan mode) and Past (filters, resume, continue). New session sheet.',
+      brain: 'Brain, plus the best of the Brain assistant: one color per repo, slash commands with a command list, numbered answers with the recommended one, ready tickets with Start, windows and slots. Requests (/requests), report (/report), restarts (/restarts), notices (/notify) and the chat process (/chat) are commands; /help lists them.',
+      usage: 'Usage (KPIs, by day, by model/project/tool, you and agents, cache hit ratio, outliers, session timeline, totals) and Warnings & plan (fix list, not checked, investigate command, agent run, saved reports).',
+      kit: 'Board, Workflow (flows, new/copy/delete, editor), Changes (repo, work tree, base, commits, diff), Memory (notes, easy-memory), Kit (by workspace, by project, easy-ui checks) and Watch effectiveness.',
+      setup: 'First run, Workspaces (edit, repos, connectors with change preview, legacy adopt, unassigned repos, delete), Agents (confirm, ignore, rename, workspaces, new, removed), Scheduled and Settings (agent run account, answer bridge).',
+    };
+    const selRaw = all.find((s) => s.id === st.sel) || all[0];
+    const sel = selRaw ? decorate(selRaw) : null;
+    const list = all.filter((s) => st.filter === 'all' ? true : st.filter === 'waiting' ? waitIds.includes(s.id) : !waitIds.includes(s.id)).map((s) => { const d = decorate(s); const on = selRaw && s.id === selRaw.id; return { ...d, bg: on ? '#181B1A' : 'transparent', ring: on ? 'inset 0 0 0 1px rgba(60,245,168,.35)' : 'none' }; });
+    const P = { '1': { k: ['4.2M', '$18.40', '87%', '9'], tr: ['↑ 12% vs yesterday', '↑ 9%', '↓ 2 pts', '2 waiting now'], d: [['09h', 0.3], ['10h', 0.6], ['11h', 0.9], ['12h', 0.4], ['13h', 0.5], ['14h', 1], ['15h', 0.7]], max: 0.95 }, '7': { k: ['31.6M', '$141.20', '84%', '58'], tr: ['↑ 6% vs last week', '↑ 4%', '↓ 3 pts', '2 outliers'], d: [['Fri', 0.55], ['Sat', 0.2], ['Sun', 0.15], ['Mon', 0.8], ['Tue', 0.9], ['Wed', 0.7], ['Thu', 1]], max: 6.4 }, '30': { k: ['118M', '$522.90', '82%', '231'], tr: ['↑ 18% vs prior 30 days', '↑ 15%', '↓ 1 pt', '11 outliers'], d: [['W1', 0.6], ['W2', 0.75], ['W3', 0.9], ['W4', 1], ['W5', 0.3]], max: 34 }, 'all': { k: ['412M', '$1,830', '80%', '904'], tr: ['since 2026-08-02', 'no previous data', 'no previous data', '38 outliers'], d: [['Aug', 0.3], ['Sep', 0.55], ['Oct', 0.8], ['Nov', 1], ['Dec', 0.7]], max: 120 } };
+    const pd = P[st.period];
+    const fixRaw = [
+      ['W1', 'Cache reuse on sonnet-5-5 is 52%', 'Each turn re-reads the prompt at full price.', 'Sonnet sessions sit idle past the 5-minute cache window.', 'easy-personal investigate --rule W1'],
+      ['W2', '4 sessions passed 200k context', 'Long contexts cost more per turn and lose accuracy.', 'T415 and T061 ran whole stages in one session.', 'easy-personal outliers --since 7d'],
+      ['W3', 'Ingest timer is not installed', 'Claude Code deletes old transcripts, so data is lost without a daily ingest.', 'First run step 2 is not done.', 'easy-personal schedule install'],
+    ];
+    const stagesBase = [['0', 'Define', 0, ''], ['1', 'Set up', 0, ''], ['2', 'Plan', 0, 'gate: no TASK_GUIDE, no Stage 3'], ['3', 'Execute', 3, ''], ['4', 'Review', 1, 'gate: reviews before verify'], ['5', 'Integrate', 0, 'gate: verify passes before merge']];
+    const extra = Array.from({ length: st.extraSteps }, (_, i) => ['+' + (i + 1), 'New step', 0, '']);
+    const flowOwn = st.flow.startsWith('my');
+    const stages = (st.flow === 'plain' ? [['1', 'Prompt', 2, ''], ['2', 'Check', 0, '']] : stagesBase.concat(flowOwn ? extra : [])).filter((s) => !(flowOwn && st.removed[s[0]])).map(([n, name, live, gate]) => ({ n: 'step ' + n, name, gate, live: live + ' live', border: live ? 'rgba(60,245,168,.35)' : '#2C3230', glow: live ? '0 0 0 1px #3cf5a840, 0 0 18px #3cf5a840' : 'none', numColor: live ? '#3CF5A8' : '#8C9590', editing: flowOwn && st.editing, remove: () => self.setState({ removed: { ...st.removed, [n]: true } }) }));
+    const files = [['watcher/src/retry.rs', '+88 −0'], ['watcher/src/loop.rs', '+21 −9'], ['watcher/tests/retry.rs', '+33 −0'], ['Cargo.lock', '+0 −9']];
+    const diffs = [
+      ['@@ -0,0 +1,8 @@', '+pub fn with_retry<T>(f: impl Fn() -> Result<T>) -> Result<T> {', '+    let mut wait = Duration::from_secs(1);', '+    for _ in 0..3 {', '+        if let Ok(v) = f() { return Ok(v); }', '+        sleep(wait); wait *= 2;', '+    }', '+    f()'],
+      ['@@ -40,9 +40,21 @@ fn cycle()', '-    let out = poll_sessions()?;', '+    let out = with_retry(poll_sessions)?;', '     for s in out {'],
+      ['@@ -0,0 +1,4 @@', '+#[test]', '+fn retries_three_times_then_fails() {', '+    assert_eq!(calls(), 4);', '+}'],
+      ['@@ -210,9 +210,0 @@', '-[[package]]', '-name = "old-backoff"'],
+    ];
+    const noteRaw = [['merge-gate.md', 'Merge gate blocks the whole board when one task fails verify. Fix in T415.', 'memory/merge-gate.md', '!'], ['brain-admin.md', 'Brain passes [admin] only for Low and Medium risk, C0–C2.', 'memory/brain-admin.md', ''], ['easy-note.md', 'easy-note stays standalone; easy-personal only reads its files.', 'memory/easy-note.md', ''], ['old-plan.md', 'Plan rev 2 for the brain. Superseded by PRD rev 3.', 'memory/old-plan.md', '×']];
+    const wsList = [
+      { id: 'fam', name: 'easy-family', color: '#3CF5A8', desc: 'Kit and plug-in repos', repos: '7 · easy-kit, easy-brain, …', conns: (st.connDone ? '4 · github-work, ' : '3 · ') + 'linear, slack, gmail', real: true },
+      { id: 'per', name: 'personal', color: '#7EDDB0', desc: 'Side projects', repos: '2 · dotfiles, blog', conns: '1 · github-home', real: true },
+      { id: 'orphan', name: 'orphan', color: '#6E7772', desc: 'Not active in any agent account. Assign a connector to a workspace to use it.', repos: '—', conns: 'none', real: false },
+    ].map((w) => ({ ...w, border: st.wsEdit === w.id ? 'rgba(60,245,168,.35)' : '#262B29', editLabel: st.wsEdit === w.id ? 'Close' : 'Edit', edit: () => self.setState({ wsEdit: st.wsEdit === w.id ? null : w.id, connPreview: false }), newSess: () => self.setState({ view: 'sessions', newOpen: true, newType: 'new', newRepo: w.id === 'fam' ? 'easy-kit' : 'dotfiles' }), cont: () => self.setState({ view: 'sessions', newOpen: true, newType: 'continue', newRepo: w.id === 'fam' ? 'easy-kit' : 'dotfiles' }) }));
+    const accRaw = [['claude-work', '~/.claude', 'Max', 'easy-family', '5h 62% · 7d 41%'], ['claude-home', '~/.claude-home', 'Pro', 'personal', '5h 18% · 7d 22%'], ['claude-new', '~/.claude-new', 'unknown', '—', 'Plan limits: add the status-line snippet (README)']];
+    const accounts = accRaw.map(([name, folder, plan, ws, limits]) => { const s = st.accStatus[name] || 'confirmed'; return { name, folder, plan, ws, limits, status: s, color: s === 'confirmed' ? '#3CF5A8' : s === 'ignored' ? '#8C9590' : '#E3B66B', detected: s === 'detected', confirmed: s === 'confirmed', confirm: () => self.setState({ accStatus: { ...st.accStatus, [name]: 'confirmed' } }), ignore: () => self.setState({ accStatus: { ...st.accStatus, [name]: 'ignored' } }) }; });
+    const stepRaw = [[1, 'First ingest', null, 'Check again'], [2, 'Install the ingest timer', 'easy-personal schedule install', 'Ran it, check again'], [3, 'Confirm agent accounts', null, 'Open accounts'], [4, 'Make a first workspace', null, 'Open workspaces']];
+    const steps = stepRaw.map(([n, t, cmd, action]) => { const done = st.steps[n]; return { n: '0' + n, t, cmd, hasCmd: Boolean(cmd) && !done, action, todo: !done, state: done ? '✓ done' : 'to do', stateColor: done ? '#3CF5A8' : '#8C9590', check: () => self.setState({ steps: { ...st.steps, [n]: true } }) }; });
+    const doneCount = Object.values(st.steps).filter(Boolean).length;
+    const ingestOk = st.steps[2];
+    const ACC = { 'claude-work': { tok: '4.2M', cost: '$18.40', l: [['62%', 'resets 17:40', '24 h: 40% → 62%'], ['41%', 'resets Mon', 'week so far']] }, 'claude-home': { tok: '0.9M', cost: '$3.70', l: [['74%', 'resets 15:10', '24 h: 30% → 74%'], ['22%', 'resets Mon', 'week so far']] } };
+    const A = ACC[st.uwAcct] || ACC['claude-work'];
+    const titles = { home: 'Today', sessions: 'Sessions', brain: 'Brain', usage: 'Usage and plan', kit: 'Kit', setup: 'Setup' };
+    const sparks = (seed) => Array.from({ length: 16 }, (_, i) => ({ h: Math.round(4 + 20 * Math.abs(Math.sin(seed * 3 + i * 0.7))) + 'px' }));
+    const runColor = st.runState === 'running' ? '#3CF5A8' : st.runState === 'off' ? '#8C9590' : '#ABB3AE';
+    return {
+      ...this.bVals(),
+      showNotes: this.props.showNotes ?? true, neonCls: (this.props.neon ?? true) ? 'neon' : '', sparkColor: (this.props.neon ?? true) ? '#3CF5A8' : 'rgba(60,245,168,.4)', sparkGlow: (this.props.neon ?? true) ? '0 0 6px rgba(60,245,168,.6)' : 'none', note: notes[st.view], title: titles[st.view], nav,
+      isHome: st.view === 'home', isSessions: st.view === 'sessions', isBrain: st.view === 'brain', isUsage: st.view === 'usage', isKit: st.view === 'kit', isSetup: st.view === 'setup',
+      goHome: go('home'), goBrain: () => self.setState({ view: 'brain', brainTab: 'chat' }), goBrainNeeds: () => self.setState({ view: 'brain' }), goUsage: () => self.setState({ view: 'usage', usageTab: 'overview' }), goPlan: () => self.setState({ view: 'usage', usageTab: 'plan' }),
+      goChanges: () => self.setState({ view: 'kit', kitTab: 'changes' }), goSetup: () => self.setState({ view: 'setup', setupTab: ingestOk ? 'jobs' : 'start' }),
+      goWaiting: () => self.setState({ view: 'sessions', sessTab: 'live', filter: 'waiting', sel: waitIds[0] || st.sel }), goRunning: () => self.setState({ view: 'sessions', sessTab: 'live', filter: 'running' }),
+      waitingCount: waitIds.length, noneWaiting: waitIds.length === 0, needsTotal: waitIds.length + brainOpen.length,
+      waitBorder: waitIds.length ? 'rgba(227,182,107,.5)' : '#2C3230', waitColor: waitIds.length ? '#E3B66B' : '#8C9590', needsBorder: waitIds.length + brainOpen.length ? 'rgba(60,245,168,.35)' : '#262B29',
+      ingestText: ingestOk ? 'ingest 2 h ago' : '⚠ ingest: no timer', ingestBorder: ingestOk ? '#2C3230' : 'rgba(227,182,107,.5)', ingestColor: ingestOk ? '#ABB3AE' : '#E3B66B', ingestJob: ingestOk ? 'ok · last 03:00' : 'not installed',
+      brainNeedsAny: brainOpen.length > 0, brainNeedsCount: brainOpen.length,
+      waitingFirst: all.filter((s) => waitIds.includes(s.id)).slice(0, 1).map(decorate),
+      brainFirst: waitIds.length === 0 && brainOpen.length > 0, nothingNeeds: waitIds.length + brainOpen.length === 0,
+      firstTitle: waitIds.length + brainOpen.length === 0 ? 'All clear' : 'Do this first',
+      hasMore: waitIds.length + brainOpen.length > 1, moreLabel: (waitIds.length + brainOpen.length - 1) + ' more need you',
+      goMore: waitIds.length > 1 ? () => self.setState({ view: 'sessions', sessTab: 'live', filter: 'waiting', sel: waitIds[1] }) : () => self.setState({ view: 'brain' }),
+      todayLine: all.length + ' running · ' + (waitIds.length + brainOpen.length) + ' need you · 5h limit ' + A.l[0][0] + ' · brain ' + (st.bOn ? 'on' : 'paused'),
+      doTiles: [
+        ['Start a session', 'New, continue or resume Claude in any repo, with account, model and mode.', all.length + ' running', '#ABB3AE', 'Sessions › New session', () => self.setState({ view: 'sessions', sessTab: 'live', newOpen: true, newType: 'new' })],
+        ['Watch and answer sessions', 'Live chats, prompts, terminal, sub-agents, changed files and past runs.', waitIds.length + ' wait for you', waitIds.length ? '#E3B66B' : '#8C9590', 'Sessions', () => self.setState({ view: 'sessions', sessTab: 'live', filter: 'all' })],
+        ['Ask the brain', 'Type a request or a slash command. The brain starts and watches windows across repos.', 'brain ' + (st.bOn ? 'on' : 'paused') + ' · ' + brainOpen.length + ' asks', st.bOn ? '#3CF5A8' : '#8C9590', 'Brain', () => self.setState({ view: 'brain' })],
+        ['Check usage and limits', 'Tokens, cost, plan limits, this machine and the fix plan.', '5h limit ' + A.l[0][0], '#ABB3AE', 'Usage', () => self.setState({ view: 'usage', usageTab: 'overview' })],
+        ['Follow the kit work', 'Ticket board, workflow, changes and kit memory per repo.', 'board · changes', '#8C9590', 'Kit', () => self.setState({ view: 'kit', kitTab: 'board' })],
+        ['Set up and settings', 'First run, workspaces, agents, scheduled jobs and settings.', doneCount + ' of 4 first-run steps', doneCount < 4 ? '#E3B66B' : '#3CF5A8', 'Setup', () => self.setState({ view: 'setup', setupTab: 'start' })],
+      ].map(([verb, what, stat, statColor, where, g]) => ({ verb, what, stat, statColor, where, go: g })),
+      waiting: all.filter((s) => waitIds.includes(s.id)).map(decorate),
+      running: all.filter((s) => !waitIds.includes(s.id)).map(decorate), runningCount: all.length,
+      uwAcct: st.uwAcct, uwGlow: (this.props.neon ?? true) ? '0 0 10px rgba(60,245,168,.25)' : 'none',
+      uwOpen: Boolean(st.uwOpen), uwToggle: () => self.setState({ uwOpen: !st.uwOpen }), uwAccts: Object.keys(ACC).map((id) => ({ label: id, on: st.uwAcct === id, mark: st.uwAcct === id ? '✓' : '', color: st.uwAcct === id ? '#3CF5A8' : '#DCE0DD', pick: () => self.setState({ uwAcct: id, uwOpen: false }) })), uwTok: A.tok, uwCost: A.cost, uw5h: A.l[0][0],
+      limits: [['5-hour', '5-hour window'], ['Weekly', 'Weekly']].map(([short, name], i) => { const [pct, reset, hist] = A.l[i]; const n = parseInt(pct, 10); return { short, name, pct, reset, account: st.uwAcct + ' · ' + hist, fill: n >= 90 ? '#E8968F' : n >= 70 ? '#E3B66B' : i ? 'rgba(60,245,168,.45)' : '#3CF5A8' }; }),
+      machine: [['CPU', '23 %'], ['RAM', '9.1 / 15.7 GB'], ['Disk', '4.3 %'], ['Load (1 min)', '1.67'], ['Battery', '81 %'], ['Claude processes', '4']].map(([name, v], i) => ({ name, v, spark: sparks(i + 1) })),
+      sessTabs: seg(st.sessTab, 'sessTab', [['live', 'Live'], ['past', 'Past']]), sessLive: st.sessTab === 'live', sessPast: st.sessTab === 'past',
+      newOpen: st.newOpen, openNew: () => self.setState({ newOpen: true, newType: 'new' }), closeNew: () => self.setState({ newOpen: false }), startNew: () => self.setState({ newOpen: false, flash: 'Session started in ' + st.newRepo + '. It shows in the list within a few seconds.' }),
+      newTypes: seg(st.newType, 'newType', [['new', 'New'], ['continue', 'Continue'], ['resume', 'Resume']]), newRepo: st.newRepo,
+      newTypeHelp: st.newType === 'new' ? 'A fresh conversation in the repo.' : st.newType === 'continue' ? 'Continues the newest conversation of this folder.' : 'Resumes the conversation you picked in Past.',
+      filters: seg(st.filter, 'filter', [['all', 'All (' + all.length + ')'], ['waiting', 'Waiting (' + waitIds.length + ')'], ['running', 'Running']]),
+      feedOpen: st.feedOpen, feedLabel: st.feedOpen ? 'Hide tool calls' : 'Tool calls, newest first', toggleFeed: () => self.setState({ feedOpen: !st.feedOpen }),
+      feed: [['14:58:02', 'Bash cargo test', 'easy-brain'], ['14:57:40', 'Read merge_gate.py', 'easy-kit'], ['14:57:12', 'mcp__playwright__screenshot', 'easy-ui-mcp'], ['14:56:55', 'Edit menu.rs', 'easy-personal-mcp'], ['14:56:31', 'Grep "retry"', 'easy-brain']].map(([t, tool, repo]) => ({ t, tool, repo })),
+      list, listEmpty: list.length === 0, hasSel: Boolean(sel),
+      sel: sel ? { ...sel, pending: waitIds.includes(sel.id), done: Boolean(st.answered[sel.id]), answer: st.answered[sel.id] || '', isPlan: Boolean(sel.isPlan), plan: sel.plan || '' } : {},
+      detailTabs: seg(st.detail, 'detail', [['conv', 'Conversation'], ['term', 'Terminal'], ['agents', 'Sub-agents'], ['files', 'Changed files']]),
+      dConv: st.detail === 'conv', dTerm: st.detail === 'term', dAgents: st.detail === 'agents', dFiles: st.detail === 'files',
+      renaming: st.renaming, notRenaming: !st.renaming, renameDraft: st.renameDraft,
+      startRename: () => self.setState({ renaming: true, renameDraft: sel ? sel.name : '' }), onRename: (e) => self.setState({ renameDraft: e.target.value }),
+      saveRename: () => self.setState({ renaming: false, names: { ...st.names, [sel.id]: st.renameDraft || sel.name } }),
+      interrupt: () => self.setState({ flash: 'Interrupt sent. Claude stops the current step and waits.' }),
+      stopAsk: st.stopAsk, askStop: () => self.setState({ stopAsk: true }), cancelStop: () => self.setState({ stopAsk: false }),
+      doStop: () => self.setState({ stopAsk: false, stopped: { ...st.stopped, [sel.id]: true }, sel: (all.find((s) => s.id !== sel.id) || {}).id, flash: 'Session stopped. It moves to Past.' }),
+      flash: st.flash,
+      replyDraft: st.replyDraft, onReply: (e) => self.setState({ replyDraft: e.target.value }),
+      onReplyKey: (e) => { if (e.key === 'Enter') self.sendReplyNow(); }, sendReply: () => self.sendReplyNow(),
+      handBack: () => self.setState({ flash: 'Handed back: the terminal takes input again.' }),
+      past: [['easy-verifier-mcp', 'T061-rubric', 'Score rubric for C3 tasks', 'terminal', 'opus-5-5', 'ended 2 h ago'], ['easy-kit', 'T414-docs', 'Move rules out of AGENTS.md', 'app', 'opus-5-5', 'yesterday 21:10'], ['easy-memory-mcp', 'main', 'Slice size check', 'agent run', 'sonnet-5-5', '12/17 09:02']].map(([repo, branch, name, kind, model, when]) => ({ repo, branch, name, kind, model, when, resume: () => self.setState({ newOpen: true, newType: 'resume', newRepo: repo }), cont: () => self.setState({ newOpen: true, newType: 'continue', newRepo: repo }) })),
+      brainTabs: seg(st.brainTab, 'brainTab', [['chat', 'Chat'], ['needs', 'Asks you (' + brainOpen.length + ')'], ['req', 'Requests'], ['status', 'Status']]),
+      bChat: st.brainTab === 'chat', bNeeds: st.brainTab === 'needs', bReq: st.brainTab === 'req', bStatus: st.brainTab === 'status',
+      chatProc: st.chatProc ? 'running' : 'stopped', chatProcColor: st.chatProc ? '#3CF5A8' : '#8C9590', chatProcBtn: st.chatProc ? 'Stop chat' : 'Start chat', toggleChatProc: () => self.setState({ chatProc: !st.chatProc }),
+      chat: st.chat.map((m) => ({ ...m, align: m.who === 'you' ? 'flex-end' : 'flex-start', bg: m.who === 'you' ? '#181B1A' : '#0E100F', whoColor: m.who === 'you' ? '#8C9590' : '#3CF5A8' })),
+      thinking: st.thinking, draft: st.draft,
+      chips: ['What is waiting?', 'Status', st.paused ? 'Resume' : 'Pause the brain'].map((label) => ({ label, send: () => self.send(label) })),
+      onDraft: (e) => self.setState({ draft: e.target.value }), onKey: (e) => { if (e.key === 'Enter') self.send(st.draft); }, sendDraft: () => self.send(st.draft),
+      brainNeeds: brainOpen.map((q) => ({ ...q, opts: q.opts.map((o, i) => ({ label: o, cls: i === 0 ? 'btnp' : 'btn', pick: () => self.setState({ brainAns: { ...st.brainAns, [q.id]: o } }) })), other: () => self.setState({ brainAns: { ...st.brainAns, [q.id]: 'Other: see chat' } }) })),
+      brainNeedsNone: brainOpen.length === 0,
+      brainAnsweredList: this.brainQs().filter((q) => st.brainAns[q.id]).map((q) => ({ repo: q.repo, answer: st.brainAns[q.id] })),
+      reqDraft: st.reqDraft, reqLen: st.reqDraft.length, onReq: (e) => self.setState({ reqDraft: e.target.value }),
+      sendReq: () => { if (st.reqDraft.trim()) self.setState({ requests: [{ text: st.reqDraft.trim(), state: 'sent' }].concat(st.requests), reqDraft: '' }); },
+      requests: st.requests.map((r) => ({ ...r, color: r.state === 'sent' ? '#E3B66B' : '#3CF5A8', hasAnswer: Boolean(r.answer), state: r.state === 'sent' ? 'sent, the brain acts on it' : r.state })),
+      brainState: st.bOn ? 'on' : 'off', brainColor: st.bOn ? '#3CF5A8' : '#E3B66B', pauseLabel: st.paused ? 'Resume' : 'Pause', togglePause: () => self.setState({ paused: !st.paused }),
+      windows: [['1 easy-kit', 'T415-gate', 'waiting for you'], ['2 easy-brain', 'T054-retry', 'waiting for you'], ['3 easy-verifier-mcp', 'T062', 'asks the brain'], ['4 easy-ui-mcp', 'T088-diff', 'working'], ['5 easy-note-mcp', 'main', 'idle']].map(([name, branch, state]) => ({ name, branch, state, color: state === 'working' ? '#3CF5A8' : state === 'idle' ? '#8C9590' : '#E3B66B' })),
+      report: [{ repo: 'easy-kit', text: 'T415 plan ready; waiting for the owner: plan approval.' }, { repo: 'easy-ui-mcp', text: 'T088 comparing screens; no action.' }],
+      reportFull: st.reportFull, reportBtn: st.reportFull ? 'Hide full text' : 'Show full text', toggleReport: () => self.setState({ reportFull: !st.reportFull }),
+      usageTabs: seg(st.usageTab, 'usageTab', [['overview', 'Overview'], ['break', 'Breakdown'], ['sessions', 'Sessions'], ['plan', 'Fix plan']]),
+      uOverview: st.usageTab === 'overview', uBreak: st.usageTab === 'break', uSessions: st.usageTab === 'sessions', uPlan: st.usageTab === 'plan',
+      periods: seg(st.period, 'period', [['1', 'Today'], ['7', '7 days'], ['30', '30 days'], ['all', 'All time']]),
+      kpis: ['Tokens', 'API-equivalent cost', 'Cache hit ratio', 'Sessions'].map((label, i) => ({ label, value: pd.k[i], trend: pd.tr[i], color: i === 0 ? '#3CF5A8' : '#EAEDEA' })),
+      bars: pd.d.map(([d, f], i) => ({ d, v: (f * pd.max).toFixed(1) + 'M', h: Math.round(f * 110) + 'px', c: f === 1 ? '#3CF5A8' : 'rgba(60,245,168,.45)' })),
+      totals: [['Input tokens', '1.9M'], ['Output tokens', '1.2M'], ['Cache write', '3.6M'], ['Cache read', '24.9M'], ['Messages', '4,812'], ['Sessions', '58']].map(([k, v]) => ({ k, v })),
+      breakdowns: [
+        { title: 'By model', rows: [['opus-5-5', '61% · cache 91%', '61%'], ['sonnet-5-5', '33% · cache 52%', '33%'], ['haiku-5-5', '6% · cache 88%', '6%']], foot: 'Show table: tokens, cache read and write, cost per model.' },
+        { title: 'By project', rows: [['easy-kit', '11.2M · $49', '100%'], ['easy-brain', '8.4M · $37', '75%'], ['easy-ui-mcp', '5.1M · $23', '46%'], ['easy-personal-mcp', '4.0M · $18', '36%']], foot: 'Scoped by the workspace and account filters.' },
+        { title: 'By tool', rows: [['Bash', '1,204 calls', '100%'], ['Read', '988', '82%'], ['Edit', '611', '51%'], ['mcp__playwright', '140', '12%']], foot: 'A message that used several tools counts in each, so rows overlap.' },
+        { title: 'You and agents', rows: [['You (main sessions)', '58%', '58%'], ['Agents (sub-agents, agent runs)', '39%', '39%'], ['Unknown', '3%', '3%']], foot: 'By day as a stacked chart in the full app.' },
+      ].map((b) => ({ ...b, rows: b.rows.map(([k, v, w]) => ({ k, v, w })) })),
+      timeline: [['easy-kit T415', '8%', '40%', '22%'], ['easy-brain T054', '45%', '30%', '11%'], ['easy-ui T088', '50%', '25%', '6%'], ['easy-verifier T061', '2%', '35%', '28%']].map(([name, l, w, share]) => ({ name, l, w, share })),
+      openS2: openS('s2'),
+      fixes: fixRaw.map(([id, title, why, cause, cmd]) => { const open = Boolean(st.open[id]); return { id, title, why, cause, cmd, open, chev: open ? '−' : '+', toggle: () => self.setState({ open: { ...st.open, [id]: !open } }) }; }),
+      uncheckedOpen: st.uncheckedOpen, uncheckedChev: st.uncheckedOpen ? '−' : '+', toggleUnchecked: () => self.setState({ uncheckedOpen: !st.uncheckedOpen }),
+      copyLabel: st.copied ? 'Copied' : 'Copy', copyCmd: () => self.setState({ copied: true }),
+      runState: st.runAcct ? st.runState : 'off', runColor, runBtn: st.runState === 'running' ? 'Stop' : 'Run investigate',
+      runInvestigate: () => self.setState({ runState: st.runState === 'running' ? 'idle' : 'running', runAcct: true }),
+      reports: [['12/18', 'Investigate: cache reuse', 'Sonnet idle gaps cause most cache misses. Two fixes applied.'], ['12/11', 'Investigate: long contexts', 'Compact at stage boundaries.']].map(([date, title, summary], i) => { const open = Boolean(st.reportsOpen[i]); return { date, title, summary, open, chev: open ? '−' : '+', toggle: () => self.setState({ reportsOpen: { ...st.reportsOpen, [i]: !open } }) }; }),
+      kitTabs: seg(st.kitTab, 'kitTab', [['board', 'Board'], ['flow', 'Workflow'], ['changes', 'Changes'], ['memory', 'Memory'], ['health', 'Kit health']]),
+      kitBoard: st.kitTab === 'board', kitFlow: st.kitTab === 'flow', kitChanges: st.kitTab === 'changes', kitMemory: st.kitTab === 'memory', kitHealth: st.kitTab === 'health',
+      columns: [
+        { name: 'todo', count: 2, cards: [{ id: 'T416', repo: 'easy-kit', t: 'Session tags doc' }, { id: 'T062', repo: 'easy-verifier-mcp', t: 'Score export' }] },
+        { name: 'in progress', count: 4, cards: [{ id: 'T054', repo: 'easy-brain', t: 'Watcher retry' }, { id: 'T415', repo: 'easy-kit', t: 'Merge gate scope' }, { id: 'T088', repo: 'easy-ui-mcp', t: 'Screenshot diff' }, { id: 'T159', repo: 'easy-personal-mcp', t: 'Tray alert groups' }] },
+        { name: 'ready for review', count: 1, cards: [{ id: 'T158', repo: 'easy-personal-mcp', t: 'Verify reads no real folders' }] },
+      ],
+      flows: seg(st.flow, 'flow', [['kit', 'Easy kit'], ['plain', 'Plain prompts (no kit)']].concat(st.myFlows.map((f) => [f, 'My flow ' + f.slice(2)]))),
+      newFlow: () => { const id = 'my' + (st.myFlows.length + 1); self.setState({ myFlows: st.myFlows.concat([id]), flow: id, editing: true }); },
+      copyFlow: () => { const id = 'my' + (st.myFlows.length + 1); self.setState({ myFlows: st.myFlows.concat([id]), flow: id }); },
+      deleteFlow: () => self.setState({ myFlows: st.myFlows.filter((f) => f !== st.flow), flow: 'kit', editing: false }),
+      flowOwn, flowEditing: flowOwn && st.editing, editLabel: st.editing ? 'Done editing' : 'Edit', toggleEdit: () => self.setState({ editing: !st.editing }),
+      flowName: flowOwn ? 'My flow ' + st.flow.slice(2) : '', addStep: () => self.setState({ extraSteps: st.extraSteps + 1 }), stages,
+      diffFiles: files.map(([name, stat], i) => ({ name, stat, bg: i === st.diffFile ? '#181B1A' : 'transparent', color: i === st.diffFile ? '#3CF5A8' : '#DCE0DD', pick: () => self.setState({ diffFile: i }) })),
+      diffName: files[st.diffFile][0], diffLines: diffs[st.diffFile].map((t) => ({ t, c: t[0] === '+' ? '#3CF5A8' : t[0] === '-' ? '#E8968F' : '#8C9590', bg: t[0] === '+' ? 'rgba(60,245,168,.06)' : t[0] === '-' ? 'rgba(232,150,143,.08)' : 'transparent' })),
+      notes: noteRaw.map(([name, , , mark], i) => ({ name, mark, bg: i === st.note ? '#181B1A' : 'transparent', color: i === st.note ? '#3CF5A8' : '#DCE0DD', pick: () => self.setState({ note: i }) })),
+      noteSel: { name: noteRaw[st.note][0], desc: noteRaw[st.note][1], path: noteRaw[st.note][2] },
+      kitWs: [['easy-kit', '8.4', '12 runs'], ['easy-brain', '7.9', 'not used'], ['easy-ui-mcp', 'no data', '31 runs']].map(([repo, score, ui]) => ({ repo, score, ui })),
+      kitProj: [['easy-kit', 'ok', 'fresh', '8.4', '12'], ['easy-brain', 'ok', '3 d old', '7.9', '—'], ['easy-memory-mcp', 'no data', 'fresh', 'no data', '—']].map(([repo, k, i, v, u]) => ({ repo, k, i, v, u })),
+      setupTabs: seg(st.setupTab, 'setupTab', [['start', 'Get started (' + doneCount + '/4)'], ['ws', 'Workspaces'], ['acc', 'Accounts'], ['jobs', 'Scheduled jobs'], ['set', 'Settings']]),
+      sStart: st.setupTab === 'start', sWs: st.setupTab === 'ws', sAcc: st.setupTab === 'acc', sJobs: st.setupTab === 'jobs', sSet: st.setupTab === 'set',
+      steps, doneCount, donePct: doneCount * 25 + '%',
+      workspaces: wsList, wsEditing: st.wsEdit !== null && st.wsEdit !== 'orphan', wsEditName: (wsList.find((w) => w.id === st.wsEdit) || {}).name || '',
+      addWs: () => self.setState({ wsEdit: 'per' }), connPreview: st.connPreview, previewConn: () => self.setState({ connPreview: !st.connPreview }), confirmConn: () => self.setState({ connPreview: false, connDone: true }),
+      groupTabs: seg(st.groupBy, 'groupBy', [['account', 'By account'], ['provider', 'By provider']]), accounts,
+      runAcctText: st.runAcct ? 'claude-work runs the investigate job. The app starts no other agent run.' : 'Off. The app starts no agent run.',
+      useRunAcct: () => self.setState({ runAcct: true, runState: 'idle' }), offRunAcct: () => self.setState({ runAcct: false, runState: 'off' }),
+      bridgeState: st.bridge ? 'on for claude-work' : 'off', bridgeColor: st.bridge ? '#3CF5A8' : '#8C9590', bridgeBtn: st.bridge ? 'Turn off' : 'Turn on',
+      bridgePreview: st.bridgePreview, bridgeAsk: () => (st.bridge ? self.setState({ bridge: false }) : self.setState({ bridgePreview: !st.bridgePreview })), bridgeConfirm: () => self.setState({ bridge: true, bridgePreview: false }),
+    };
+  }
+  sendReplyNow() {
+    const st = this.state; const text = st.replyDraft.trim(); if (!text) return;
+    const id = st.sel; const prev = st.convo[id] || [];
+    this.setState({ replyDraft: '', convo: { ...st.convo, [id]: prev.concat([{ who: 'you', text }, { who: 'claude', text: 'Got it. Going on with that.' }]) } });
+  }
+}
+</script>
+</body>
+</html>

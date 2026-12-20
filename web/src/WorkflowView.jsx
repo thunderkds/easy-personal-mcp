@@ -5,6 +5,7 @@ import { duration } from './format.js'
 import { LiveContext } from './LiveView.jsx'
 import Loading from './Loading.jsx'
 import { useLoad } from './useLoad.js'
+import { Title } from './Hosted.jsx'
 
 const WORKING_MS = 5 * 60_000 // an agent whose newest activity is this recent is working (FR-118)
 const TICK_MS = 15_000
@@ -490,7 +491,7 @@ function Workflow({ loaded, live, now }) {
 }
 
 /** `// kit` › Workflow: a flow picker and the chosen flow (the kit's pipeline, plain prompts, or the owner's) as one line of nodes. A node with an agent working now is highlighted; hover, focus or a tap opens who works there: project, agent, time taken. Metadata only (NFR-002). */
-export default function WorkflowView() {
+export default function WorkflowView({ nested = false }) {
   const map = useLoad(loadMap, [])
   const live = useContext(LiveContext) // null outside a LiveProvider: no live layer
   const [now, setNow] = useState(Date.now())
@@ -501,7 +502,7 @@ export default function WorkflowView() {
   const liveLine = !live ? 'No live stream on this page: sessions and agents are not placed.' : LINK[live.link]
   return (
     <main className="workflow">
-      <h1>Workflow</h1>
+      <Title nested={nested}>Workflow</Title>
       <p className="muted">Pick a flow. A highlighted step has an agent working now; tap or hover it to see who.</p>
       {liveLine && <p className="muted">{liveLine}</p>}
       {map.status === 'loading' && <Loading label="Loading workflow" />}

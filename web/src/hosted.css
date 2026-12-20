@@ -1,0 +1,20 @@
+/* Views hosted in the Usage, Kit and Setup pages (T188). */
+.hosted-sub { font-size: var(--fs-card-title); color: var(--color-muted); font-family: var(--font-mono); font-weight: 400; }
+
+/* A part that follows another view on the same page (Kit health: effectiveness under the kit): no second top padding */
+main.hosted-part { padding-top: 0; }
+
+/* Usage */
+.machine-head { flex-wrap: wrap; justify-content: space-between; }
+/* A long machine value ("12.5 / 31.1 GB") wraps inside its tile instead of running into the next one (T188 shot at 1280) */
+.watch-tile .kpi-value { white-space: normal; overflow-wrap: anywhere; } /* app.css keeps KPI values on one line; a tile value wraps */
+
+/* Kit › Memory: the note list beside the graph */
+.memory-notes ul { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.memory-notes li { display: block; }
+.memory-notes button.memory-note { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); width: 100%; min-height: 36px; padding: var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--color-secondary); font-family: var(--font-mono); font-size: var(--fs-note); text-align: left; cursor: pointer; }
+.memory-notes button.memory-note:hover { background: var(--color-raised); }
+.memory-notes button.memory-note[aria-pressed='true'] { background: var(--color-accent-soft); color: var(--color-accent); }
+.memory-note-name { min-width: 0; overflow-wrap: anywhere; }
+.memory-note-mark { flex: none; color: var(--color-amber); }
+@media (max-width: 39.999rem) { .memory-notes button.memory-note { min-height: 44px; } }

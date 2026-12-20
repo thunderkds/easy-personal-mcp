@@ -2,7 +2,7 @@ import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect
 import { accountLabel, endedWords, getAppSessions, getJson, getTermSessions, isExited, readToken } from './api.js'
 import Cost from './Cost.jsx'
 import { ago, compact, fmt } from './format.js'
-import FilterBar, { FilterFold, kindOf, loadFilters, passes, saveFilters, stateWord } from './LiveFilters.jsx'
+import FilterBar, { kindOf, loadFilters, passes, saveFilters } from './LiveFilters.jsx'
 import Loading from './Loading.jsx'
 import PastSessions from './PastSessions.jsx'
 import NewSessionSheet from './NewSessionSheet.jsx'
@@ -11,6 +11,7 @@ import { readPrompt } from './PromptCard.jsx'
 import SessionPanel, { STATES, folderName } from './SessionPanel.jsx'
 import { BRAIN_CHAT } from './SessionName.jsx'
 import { termChannel } from './termChannel.js'
+import './sessions.css'
 
 // The terminal panel carries xterm (about 85 KB gzip): it loads when the first terminal session is opened, not with the page (T134, FR-138).
 const TermPanel = lazy(() => import('./TermPanel.jsx'))
@@ -865,9 +866,12 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       callsPct={share(e.s.tool_calls, maxCalls)}
     />
   )
-  // T153 (FR-153): an open chat takes the window, the list stays beside it. While the New session form is open the page is as it was before: nothing is covered.
-  const framed = selected !== null && !selected.term && form === null
-  const [unfolded, setUnfolded] = useState(false) // the filters beside an open chat are folded until asked for
+  // T188: the open panel sits beside the list (below it on a phone), as in the prototype; the chat no longer takes the whole window.
+  const [feedOpen, setFeedOpen] = useState(false) // the strip's *Show tool calls*: the calls of every listed session, newest first
+  const calls = useMemo(
+    () => entries.flatMap((e) => e.s.feed.map((i) => ({ ...i, who: `${e.s.project} · ${i.who}` }))).sort((a, b) => b.id - a.id).slice(0, FEED_MAX),
+    [entries],
+  )
   const closePanel = useCallback(() => selected && onToggle(selected.key), [selected, onToggle])
   const onClosed = useCallback(
     (id) => {
@@ -879,7 +883,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   return (
     <main className="live">
       <div className="live-head">
-        <h1>Live</h1>
+        <h1>Sessions</h1>
         <div className="periods" role="group" aria-label="View">
           <button type="button" aria-pressed={view === 'live'} onClick={() => setView('live')}>
             Live
@@ -912,7 +916,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
           onOpenSettings={onOpenSettings}
         />
       )}
-      {view === 'past' && <PastSessions filters={filters} onFilters={changeFilters} onResume={appSessions && apps !== null ? onResumeInApp : undefined} framed={form === null} />}
+      {view === 'past' && <PastSessions filters={filters} onFilters={changeFilters} onResume={appSessions && apps !== null ? onResumeInApp : undefined} framed={false} onContinue={appSessions && apps !== null ? (project) => openForm({ continueProject: project }) : undefined} />}
       {view === 'live' && (
         <>
       <div className="live-status" data-link={link}>
@@ -924,8 +928,18 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
         )}
       </div>
       <section className="card" aria-labelledby="h-live-all">
-        <h2 id="h-live-all">All sessions</h2>
+        <div className="sess-strip-head">
+          <h2 id="h-live-all">All sessions</h2>
+          <button type="button" aria-expanded={feedOpen} aria-controls="live-tool-calls" onClick={() => setFeedOpen((o) => !o)}>
+            {feedOpen ? 'Hide tool calls' : 'Show tool calls'}
+          </button>
+        </div>
         <Totals total={sum(all)} />
+        {feedOpen && (
+          <div id="live-tool-calls">
+            <Feed items={calls} />
+          </div>
+        )}
         <details className="live-about">
           <summary>What these numbers and this page show</summary>
           <p className="footnote">
@@ -937,8 +951,8 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
         <p className="muted">{`No active sessions. A session appears here when it wrote a record in the last ${Math.round(state.windowS / 60)} minutes.`}</p>
       )}
       {(entries.length > 0 || selected) && (
-        <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term ? 'true' : undefined} data-chat={framed ? 'true' : undefined}>
-          <div className="live-sessions" data-filters={unfolded || undefined}>
+        <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term ? 'true' : undefined}>
+          <div className="live-sessions">
             {brain && (
               <section className="live-brain" aria-labelledby="live-brain-chat">
                 <div className="live-brain-head">
@@ -948,7 +962,6 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
                 <ul className="live-list">{rowOf(brain)}</ul>
               </section>
             )}
-            {framed && <FilterFold set={[stateWord(filters.state), filters.kind, filters.project]} open={unfolded} onToggle={() => setUnfolded((o) => !o)} />}
             <FilterBar facts={facts} filters={filters} onChange={changeFilters} />
             {shown === 0 && (
               <p role="status" className="muted">
@@ -986,6 +999,8 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
                   <TermPanel
                     key={opened}
                     term={selected.term}
+                    s={selected.s}
+                    onRenamed={onRenamed}
                     onBack={closePanel}
                     onChanged={reloadTerms}
                     onPoppedOut={closePanel}

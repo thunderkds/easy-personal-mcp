@@ -11,15 +11,19 @@ import { FakeResizeObserver, FakeSocket } from './test/fakeXterm.js'
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./test/fakeXterm.js')).Terminal }))
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./test/fakeXterm.js')).FitAddon }))
 
-// T153 (FR-153): the place of each part of an open chat: a short header, Details, the conversation, the cards, the message box with model, mode, effort
-// and Interrupt; the list beside it without its bars (CSS) and with its filters folded. What a control sends is tested where it was before.
+// T153 (FR-153): the place of each part of an open chat. T188 moved the live panel to the prototype's layout: the name and Rename, the status line, the facts, the
+// controls (model, mode, effort, Interrupt, Stop), the cards, then the detail tabs (Conversation with its box, Sub-agents, Changed files). A past session keeps the
+// T153 frame (a short header and Details). What a control sends is tested where it was before.
 const A = 'aaaaaaaa-1111-2222'
 const B = 'bbbbbbbb-1111-2222'
 const app = (over = {}) => baseSession({ session_id: null, ...over })
 const panel = () => screen.getByRole('region', { name: /^(Past s|S)ession in / })
 const p = () => within(panel())
 const split = () => document.querySelector('.live-split')
-const head = () => panel().querySelector('.chat-head')
+const head = () => panel().querySelector('.chat-head') // a past session's frame
+const top = () => panel().querySelector('.sess-head') // the live panel's name line
+const controls = () => panel().querySelector('.sess-controls')
+const tab = (name) => fireEvent.click(within(p().getByRole('group', { name: 'Session detail' })).getByRole('button', { name }))
 const details = () => p().queryByRole('group', { name: 'Session details' })
 const toggleDetails = () => fireEvent.click(p().getByRole('button', { name: 'Details' }))
 const composer = () => panel().querySelector('.composer')
@@ -57,17 +61,21 @@ async function openApp(session, opts = {}) {
 }
 const withApps = (server) => Object.assign(async (url, init) => (url === '/api/app-sessions' ? { ok: true, status: 200, json: async () => ({ sessions: [] }) } : server(url, init)), server)
 
-describe('the header and Details (AC 2, 3)', () => {
-  it('has Back, the name, project and branch, the state in words, Changes, Details and Stop, and no facts', async () => {
+describe('the header, the facts and the tabs (AC 2, 3; T188)', () => {
+  it('has Back, the name and Rename on top, then the state in words, the facts, the controls and the tabs, and no Details', async () => {
     await openTerminal({ name: 'Fix cart', branch: 'fix/cart', proc: { busy: true } }, { server: withApps(liveServer()), props: { appSessions: true, onOpenChanges: vi.fn() } })
-    await within(head()).findByRole('button', { name: 'Changes' })
-    expect(within(head()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back to sessions', 'Changes', 'Details', 'Stop'])
-    expect(within(head()).getByRole('heading', { level: 2, name: 'Fix cart' })).toBeInTheDocument()
-    expect(within(head()).getByText('alpha · fix/cart')).toBeInTheDocument()
-    expect(within(head()).getByRole('status')).toHaveTextContent('busy')
-    expect(panel().querySelector('dl')).toBeNull()
-    expect(details()).toBeNull()
-    expect(p().queryByRole('button', { name: 'Rename' })).toBeNull()
+    await p().findByRole('button', { name: 'Changed files' })
+    expect(within(top()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Back to sessions', 'Rename'])
+    expect(within(top()).getByRole('heading', { level: 2, name: 'Fix cart' })).toBeInTheDocument()
+    expect(panel().querySelector('.sess-status')).toHaveTextContent('busy · alpha · fix/cart')
+    expect(within(panel().querySelector('.sess-status')).getByRole('status')).toHaveTextContent('busy')
+    expect(dd('Branch')).toHaveTextContent('fix/cart')
+    expect(dd('Tokens · tools · cost')).toHaveTextContent('· $')
+    expect(within(controls()).getByRole('button', { name: 'Stop' })).toBeInTheDocument()
+    expect(p().queryByRole('button', { name: 'Details' })).toBeNull()
+    expect(within(p().getByRole('group', { name: 'Session detail' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Conversation', 'Sub-agents', 'Changed files'])
+    expect(before(top(), controls())).toBe(true)
+    expect(before(controls(), p().getByRole('group', { name: 'Session detail' }))).toBe(true)
   })
 
   it.each([
@@ -77,52 +85,51 @@ describe('the header and Details (AC 2, 3)', () => {
     ['no process file', {}, /^last record /],
   ])('says the state in words: %s', async (_, over, words) => {
     await openTerminal(over)
-    expect(within(head()).getByRole('status')).toHaveTextContent(words)
+    expect(within(panel().querySelector('.sess-status')).getByRole('status')).toHaveTextContent(words)
   })
 
-  it('Details opens and closes the facts, rename, Resume and the sub-agents list, between the header and the conversation', async () => {
+  it('shows the facts, Rename and Resume always, and the sub-agents list in its own tab, between the cards and the conversation', async () => {
     const inner = liveServer({ pages: [page([entryUser('hello')])] })
     const server = withApps(async (url, init) => (String(url).endsWith('/agents') ? { ok: true, status: 200, json: async () => ({ agents: [{ id: 'a1', type: 'Explore', parent_call: 't1', depth: 1, finished: true }], total: 1 }) } : inner(url, init)))
     const onResumeInApp = vi.fn()
     await openTerminal({ account: 'Claude work', last_ts: new Date(Date.now() - 600_000).toISOString() }, { server, props: { appSessions: true, onResumeInApp } })
-    expect(screen.queryByRole('region', { name: 'Sub-agents' })).toBeNull()
-    const button = p().getByRole('button', { name: 'Details' })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    toggleDetails()
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    expect(button.getAttribute('aria-controls')).toBe(details().id)
     for (const [name, value] of [['Project', 'alpha'], ['Kind', 'terminal'], ['Session', A], ['Account', 'Claude work']]) expect(dd(name)).toHaveTextContent(value)
     expect(dd('Last record')).toHaveTextContent('ago')
-    expect(within(details()).getByRole('button', { name: 'Rename' })).toBeInTheDocument()
-    expect(await within(details()).findByRole('heading', { name: 'Sub-agents (1)' })).toBeInTheDocument()
-    expect(before(head(), details())).toBe(true)
-    expect(before(details(), screen.getByRole('log'))).toBe(true)
-    fireEvent.click(await within(details()).findByRole('button', { name: 'Resume in app' }))
+    expect(within(top()).getByRole('button', { name: 'Rename' })).toBeInTheDocument()
+    const conversation = p().getByRole('button', { name: 'Conversation' })
+    expect(conversation).toHaveAttribute('aria-pressed', 'true')
+    expect(p().getByRole('button', { name: 'Sub-agents' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('region', { name: 'Sub-agents' })).toBeNull() // its pane is hidden
+    tab('Sub-agents')
+    expect(p().getByRole('button', { name: 'Sub-agents' })).toHaveAttribute('aria-pressed', 'true')
+    expect(conversation).toHaveAttribute('aria-pressed', 'false')
+    expect(await p().findByRole('heading', { name: 'Sub-agents (1)' })).toBeInTheDocument()
+    expect(screen.queryByRole('log')).toBeNull() // the Conversation pane is hidden, but still mounted
+    expect(panel().querySelector('.session-log')).not.toBeNull()
+    expect(before(p().getByRole('group', { name: 'Session detail' }), p().getByRole('region', { name: 'Sub-agents' }))).toBe(true)
+    fireEvent.click(await p().findByRole('button', { name: 'Resume in app' }))
     expect(onResumeInApp).toHaveBeenCalledWith({ id: A, project: 'alpha', account: 'Claude work', fork: false })
-    toggleDetails()
-    expect(details()).toBeNull()
+    tab('Conversation')
+    expect(screen.getByRole('log')).toBeInTheDocument()
   })
 
-  it('a log opened from the list in Details shows its way back above the conversation, also when Details is closed', async () => {
+  it('a log opened from the Sub-agents tab shows its way back above the conversation', async () => {
     const inner = liveServer({ pages: [page([entryUser('hello')])] })
     const server = async (url, init) => (String(url).endsWith('/agents') ? { ok: true, status: 200, json: async () => ({ agents: [{ id: 'a1', type: 'Explore', parent_call: 't1', depth: 1, finished: true }], total: 1 }) } : inner(url, init))
     await openTerminal({}, { server })
-    toggleDetails()
-    fireEvent.click(await within(details()).findByRole('button', { name: /^Open log of Explore/ }))
-    toggleDetails()
+    tab('Sub-agents')
+    fireEvent.click(await p().findByRole('button', { name: /^Open log of Explore/ }))
+    expect(p().getByRole('button', { name: 'Conversation' })).toHaveAttribute('aria-pressed', 'true') // the log is in the Conversation tab
     const trail = screen.getByRole('navigation', { name: 'Log location' })
     expect(within(trail).getByText('Explore')).toHaveAttribute('aria-current', 'location')
-    expect(details()).toBeNull()
   })
 
   it('stays open over a refresh, keeps the typed text and the focus of the box, and Esc still closes the panel only when the box is empty', async () => {
     await openTerminal({ reply_bridge: true, proc: { busy: true } })
     const node = screen.getByRole('textbox', { name: 'Message to Claude' })
     fireEvent.change(node, { target: { value: 'typed' } })
-    toggleDetails()
     node.focus()
     show(liveRow(A, { reply_bridge: true, proc: { busy: true }, tool_calls: 4 }))
-    expect(details()).not.toBeNull()
     expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBe(node)
     expect(node).toHaveValue('typed')
     expect(node).toHaveFocus()
@@ -134,60 +141,69 @@ describe('the header and Details (AC 2, 3)', () => {
     expect(document.getElementById(`live-row-${A}`)).toHaveFocus()
   })
 
-  it('opening Details sends nothing that says the owner looks, beyond what the open panel sends (T141)', async () => {
+  it('a tab change keeps the typed text (every pane stays mounted)', async () => {
+    await openTerminal({ reply_bridge: true, proc: { busy: true } })
+    const node = screen.getByRole('textbox', { name: 'Message to Claude' })
+    fireEvent.change(node, { target: { value: 'typed' } })
+    tab('Sub-agents')
+    tab('Conversation')
+    expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBe(node)
+    expect(node).toHaveValue('typed')
+  })
+
+  it('changing the tab sends nothing that says the owner looks, beyond what the open panel sends (T141)', async () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true)
     const server = await openTerminal({ reply_bridge: true, proc: { busy: true } })
     const watches = () => server.posts('/api/reply/watch').length
     const n = watches()
     expect(n).toBeGreaterThan(0)
-    toggleDetails()
-    toggleDetails()
+    tab('Sub-agents')
+    tab('Conversation')
     expect(watches()).toBe(n)
   })
 
-  it('a session that leaves the list while Details is open: the facts stay, the controls go, and one line stands in the place of the box', async () => {
+  it('a session that leaves the list: the facts stay, the controls and the tabs go, and one line stands in the place of the box', async () => {
     await openTerminal({ reply_bridge: true, proc: { busy: true } })
-    toggleDetails()
     show()
     expect(dd('Session')).toHaveTextContent(A)
     expect(p().queryByRole('button', { name: 'Stop' })).toBeNull()
     expect(composer()).toBeNull()
     const line = p().getByText(/no longer active/)
-    expect(before(screen.getByRole('log'), line)).toBe(true)
+    expect(before(screen.getByRole('log'), line)).toBe(false) // the line stands above the tabs and the conversation
+    expect(before(line, screen.getByRole('log'))).toBe(true)
   })
 })
 
 describe('the message box of an app session (AC 4, 5)', () => {
-  it('holds model, mode, effort, Interrupt and Send; Stop is in the header; Context is in Details', async () => {
+  it('the controls row holds model, mode, effort, Interrupt and Stop; the box holds Send; Context is with the facts', async () => {
     await openApp(app({ state: 'working' }))
-    for (const name of ['Model', 'Mode', 'Effort']) expect(within(composer()).getByRole('combobox', { name })).toBeInTheDocument()
-    expect(within(composer()).getByRole('button', { name: 'Interrupt' })).toBeEnabled()
+    for (const name of ['Model', 'Mode', 'Effort']) expect(within(controls()).getByRole('combobox', { name })).toBeInTheDocument()
+    expect(within(controls()).getByRole('button', { name: 'Interrupt' })).toBeEnabled()
+    expect(within(controls()).getByRole('button', { name: 'Stop' })).toBeEnabled()
+    expect(within(composer()).queryByRole('combobox')).toBeNull()
     expect(within(composer()).getByRole('button', { name: 'Send' })).toBeInTheDocument()
-    expect(within(head()).getByRole('button', { name: 'Stop' })).toBeEnabled()
-    expect(p().queryByRole('button', { name: 'Context' })).toBeNull()
-    toggleDetails()
-    expect(within(details()).getByRole('button', { name: 'Context' })).toBeInTheDocument()
+    expect(p().getByRole('button', { name: 'Context' })).toBeInTheDocument()
+    expect(before(p().getByRole('button', { name: 'Context' }), controls())).toBe(true)
     expect(dd('Folder')).toHaveTextContent('/work/company')
   })
 
-  it('a refused change of the model and a refused Interrupt are said in the box, with Details closed', async () => {
+  it('a refused change of the model and a refused Interrupt are said in the controls row', async () => {
     await openApp(app({ state: 'working' }), {
       routes: { 'POST /api/app-sessions/a1/model': () => ({ status: 409, body: { error: 'Model not found' } }), 'POST /api/app-sessions/a1/interrupt': () => ({ status: 409, body: { error: 'nothing to interrupt' } }) },
     })
-    fireEvent.change(within(composer()).getByRole('combobox', { name: 'Model' }), { target: { value: 'haiku' } })
-    expect(await within(composer()).findByText('Model not changed: Model not found')).toBeInTheDocument()
-    fireEvent.click(within(composer()).getByRole('button', { name: 'Interrupt' }))
-    expect(await within(composer()).findByText('nothing to interrupt')).toBeInTheDocument()
-    expect(details()).toBeNull()
+    fireEvent.change(within(controls()).getByRole('combobox', { name: 'Model' }), { target: { value: 'haiku' } })
+    expect(await within(controls()).findByText('Model not changed: Model not found')).toBeInTheDocument()
+    fireEvent.click(within(controls()).getByRole('button', { name: 'Interrupt' }))
+    expect(await within(controls()).findByText('nothing to interrupt')).toBeInTheDocument()
   })
 
-  it('bypassPermissions asks twice in the box', async () => {
+  it('bypassPermissions asks twice in the controls row', async () => {
     const server = await openApp(app())
-    fireEvent.change(within(composer()).getByRole('combobox', { name: 'Mode' }), { target: { value: 'bypassPermissions' } })
-    const yes = within(composer()).getByRole('button', { name: 'Switch to bypassPermissions' })
+    fireEvent.change(within(controls()).getByRole('combobox', { name: 'Mode' }), { target: { value: 'bypassPermissions' } })
+    const yes = within(controls()).getByRole('button', { name: 'Switch to bypassPermissions' })
     expect(yes).toBeDisabled()
     expect(server.posts('/mode')).toHaveLength(0)
-    fireEvent.click(within(composer()).getByRole('checkbox', { name: /I understand/ }))
+    fireEvent.click(within(controls()).getByRole('checkbox', { name: /I understand/ }))
     expect(yes).toBeEnabled()
   })
 
@@ -201,19 +217,18 @@ describe('the message box of an app session (AC 4, 5)', () => {
     show()
     await waitFor(() => expect(document.getElementById('live-row-app:a1')).not.toBeNull())
     fireEvent.click(document.getElementById('live-row-app:a1'))
-    fireEvent.click(within(composer()).getByRole('button', { name: 'Interrupt' }))
-    expect(within(head()).getByRole('button', { name: 'Stop' })).toBeDisabled()
+    fireEvent.click(within(controls()).getByRole('button', { name: 'Interrupt' }))
+    expect(within(controls()).getByRole('button', { name: 'Stop' })).toBeDisabled()
     await act(async () => release())
-    await waitFor(() => expect(within(head()).getByRole('button', { name: 'Stop' })).toBeEnabled())
+    await waitFor(() => expect(within(controls()).getByRole('button', { name: 'Stop' })).toBeEnabled())
   })
 
-  it('an ended session says so in one line at the box, with its reason and where Close is; Close is in Details', async () => {
+  it('an ended session says so in one line, with its reason and where Close is; Close is in the controls row', async () => {
     await openApp(app({ state: 'ended', reason: 'stopped', model: 'opus' }))
-    expect(p().getByText(/^The session has ended: stopped\. Close it in Details/)).toBeInTheDocument()
-    expect(within(composer()).queryByRole('combobox')).toBeNull()
+    expect(p().getByText(/^The session has ended: stopped\. Close it to drop/)).toBeInTheDocument()
+    expect(within(controls()).queryByRole('combobox')).toBeNull()
     expect(composer().querySelector('.message-box')).toHaveAttribute('data-ended', 'true')
-    toggleDetails()
-    expect(within(details()).getByRole('button', { name: 'Close' })).toBeEnabled()
+    expect(within(controls()).getByRole('button', { name: 'Close' })).toBeEnabled()
     expect(dd('Model')).toHaveTextContent('opus')
   })
 })
@@ -290,8 +305,7 @@ describe('where Back leaves the list (T155)', () => {
     vi.stubGlobal('fetch', appServer({ sessions: [app({ state: 'ended', reason: 'stopped' })], routes: { 'POST /api/app-sessions/a1/close': () => ({ status: 200, body: { ok: true } }) } }))
     fireEvent.click(row('app:a1'))
     await p().findByText(/^The session has ended/)
-    toggleDetails()
-    fireEvent.click(within(details()).getByRole('button', { name: 'Close' }))
+    fireEvent.click(within(controls()).getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(document.getElementById('live-panel')).toBeNull())
     want({ wantedId: B })
     back()
@@ -301,21 +315,18 @@ describe('where Back leaves the list (T155)', () => {
 })
 
 describe('a refused Close (review of 5435a6d6)', () => {
-  it('is said at the line of the ended session, so it stays when Details is closed', async () => {
+  it('is said at the line of the ended session, above the tabs', async () => {
     await openApp(app({ state: 'ended', reason: 'stopped' }), { routes: { 'POST /api/app-sessions/a1/close': () => ({ status: 409, body: { error: 'still writing' } }) } })
-    toggleDetails()
-    fireEvent.click(within(details()).getByRole('button', { name: 'Close' }))
+    fireEvent.click(within(controls()).getByRole('button', { name: 'Close' }))
     const alert = await p().findByRole('alert')
     expect(alert).toHaveTextContent('still writing')
-    toggleDetails()
-    expect(details()).toBeNull()
-    expect(p().getByRole('alert')).toHaveTextContent('still writing')
-    expect(before(screen.getByRole('log'), p().getByRole('alert'))).toBe(true)
+    expect(before(p().getByText(/^The session has ended/), alert)).toBe(true)
+    expect(before(alert, screen.getByRole('log'))).toBe(true)
   })
 })
 
 describe('the cards and the box (AC 6, 7)', () => {
-  it('a card comes and goes while the owner types: same box, text and focus; it stands between the conversation and the box', async () => {
+  it('a card comes and goes while the owner types: same box, text and focus; it stands above the tabs, so above the conversation and the box', async () => {
     const card = { pending_answer: { id: 'p1', kind: 'permission', tool: 'Bash', input: 'ls', complete: true } }
     const busy = { reply_bridge: true, proc: { busy: true } }
     await openTerminal(busy)
@@ -324,7 +335,9 @@ describe('the cards and the box (AC 6, 7)', () => {
     fireEvent.change(node, { target: { value: 'half a thou' } })
     show(liveRow(A, { ...busy, ...card }))
     const region = p().getByRole('region', { name: 'Permission request from a terminal session' })
-    expect(before(screen.getByRole('log'), region)).toBe(true)
+    expect(before(controls(), region)).toBe(true)
+    expect(before(region, p().getByRole('group', { name: 'Session detail' }))).toBe(true)
+    expect(before(region, screen.getByRole('log'))).toBe(true)
     expect(before(region, composer())).toBe(true)
     expect(screen.getByRole('textbox', { name: 'Message to Claude' })).toBe(node)
     show(liveRow(A, busy))
@@ -332,10 +345,10 @@ describe('the cards and the box (AC 6, 7)', () => {
     expect(node).toHaveFocus()
   })
 
-  it('the question a session asks in its terminal stands with the cards, above the box', async () => {
+  it('the question a session asks in its terminal stands with the cards, above the tabs and the box', async () => {
     await openTerminal({ reply_bridge: true, proc: { busy: true }, attention: [{ state: 'waiting', questions: ['Which colour?'] }] })
     const question = p().getByText('Which colour?')
-    expect(before(screen.getByRole('log'), question)).toBe(true)
+    expect(before(question, screen.getByRole('log'))).toBe(true)
     expect(before(question, composer())).toBe(true)
   })
 
@@ -347,20 +360,19 @@ describe('the cards and the box (AC 6, 7)', () => {
 })
 
 describe('the frame (AC 1, 8, 9, 11, 12)', () => {
-  it('marks an open chat, and takes the mark away when it closes and while the New session form is open; the typed text stays', async () => {
+  it('an open live chat sits beside the list and does not take the window (T188); the typed text stays while the New session form is open', async () => {
     await openApp(app())
-    expect(split().dataset.chat).toBe('true')
+    expect(split().dataset.chat).toBeUndefined()
+    expect(split().dataset.open).toBe('true')
     const node = within(composer()).getByRole('textbox')
     fireEvent.change(node, { target: { value: 'keep me' } })
     fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-    expect(split().dataset.chat).toBeUndefined() // the form needs the page: the chat is below it, as before this ticket
     expect(split().dataset.open).toBe('true')
     fireEvent.click(await within(screen.getByRole('group', { name: 'Session form' })).findByRole('button', { name: /^(Close|Cancel)$/ }))
-    expect(split().dataset.chat).toBe('true')
     expect(within(composer()).getByRole('textbox')).toBe(node)
     expect(node).toHaveValue('keep me')
     fireEvent.click(p().getByRole('button', { name: 'Back to sessions' }))
-    expect(split().dataset.chat).toBeUndefined()
+    expect(split().dataset.open).toBeUndefined()
   })
 
   it('does not mark an open terminal as a chat (T155)', async () => {
@@ -376,32 +388,26 @@ describe('the frame (AC 1, 8, 9, 11, 12)', () => {
     expect(split().dataset.chat).toBeUndefined()
   })
 
-  it('a click on another row opens that chat with Details closed; the list is the same element', async () => {
+  it('a click on another row opens that chat on its Conversation tab; the list is the same element', async () => {
     vi.stubGlobal('fetch', liveServer())
     render(<LiveView />)
     show(liveRow(A), liveRow(B, { project: 'beta' }))
     fireEvent.click(document.getElementById(`live-row-${A}`))
     const list = document.querySelector('.live-sessions')
-    toggleDetails()
+    tab('Sub-agents')
     fireEvent.click(document.getElementById(`live-row-${B}`))
     expect(panel()).toHaveAccessibleName('Session in beta')
-    expect(details()).toBeNull()
+    expect(p().getByRole('button', { name: 'Conversation' })).toHaveAttribute('aria-pressed', 'true')
     expect(document.querySelector('.live-sessions')).toBe(list)
   })
 
-  it('the filters are one button beside a chat: it names what is set and opens them', async () => {
+  it('the filters stay in the list beside an open chat: no fold button (T188)', async () => {
     window.localStorage.setItem(FILTERS_KEY, JSON.stringify({ state: 'working', project: 'alpha', kind: 'terminal' }))
     await openTerminal()
-    const button = screen.getByRole('button', { name: 'Filters: Working, terminal, alpha' })
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(document.querySelector('.live-sessions').dataset.filters).toBeUndefined()
-    fireEvent.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    expect(document.querySelector('.live-sessions').dataset.filters).toBe('true')
+    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull()
+    expect(screen.getByRole('group', { name: 'Filter sessions' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
-    expect(screen.getByRole('button', { name: 'Filters' })).toBe(button)
-    fireEvent.click(p().getByRole('button', { name: 'Back to sessions' }))
-    expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull() // with no chat open the bar is there as before
+    expect(within(screen.getByRole('group', { name: 'State' })).getByRole('button', { name: 'All (1)' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('a lost stream says so beside an open chat, with Reconnect', async () => {
@@ -425,7 +431,7 @@ describe('the frame (AC 1, 8, 9, 11, 12)', () => {
     expect(split().dataset.chat).toBeUndefined()
     fireEvent.click(document.getElementById(`past-row-${A}`))
     await screen.findByText('done')
-    expect(split().dataset.chat).toBe('true')
+    expect(split().dataset.chat).toBeUndefined() // T188: the Sessions page keeps the list beside the open past session
     expect(within(head()).getByText('alpha · main')).toBeInTheDocument()
     expect(within(head()).getByText('Past session: read-only')).toBeInTheDocument()
     const log = screen.getByRole('log')
@@ -435,8 +441,6 @@ describe('the frame (AC 1, 8, 9, 11, 12)', () => {
     toggleDetails()
     expect(dd('Model')).toHaveTextContent('sonnet')
     expect(within(details()).getByRole('button', { name: 'Rename' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'New session' }))
-    expect(split().dataset.chat).toBeUndefined()
   })
 })
 

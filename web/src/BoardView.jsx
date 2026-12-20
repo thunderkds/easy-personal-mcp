@@ -8,6 +8,7 @@ import { NO_SCOPE, scopedPath } from './Scope.jsx'
 import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
 import { NoProjects } from './Empty.jsx'
+import { Title } from './Hosted.jsx'
 
 const load = (scope) => getJson(scopedPath('/api/board', scope))
 // What the Run button needs, read once beside the board. Any failure means no Run button: the board itself still shows.
@@ -288,13 +289,13 @@ function Board({ projects, gone, run, onStarted, onOpenSettings }) {
 }
 
 /** `onOpenAppSession(id)` opens Live on a session just started; `onOpenSettings()` is the link of the "app sessions are off" line. */
-export default function BoardView({ scope = NO_SCOPE, onOpenAppSession, onOpenSettings, onOpenFirstRun, onClearScope }) {
+export default function BoardView({ nested = false, scope = NO_SCOPE, onOpenAppSession, onOpenSettings, onOpenFirstRun, onClearScope }) {
   const runState = useLoad(loadRun, [])
   const run = runState.status === 'ready' ? runState.data : null
   const state = useLoad(() => load(scope), [scope.workspace, scope.account])
   return (
     <main className="board">
-      <h1>Board</h1>
+      <Title nested={nested}>Board</Title>
       {state.status === 'loading' && <Loading label="Loading board" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

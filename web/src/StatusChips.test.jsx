@@ -247,8 +247,8 @@ describe('one live stream', () => {
 
   it('opens one EventSource while the Live view and the top bar are shown, and after switching views', async () => {
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Live' }))
-    expect(await screen.findByRole('heading', { name: 'Live' })).toBeInTheDocument()
+    fireEvent.click(within(nav()).getByRole('button', { name: 'Sessions' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sessions' })).toBeInTheDocument()
     const [source] = FakeEventSource.instances
     source.emit('snapshot', {
       active_window_s: 300, last_id: 1,
@@ -260,10 +260,10 @@ describe('one live stream', () => {
     expect(bar().getByText('2 active')).toBeInTheDocument() // the bar and the Live rows read the same stream
     expect(bar().getByText('1 waiting')).toBeInTheDocument()
     expect(screen.getAllByText(/^active ·/)).toHaveLength(2)
-    for (const view of ['Usage', 'Live', 'Kit', 'Live']) {
-      fireEvent.click(within(nav()).getByRole('button', { name: view }))
+    for (const page of ['Usage', 'Sessions', 'Kit', 'Sessions']) {
+      fireEvent.click(within(nav()).getByRole('button', { name: new RegExp(`^${page}`) })) // T188: the Sessions item carries the waiting badge
     }
-    await screen.findByRole('heading', { name: 'Live' })
+    await screen.findByRole('heading', { level: 1, name: 'Sessions' })
     expect(FakeEventSource.instances).toHaveLength(1)
     expect(source.readyState).not.toBe(2)
     expect(bar().getByText('2 active')).toBeInTheDocument()
@@ -277,14 +277,14 @@ describe('one live stream', () => {
     expect(FakeEventSource.instances[0].url).toBe('/api/live?token=secret-token')
   })
 
-  it('opens the Live view from the Waiting chip', async () => {
+  it('opens Sessions from the Waiting chip (T188: Live is the Sessions page)', async () => {
     render(<App />)
     FakeEventSource.instances[0].emit('snapshot', {
       active_window_s: 300, last_id: 1,
       sessions: [{ session_id: 'bbbbbbbb2', account: 'Claude work', project: 'beta', last_ts: new Date().toISOString(), tool_calls: 0, tokens_in: 0, tokens_out: 0, cost_usd: 0, attention: [waiting] }],
     })
     fireEvent.click(await bar().findByText('1 waiting'))
-    expect(await screen.findByRole('heading', { name: 'Live' })).toBeInTheDocument()
-    expect(within(nav()).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sessions' })).toBeInTheDocument()
+    expect(within(nav()).getByRole('button', { name: /^Sessions/ })).toHaveAttribute('aria-current', 'page')
   })
 })

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Feature coverage</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#121413}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px}
+.t{border-collapse:separate;border-spacing:0;overflow:clip;border:1px solid #262B29;border-radius:8px}
+.t th,.t td{text-align:left;vertical-align:top;padding:8px 12px;border-top:1px solid #1F2321}
+.t thead th{border-top:0;background:#0E100F;color:#8C9590;font-weight:500;font-size:13px}
+</style>
+</helmet>
+<div style="width: 1200px; box-sizing: border-box; padding: 48px; background: #121413; color: #DCE0DD; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.45; display: flex; flex-direction: column; gap: 16px">
+<p class="mono" style="color: #3CF5A8">&gt; feature coverage, today's app vs prototype v2</p>
+<h1 style="margin: 0; font-size: 30px; color: #EAEDEA; font-weight: 600">Every current feature has a home</h1>
+<p style="margin: 0; color: #ABB3AE">64 features from the 15 tabs, the right rail, the top bar and the sidebar. "added" marks the 53 that version 1 of the prototype left out.</p>
+<table class="t" style="width: 100%">
+<thead><tr><th scope="col" style="width: 15%">Today's tab</th><th scope="col" style="width: 43%">Feature</th><th scope="col" style="width: 27%">New home</th><th scope="col" style="width: 15%">Status</th></tr></thead>
+<tbody>
+<tr><td class="mono">Live</td><td>Session list, project filter, waiting/running filter</td><td class="mono" style="color: #7EDDB0">Sessions › Live</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Live</td><td>All-session totals (tool calls, tokens in/out, cost)</td><td class="mono" style="color: #7EDDB0">Sessions › Live strip</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Tool calls, newest first</td><td class="mono" style="color: #7EDDB0">Sessions › Live strip › Tool calls</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>New session sheet (new, continue, resume; repo, account, model, mode, effort, worktree)</td><td class="mono" style="color: #7EDDB0">Sessions › New session</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Session panel: account, branch, folder, last record</td><td class="mono" style="color: #7EDDB0">Sessions › detail</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Rename a session</td><td class="mono" style="color: #7EDDB0">Sessions › detail › Rename</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Steer model, mode, effort</td><td class="mono" style="color: #7EDDB0">Sessions › detail controls</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Interrupt, Stop, Force stop with confirm</td><td class="mono" style="color: #7EDDB0">Sessions › detail controls</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Context use meter</td><td class="mono" style="color: #7EDDB0">Sessions › detail</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Prompt cards: permission, question, plan mode, Other</td><td class="mono" style="color: #7EDDB0">Today › Do this first (top one); Sessions › detail</td><td class="mono" style="color: #E3B66B">kept, plan mode added</td></tr>
+<tr><td class="mono">Live</td><td>Conversation, reply to Claude, file drop, hand back to terminal</td><td class="mono" style="color: #7EDDB0">Sessions › Conversation</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Live terminal</td><td class="mono" style="color: #7EDDB0">Sessions › Terminal</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Sub-agents with log location</td><td class="mono" style="color: #7EDDB0">Sessions › Sub-agents</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live</td><td>Changed files, open in Changes</td><td class="mono" style="color: #7EDDB0">Sessions › Changed files</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live › Past</td><td>Past sessions with kind, account, model, project filters</td><td class="mono" style="color: #7EDDB0">Sessions › Past</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Live › Past</td><td>Resume in app, continue folder</td><td class="mono" style="color: #7EDDB0">Sessions › Past</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Brain</td><td>Questions the brain asks you, with Other answer</td><td class="mono" style="color: #7EDDB0">Brain › Asks you card; Today › Do this first</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Brain</td><td>Requests box and request list with state and answer</td><td class="mono" style="color: #7EDDB0">Brain › chat (typed request) + /requests</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Brain</td><td>Pause and resume the loop</td><td class="mono" style="color: #7EDDB0">Brain › Pause the brain button, /off /on</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Brain</td><td>Start and stop the brain chat process</td><td class="mono" style="color: #7EDDB0">Brain › /chat start|stop</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Brain</td><td>Windows</td><td class="mono" style="color: #7EDDB0">Brain › Windows card (slots, repo colors)</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Brain</td><td>Last report, show full text</td><td class="mono" style="color: #7EDDB0">Brain › /report in chat</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Brain</td><td>Last 10 restarts, registered repos</td><td class="mono" style="color: #7EDDB0">Brain › /restarts in chat</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Watch</td><td>Machine graphs: CPU, RAM, disk, load, battery, Claude processes</td><td class="mono" style="color: #7EDDB0">Usage › Overview › This machine</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Watch</td><td>Plan limits per account, 24 h</td><td class="mono" style="color: #7EDDB0">Usage › Overview › Plan limits</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Watch</td><td>Effectiveness: tokens per task done and per good result</td><td class="mono" style="color: #7EDDB0">Kit › Kit health</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Board</td><td>Board columns per project, project filter</td><td class="mono" style="color: #7EDDB0">Kit › Board</td><td class="mono" style="color: #E3B66B">kept, filter added</td></tr>
+<tr><td class="mono">Board</td><td>Projects without a board file</td><td class="mono" style="color: #7EDDB0">Kit › Board</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Changes</td><td>Repository, work tree, compare base</td><td class="mono" style="color: #7EDDB0">Kit › Changes</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Changes</td><td>Commits, file list, diff</td><td class="mono" style="color: #7EDDB0">Kit › Changes</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Scheduled</td><td>systemd timers, crontab, agent jobs</td><td class="mono" style="color: #7EDDB0">Setup › Scheduled jobs</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Memory</td><td>Memory notes per project, changed or gone marks</td><td class="mono" style="color: #7EDDB0">Kit › Memory</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Memory</td><td>Selected note: name, description, path</td><td class="mono" style="color: #7EDDB0">Kit › Memory</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Memory</td><td>easy-memory hit rate, memory on vs off, saved per day</td><td class="mono" style="color: #7EDDB0">Kit › Memory</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Usage</td><td>Period: today, 7 days, 30 days, all time</td><td class="mono" style="color: #7EDDB0">Usage › period</td><td class="mono" style="color: #E3B66B">all time added</td></tr>
+<tr><td class="mono">Usage</td><td>Key figures with change vs previous period</td><td class="mono" style="color: #7EDDB0">Usage › Overview</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Usage</td><td>Tokens by day</td><td class="mono" style="color: #7EDDB0">Usage › Overview</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Usage</td><td>Totals</td><td class="mono" style="color: #7EDDB0">Usage › Overview</td><td class="mono" style="color: #E3B66B">added back</td></tr>
+<tr><td class="mono">Usage</td><td>By model, by project, by tool, you and agents</td><td class="mono" style="color: #7EDDB0">Usage › Breakdown</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Usage</td><td>Outlier sessions, session timeline</td><td class="mono" style="color: #7EDDB0">Usage › Sessions</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Rail</td><td>Cache reuse ring, lowest model</td><td class="mono" style="color: #7EDDB0">Usage › KPIs and By model</td><td class="mono" style="color: #E3B66B">moved</td></tr>
+<tr><td class="mono">Rail</td><td>Next actions</td><td class="mono" style="color: #7EDDB0">Usage › Fix plan</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Warnings & plan</td><td>Fix list with why it matters and why it happened</td><td class="mono" style="color: #7EDDB0">Usage › Fix plan</td><td class="mono" style="color: #E3B66B">kept, causes added</td></tr>
+<tr><td class="mono">Warnings & plan</td><td>Not checked list</td><td class="mono" style="color: #7EDDB0">Usage › Fix plan</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Warnings & plan</td><td>Copy the investigate command</td><td class="mono" style="color: #7EDDB0">Usage › Fix plan</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Warnings & plan</td><td>Agent run: run investigate</td><td class="mono" style="color: #7EDDB0">Usage › Fix plan</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Warnings & plan</td><td>Saved reports with then and now</td><td class="mono" style="color: #7EDDB0">Usage › Fix plan</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Kit</td><td>Kit by workspace, kit by project, easy-ui checks</td><td class="mono" style="color: #7EDDB0">Kit › Kit health</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workflow</td><td>Pick a flow, live steps, gates</td><td class="mono" style="color: #7EDDB0">Kit › Workflow</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Workflow</td><td>New flow, copy to my flows, delete</td><td class="mono" style="color: #7EDDB0">Kit › Workflow</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workflow</td><td>Flow editor: name, add and remove step or gate, move, repos</td><td class="mono" style="color: #7EDDB0">Kit › Workflow › Edit</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workspaces</td><td>Add and edit workspace: name, description, color, icon</td><td class="mono" style="color: #7EDDB0">Setup › Workspaces</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workspaces</td><td>Repos: add, browse</td><td class="mono" style="color: #7EDDB0">Setup › Workspaces › Edit</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workspaces</td><td>Connectors: add with provider and alias, change preview, move</td><td class="mono" style="color: #7EDDB0">Setup › Workspaces › Edit</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workspaces</td><td>Orphan, legacy connectors adopt, repos not in a workspace</td><td class="mono" style="color: #7EDDB0">Setup › Workspaces</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Workspaces</td><td>New session, continue in app, delete workspace</td><td class="mono" style="color: #7EDDB0">Setup › Workspaces</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Agents</td><td>By account or by provider</td><td class="mono" style="color: #7EDDB0">Setup › Accounts</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Agents</td><td>Confirm, ignore, rename, choose workspaces</td><td class="mono" style="color: #7EDDB0">Setup › Accounts</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Agents</td><td>New account, removed accounts, plan limits snippet</td><td class="mono" style="color: #7EDDB0">Setup › Accounts</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">First run</td><td>4-step checklist with check again</td><td class="mono" style="color: #7EDDB0">Setup › Get started</td><td class="mono" style="color: #8C9590">kept</td></tr>
+<tr><td class="mono">Settings</td><td>Agent run account: choose, change, turn off</td><td class="mono" style="color: #7EDDB0">Setup › Settings</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Settings</td><td>Answer bridge with entries preview and backup</td><td class="mono" style="color: #7EDDB0">Setup › Settings</td><td class="mono" style="color: #E3B66B">added</td></tr>
+<tr><td class="mono">Top bar</td><td>Active, waiting, ingest, limit chips</td><td class="mono" style="color: #7EDDB0">Top bar (all clickable)</td><td class="mono" style="color: #E3B66B">kept, active added</td></tr>
+<tr><td class="mono">Sidebar</td><td>Workspace and account scope, family links</td><td class="mono" style="color: #7EDDB0">Sidebar</td><td class="mono" style="color: #8C9590">kept, two selects again</td></tr>
+<tr><td class="mono">Brain assistant</td><td>Separate brain chat app. Picked: repo colors, slash commands, numbered answers, windows and slots, ready tickets. Dropped: purple theme, logo, 3-column layout</td><td class="mono" style="color: #7EDDB0">Brain tab (best parts)</td><td class="mono" style="color: #E3B66B">picked</td></tr>
+</tbody>
+</table>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1200,"height":3000}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

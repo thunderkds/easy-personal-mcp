@@ -174,15 +174,17 @@ function FullTable({ by, groups }) {
   )
 }
 
-export default function Breakdown({ by, data }) {
+/** `title` replaces the section's name; `note` is one line under the table (Usage › Breakdown: the lowest cache model). */
+export default function Breakdown({ by, data, title = TITLES[by], note = null }) {
   const empty = data.groups.length === 0
   return (
     <section className="card" aria-labelledby={`h-${by}`}>
-      <h2 id={`h-${by}`}>{TITLES[by]}</h2>
+      <h2 id={`h-${by}`}>{title}</h2>
       {empty && <Empty>No usage recorded in this period.</Empty>}
       {!empty && by === 'day' && <DayChart groups={data.groups} />}
       {!empty && by === 'project' && <ProjectBars groups={data.groups} />}
       {!empty && by === 'model' && <ModelTable groups={data.groups} />}
+      {!empty && note && <p className="muted">{note}</p>}
       {!empty && by === 'tool' && <FullTable by={by} groups={data.groups} />}
       {!empty && (by === 'day' || by === 'project') && (
         <details className="full-table">

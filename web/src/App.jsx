@@ -11,67 +11,80 @@ import LiveView, { LiveContext, LiveProvider } from './LiveView.jsx'
 import Loading from './Loading.jsx'
 import MemoryView from './MemoryView.jsx'
 import NoteButton from './NoteButton.jsx'
-import Rail from './Rail.jsx'
 import { NO_SCOPE, ScopeSelects, scopeNames } from './Scope.jsx'
 import SettingsView, { FirstOpenPrompt } from './SettingsView.jsx'
 import StatusChips from './StatusChips.jsx'
+import TodayView, { waitsForYou } from './TodayView.jsx'
 import { ToastProvider } from './Toast.jsx'
+import UsageNow from './UsageNow.jsx'
 import UsageView from './UsageView.jsx'
 import WatchView from './WatchView.jsx'
 import WarningsPlanView from './WarningsPlanView.jsx'
 import WorkflowView from './WorkflowView.jsx'
 import WorkspacesView from './WorkspacesView.jsx'
 
-// `scoped` views filter by the global Workspace/Account scope; the others ignore it.
-// `work` holds the Work view (HUN-162..164, Live HUN-178); a group with no views is hidden.
-const GROUPS = [
-  {
-    id: 'work',
-    label: '// work',
-    tabs: [
-      { id: 'live', label: 'Live', View: LiveView },
-      { id: 'brain', label: 'Brain', View: BrainView },
-      { id: 'watch', label: 'Watch', View: WatchView },
-      { id: 'board', label: 'Board', View: BoardView, scoped: true },
-      { id: 'changes', label: 'Changes', View: ChangesView, scoped: true },
-      { id: 'scheduled', label: 'Scheduled jobs', View: JobsView },
-      { id: 'memory', label: 'Memory', View: MemoryView, scoped: true },
-    ],
-  },
+// T188: six pages, as in the approved prototype (docs/design/redesign-v2). A page with `tabs` shows them under its title; `scoped` tabs filter
+// by the global Workspace/Account scope, the others ignore it. Each tab draws a view that existed before as a page of its own.
+const PAGES = [
+  { id: 'today', label: 'Today', title: 'Today' },
+  { id: 'sessions', label: 'Sessions', title: 'Sessions' },
+  { id: 'brain', label: 'Brain', title: 'Brain' },
   {
     id: 'usage',
-    label: '// usage',
+    label: 'Usage',
+    title: 'Usage and plan',
     tabs: [
-      { id: 'usage', label: 'Usage', View: UsageView, scoped: true },
-      { id: 'warnings', label: 'Warnings and plan', View: WarningsPlanView, scoped: true },
+      { id: 'overview', label: 'Overview', scoped: true },
+      { id: 'breakdown', label: 'Breakdown', scoped: true },
+      { id: 'sessions', label: 'Sessions', scoped: true },
+      { id: 'plan', label: 'Fix plan', scoped: true },
     ],
   },
   {
     id: 'kit',
-    label: '// kit',
+    label: 'Kit',
+    title: 'Kit',
     tabs: [
-      { id: 'kit', label: 'Kit', View: KitView, scoped: true },
-      { id: 'workflow', label: 'Workflow', View: WorkflowView, scoped: true },
+      { id: 'board', label: 'Board', scoped: true },
+      { id: 'workflow', label: 'Workflow', scoped: true },
+      { id: 'changes', label: 'Changes', scoped: true },
+      { id: 'memory', label: 'Memory', scoped: true },
+      { id: 'health', label: 'Kit health', scoped: true },
     ],
   },
   {
-    id: 'connect',
-    label: '// connect',
+    id: 'setup',
+    label: 'Setup',
+    title: 'Setup',
     tabs: [
-      { id: 'workspaces', label: 'Workspaces', View: WorkspacesView },
-      { id: 'agents', label: 'Agents', View: AgentsView },
-    ],
-  },
-  {
-    id: 'system',
-    label: '// system',
-    tabs: [
-      { id: 'first-run', label: 'First run', View: FirstRun },
-      { id: 'settings', label: 'Settings', View: SettingsView },
+      { id: 'start', label: 'Get started' },
+      { id: 'workspaces', label: 'Workspaces' },
+      { id: 'accounts', label: 'Accounts' },
+      { id: 'jobs', label: 'Scheduled jobs' },
+      { id: 'settings', label: 'Settings' },
     ],
   },
 ]
-const TABS = GROUPS.flatMap((g) => g.tabs)
+const FIRST_TAB = Object.fromEntries(PAGES.filter((p) => p.tabs).map((p) => [p.id, p.tabs[0].id]))
+
+// Where each view of the old sidebar lives now (the Feature coverage board): a link inside a view still names the old view.
+const MOVED = {
+  live: ['sessions'],
+  brain: ['brain'],
+  watch: ['usage', 'overview'],
+  board: ['kit', 'board'],
+  changes: ['kit', 'changes'],
+  scheduled: ['setup', 'jobs'],
+  memory: ['kit', 'memory'],
+  usage: ['usage', 'overview'],
+  warnings: ['usage', 'plan'],
+  kit: ['kit', 'health'],
+  workflow: ['kit', 'workflow'],
+  workspaces: ['setup', 'workspaces'],
+  agents: ['setup', 'accounts'],
+  'first-run': ['setup', 'start'],
+  settings: ['setup', 'settings'],
+}
 
 // The rest of the Easy family. Plain links: the page loads nothing from them.
 const FAMILY = [
@@ -145,33 +158,40 @@ export default function App() {
 
 /**
  * Sidebar shell. In-page views only: the URL fragment holds the dashboard token, so there is no routing.
- * App owns the Workspace/Account scope: it survives tab switches and is remembered in localStorage.
+ * App owns the Workspace/Account scope: it survives page switches and is remembered in localStorage.
  * `options` is undefined while loading, null when the request failed (selects hidden, views unscoped).
+ * T188: six pages (PAGES); a page with tabs remembers the last tab opened on it until the page is reloaded.
  */
 function Shell() {
   const [start] = useState(readStart) // read once: the app opens the window on /?live=<session id>#<token> (T096)
-  const [active, setActive] = useState(start === undefined ? 'usage' : 'live')
-  const [wantedId, setWantedId] = useState(start ?? null) // the session to select; given up WANT_MS after the first snapshot, once selected, when the owner opens a row, or when Live is left
+  const [page, setPage] = useState(start === undefined ? 'today' : 'sessions')
+  const [tabs, setTabs] = useState(FIRST_TAB) // page id -> the tab shown on it
+  const [wantedId, setWantedId] = useState(start ?? null) // the session to select; given up WANT_MS after the first snapshot, once selected, when the owner opens a row, or when Sessions is left
   const [menuOpen, setMenuOpen] = useState(false)
   const sidebarRef = useRef(null)
   const menuButtonRef = useRef(null)
   const scrimRef = useRef(null)
-  const [appTarget, setAppTarget] = useState(null) // what the New session sheet in Live opens on: {newFor: workspace name}, {resume} or {continueIn} (T104, T128)
-  const [wantedApp, setWantedApp] = useState(null) // an app session just started: Live opens its panel (T118, FR-128)
-  const [changesTarget, setChangesTarget] = useState(null) // the session whose folder Changes opens on, asked from a Live panel (T137)
-  const [settingsAt, setSettingsAt] = useState(null) // the Settings block to bring into view, asked from a Live panel (T157): 'answer-bridge' or null
+  const [appTarget, setAppTarget] = useState(null) // what the New session sheet in Sessions opens on: {newFor: workspace name}, {resume} or {continueIn} (T104, T128); {} = a blank one (T188, Today)
+  const [wantedApp, setWantedApp] = useState(null) // an app session just started: Sessions opens its panel (T118, FR-128)
+  const [changesTarget, setChangesTarget] = useState(null) // the session whose folder Changes opens on, asked from a session panel (T137)
+  const [settingsAt, setSettingsAt] = useState(null) // the Settings block to bring into view, asked from a session panel (T157): 'answer-bridge' or null
   const [chosen, setChosen] = useState(readScope)
   const [period, setPeriod] = useState('7') // Usage period id, app-wide (FR-064); not remembered across reloads
   const [options, setOptions] = useState(undefined)
-  const [closed, setClosed] = useState({}) // group id -> collapsed
   const [firstRun, setFirstRun] = useState(undefined) // checklist steps; null when the request failed
   const [health, setHealth] = useState(undefined) // GET /api/store/health for the ingest chip; null when the request failed
+  const [brain, setBrain] = useState(null) // the brain's open questions, as Today last read them (the Brain badge)
+
+  const current = PAGES.find((p) => p.id === page)
+  const tab = current.tabs ? current.tabs.find((t) => t.id === tabs[page]) : null
+  const here = tab ? `${page}/${tab.id}` : page
 
   // The query is read once and removed, so a reload selects nothing; the fragment (the token) stays.
   useEffect(() => {
     if (start !== undefined) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.hash)
   }, [start])
-  const loaded = Boolean(useContext(LiveContext)?.loaded) // true once the stream's first snapshot has arrived
+  const live = useContext(LiveContext)
+  const loaded = Boolean(live?.loaded) // true once the stream's first snapshot has arrived
   useEffect(() => {
     // The wanted session is always looked for in the first snapshot, whenever it comes; the limit runs from that snapshot.
     if (wantedId === null || !loaded) return undefined
@@ -179,52 +199,45 @@ function Shell() {
     return () => clearTimeout(timer)
   }, [wantedId, loaded])
   useEffect(() => {
-    if (active !== 'live') {
-      setWantedId(null) // leaving Live drops a wish that is still pending
+    if (page !== 'sessions') {
+      setWantedId(null) // leaving Sessions drops a wish that is still pending
       setWantedApp(null)
     }
-    if (active !== 'changes') setChangesTarget(null) // the tab opened by itself shows the repositories only
-  }, [active])
+    if (here !== 'kit/changes') setChangesTarget(null) // the tab opened by itself shows the repositories only
+    if (here !== 'setup/settings') setSettingsAt(null) // asked once: Settings opened later from the menu starts at the top
+  }, [page, here])
 
   useEffect(() => {
-    let current = true
+    let alive = true
     loadOptions().then(
-      (data) => current && setOptions(data),
-      () => current && setOptions(null),
+      (data) => alive && setOptions(data),
+      () => alive && setOptions(null),
     )
     return () => {
-      current = false
+      alive = false
     }
   }, [])
 
-  // The checklist is read on start and again on every view change, so the badge follows what you just did.
+  // The checklist and the store check (cheap form) are read on start and again on every page or tab change, so the badge and chips follow what you just did.
   useEffect(() => {
-    let current = true
+    let alive = true
     getJson('/api/first-run').then(
-      (data) => current && setFirstRun(data.steps),
-      () => current && setFirstRun(null),
+      (data) => alive && setFirstRun(data.steps),
+      () => alive && setFirstRun(null),
     )
-    return () => {
-      current = false
-    }
-  }, [active])
-
-  // The store check (cheap form) is read on start and again on every view change, like the checklist.
-  useEffect(() => {
-    let current = true
     getJson('/api/store/health').then(
-      (data) => current && setHealth(data),
-      () => current && setHealth(null),
+      (data) => alive && setHealth(data),
+      () => alive && setHealth(null),
     )
     return () => {
-      current = false
+      alive = false
     }
-  }, [active])
+  }, [here])
 
-  // First run > Check again: read the checklist once more. A failed read rejects, so the page keeps the old steps.
+  // Get started > Check again: read the checklist once more. A failed read rejects, so the page keeps the old steps.
   const checkFirstRun = useCallback(() => getJson('/api/first-run').then((data) => setFirstRun(data.steps)), [])
 
-  // After Agents changes an account: read the options again. A failed reload keeps the old ones.
+  // After Accounts changes an account: read the options again. A failed reload keeps the old ones.
   const reloadOptions = useCallback(() => {
     loadOptions().then(setOptions, () => {})
   }, [])
@@ -256,13 +269,24 @@ function Shell() {
     }
   }
 
-  // T178: a link in a view that opens another tab moves focus to that tab's heading, so a keyboard or screen reader follows it.
-  const [headingAsk, setHeadingAsk] = useState(0)
-  const openTab = useCallback((id) => {
-    setActive(id)
+  /** Show a page, and on a page with tabs the given tab (or the one it showed last). */
+  const show = useCallback((to, toTab) => {
+    setPage(to)
+    if (toTab) setTabs((t) => ({ ...t, [to]: toTab }))
     setMenuOpen(false)
-    setHeadingAsk((n) => n + 1)
   }, [])
+
+  // T178: a link in a view that opens another page moves focus to that page's heading, so a keyboard or screen reader follows it.
+  const [headingAsk, setHeadingAsk] = useState(0)
+  const go = useCallback(
+    (to, toTab) => {
+      show(to, toTab)
+      setHeadingAsk((n) => n + 1)
+    },
+    [show],
+  )
+  /** A view's link to one of the old views (`agents`, `warnings`, …): the page and tab that hold it now. */
+  const openTab = useCallback((id) => go(...MOVED[id]), [go])
   useEffect(() => {
     if (headingAsk === 0) return
     const heading = document.querySelector('#view h1')
@@ -271,37 +295,44 @@ function Shell() {
     heading.focus()
   }, [headingAsk])
   const wantedUsed = useCallback(() => setWantedId(null), [])
-  const openSession = useCallback((id) => {
-    setWantedId(id)
-    setActive('live')
-    setMenuOpen(false)
-  }, [])
+  const openSession = useCallback(
+    (id) => {
+      setWantedId(id)
+      show('sessions')
+    },
+    [show],
+  )
   const appTargetUsed = useCallback(() => setAppTarget(null), [])
-  const openApp = useCallback((target) => {
-    setAppTarget(target)
-    setActive('live')
-    setMenuOpen(false)
-  }, [])
+  const openApp = useCallback(
+    (target) => {
+      setAppTarget(target)
+      show('sessions')
+    },
+    [show],
+  )
   const newAppSession = useCallback((workspace) => openApp({ newFor: workspace }), [openApp])
-  const openAppSession = useCallback((id) => {
-    setWantedApp(id)
-    setActive('live')
-    setMenuOpen(false)
-  }, [])
+  const openAppSession = useCallback(
+    (id) => {
+      setWantedApp(id)
+      show('sessions')
+    },
+    [show],
+  )
   const wantedAppUsed = useCallback(() => setWantedApp(null), [])
-  const openChanges = useCallback((target) => {
-    setChangesTarget(target)
-    setActive('changes')
-    setMenuOpen(false)
-  }, [])
-  const openSettings = useCallback((at) => {
-    setSettingsAt(typeof at === 'string' ? at : null) // a click handler passes its event: no block
-    setActive('settings')
-    setMenuOpen(false)
-  }, [])
-  useEffect(() => {
-    if (active !== 'settings') setSettingsAt(null) // asked once: Settings opened later from the menu starts at the top
-  }, [active])
+  const openChanges = useCallback(
+    (target) => {
+      setChangesTarget(target)
+      show('kit', 'changes')
+    },
+    [show],
+  )
+  const openSettings = useCallback(
+    (at) => {
+      setSettingsAt(typeof at === 'string' ? at : null) // a click handler passes its event: no block
+      show('setup', 'settings')
+    },
+    [show],
+  )
   const resumeInApp = useCallback((resume) => openApp({ resume }), [openApp])
   const continueInApp = useCallback((workspace, repo) => openApp({ continueIn: { workspace, repo } }), [openApp])
   const scope = options ? validScope(chosen, options) : NO_SCOPE
@@ -309,9 +340,73 @@ function Shell() {
     setChosen(next)
     writeScope(next)
   }
-  const { label, View, scoped } = TABS.find((t) => t.id === active)
+  const scoped = Boolean(tab?.scoped)
   const left = stepsLeft(firstRun)
+  const sessions = loaded ? Object.values(live.state.sessions) : null
+  const waiting = sessions ? sessions.filter(waitsForYou).length : 0
+  const badges = { sessions: waiting, brain: brain?.open ?? 0, setup: left }
   const scopeText = scoped && options ? `scope: ${scopeNames(scope, options).join(' · ')}` : null
+
+  const props = {
+    scope,
+    options: options ?? null,
+    steps: firstRun,
+    onOpenAgents: () => openTab('agents'),
+    onOpenWorkspaces: () => openTab('workspaces'),
+    onOpenFirstRun: () => openTab('first-run'),
+    onClearScope: () => {
+      choose(NO_SCOPE)
+      setHeadingAsk((n) => n + 1)
+    },
+    onOpenSettings: openSettings,
+    settingsAt,
+    onOpenUsage: () => openTab('usage'),
+    onNewSession: newAppSession,
+    onOpenAppSession: openAppSession,
+    onOpenSession: openSession,
+    appSessions: true,
+    wantedApp,
+    onWantedAppUsed: wantedAppUsed,
+    onResumeInApp: resumeInApp,
+    onOpenChanges: openChanges,
+    changesTarget,
+    onContinueInApp: continueInApp,
+    target: appTarget,
+    onTargetUsed: appTargetUsed,
+    onCheckAgain: checkFirstRun,
+    onAccountsChanged: reloadOptions,
+    period,
+    wantedId,
+    onWantedUsed: wantedUsed,
+    onPeriodChange: setPeriod,
+  }
+  const views = {
+    today: () => (
+      <TodayView steps={firstRun} accounts={options?.accounts} go={go} onOpenSession={openSession} onNewSession={() => openApp({})} onBrain={setBrain} />
+    ),
+    sessions: () => <LiveView {...props} />,
+    brain: () => <BrainView {...props} />,
+    'usage/overview': () => <UsageView {...props} section="overview" nested />,
+    'usage/breakdown': () => <UsageView {...props} section="breakdown" nested />,
+    'usage/sessions': () => <UsageView {...props} section="sessions" nested />,
+    'usage/plan': () => <WarningsPlanView {...props} nested />,
+    'kit/board': () => <BoardView {...props} nested />,
+    'kit/workflow': () => <WorkflowView {...props} nested />,
+    'kit/changes': () => <ChangesView {...props} nested />,
+    'kit/memory': () => <MemoryView {...props} nested />,
+    'kit/health': () => (
+      <>
+        <KitView {...props} nested />
+        <WatchView {...props} section="effectiveness" nested />
+      </>
+    ),
+    'setup/start': () => <FirstRun {...props} nested />,
+    'setup/workspaces': () => <WorkspacesView {...props} nested />,
+    'setup/accounts': () => <AgentsView {...props} nested />,
+    'setup/jobs': () => <JobsView {...props} nested />,
+    'setup/settings': () => <SettingsView {...props} nested />,
+  }
+
   return (
     <div className="shell">
       {menuOpen && <div ref={scrimRef} className="menu-scrim" aria-hidden="true" onClick={closeMenu} />}
@@ -324,47 +419,29 @@ function Shell() {
           </svg>
           <span>Easy Personal</span>
         </div>
-        {options && <ScopeSelects options={options} scope={scope} onChange={choose} />}
         <nav aria-label="Views">
-          {GROUPS.map((g) => (
-            <div key={g.id} className="nav-group" data-group={g.id} hidden={g.tabs.length === 0}>
-              <button
-                type="button"
-                className="group-toggle"
-                aria-expanded={!closed[g.id]}
-                aria-controls={`group-${g.id}`}
-                onClick={() => setClosed((c) => ({ ...c, [g.id]: !c[g.id] }))}
-              >
-                <svg className="chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" focusable="false">
-                  <path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" strokeWidth="1.4" />
-                </svg>
-                {g.label}
+          {PAGES.map((p) => {
+            const badge = badges[p.id]
+            return (
+              <button key={p.id} type="button" aria-current={p.id === page ? 'page' : undefined} onClick={() => show(p.id)}>
+                <span className="dot" aria-hidden="true" />
+                {p.label}
+                {badge > 0 && (
+                  <span className="badge" title={p.id === 'setup' ? `${badge} first-run steps left` : `${badge} need you`}>
+                    {badge}
+                  </span>
+                )}
               </button>
-              <div id={`group-${g.id}`} className="group-items">
-                {!closed[g.id] &&
-                  g.tabs.map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      aria-current={t.id === active ? 'page' : undefined}
-                      onClick={() => {
-                        setActive(t.id)
-                        setMenuOpen(false)
-                      }}
-                    >
-                      <span className="dot" aria-hidden="true" />
-                      {t.label}
-                      {t.id === 'first-run' && left > 0 && (
-                        <span className="badge" title={`${left} left`}>
-                          {left}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </nav>
+        {options && (
+          <div className="scope-block">
+            <ScopeSelects options={options} scope={scope} onChange={choose} />
+            <p className="scope-note">Filters Usage, Kit and Board.</p>
+          </div>
+        )}
+        <UsageNow refresh={options} onOpenUsage={() => go('usage', 'overview')} />
         <div className="family">
           <span className="family-label">// family</span>
           {FAMILY.map((f) => (
@@ -381,62 +458,48 @@ function Shell() {
               <path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
             </svg>
           </button>
-          <p className="topbar-title">{label}</p>
+          <p className="topbar-title">{current.title}</p>
           {scopeText && (
             <p className="topbar-scope" title={scopeText}>
               {scopeText}
             </p>
           )}
           <NoteButton />
-          <StatusChips steps={firstRun} health={health} accounts={options === undefined ? undefined : options?.accounts ?? null} onOpenLive={() => setActive('live')} />
+          <StatusChips
+            steps={firstRun}
+            health={health}
+            accounts={options === undefined ? undefined : options?.accounts ?? null}
+            onOpenLive={() => go('sessions')}
+            onOpenUsage={() => go('usage', 'overview')}
+            onOpenSetup={() => go('setup', firstRun?.some((s) => s.id === 'ingest_timer' && !s.done) ? 'start' : 'jobs')}
+          />
         </header>
         <div className="body">
           <div id="view">
+            {current.tabs && (
+              <div className="page-head">
+                <h1>{current.title}</h1>
+                <div className="page-tabs" role="group" aria-label={`${current.label} view`}>
+                  {current.tabs.map((t) => (
+                    <button key={t.id} type="button" aria-pressed={t.id === tab.id} onClick={() => show(page, t.id)}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             {scoped && options === undefined ? (
               <main>
                 <Loading label="Loading" />
               </main>
             ) : (
-              <View
-                scope={scope}
-                options={options ?? null}
-                steps={firstRun}
-                onOpenAgents={() => openTab('agents')}
-                onOpenWorkspaces={() => openTab('workspaces')}
-                onOpenFirstRun={() => openTab('first-run')}
-                onClearScope={() => {
-                  choose(NO_SCOPE)
-                  setHeadingAsk((n) => n + 1)
-                }}
-                onOpenSettings={openSettings}
-                settingsAt={settingsAt}
-                onOpenUsage={() => openTab('usage')}
-                onNewSession={newAppSession}
-                onOpenAppSession={openAppSession}
-                onOpenSession={openSession}
-                appSessions
-                wantedApp={wantedApp}
-                onWantedAppUsed={wantedAppUsed}
-                onResumeInApp={resumeInApp}
-                onOpenChanges={openChanges}
-                changesTarget={changesTarget}
-                onContinueInApp={continueInApp}
-                target={appTarget}
-                onTargetUsed={appTargetUsed}
-                onCheckAgain={checkFirstRun}
-                onAccountsChanged={reloadOptions}
-                period={period}
-                wantedId={wantedId}
-                onWantedUsed={wantedUsed}
-                onPeriodChange={setPeriod}
-              />
+              views[here]()
             )}
           </div>
-          {options !== undefined && <Rail scope={scope} period={period} refresh={options} limits={active !== 'watch'} onOpenPlan={() => setActive('warnings')} />}
         </div>
       </div>
-      {/* A modal never covers the Live view: the question cards of every session are there (T118, FR-128), so the one-time prompt waits for another view. */}
-      <FirstOpenPrompt accounts={options?.accounts} suppressed={active === 'first-run' || active === 'settings' || active === 'live'} />
+      {/* A modal never covers Sessions: the question cards of every session are there (T118, FR-128), so the one-time prompt waits for another page. */}
+      <FirstOpenPrompt accounts={options?.accounts} suppressed={here === 'setup/start' || here === 'setup/settings' || page === 'sessions'} />
     </div>
   )
 }

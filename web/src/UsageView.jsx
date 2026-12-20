@@ -1,29 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getJson } from './api.js'
+import { Title } from './Hosted.jsx'
+import { LimitList, lowestModel, promptOf, usePlanAccounts } from './Rail.jsx'
+import { PERIODS, sinceOf } from './period.js'
+import { Limits, Machine, newestSample, useWatched } from './WatchView.jsx'
 import Breakdown from './Breakdown.jsx'
 import Cost from './Cost.jsx'
 import { NO_SCOPE } from './Scope.jsx'
 import Timeline from './Timeline.jsx'
-import { abstainedText, costFigure, fmt, percent, totalTokens } from './format.js'
+import { abstainedText, costFigure, fmt, NO_LIMITS, percent, totalTokens } from './format.js'
 import { Compact, Progress, Sparkline, Trend, useTopN } from './Widgets.jsx'
 import Loading from './Loading.jsx'
 import Empty, { NoUsage } from './Empty.jsx'
 
-export const PERIODS = [
-  { id: '7', label: 'Last 7 days', days: 7 },
-  { id: '30', label: 'Last 30 days', days: 30 },
-  { id: 'all', label: 'All time', days: null },
-]
+export { PERIODS, sinceOf } from './period.js'
 
-const DAY_MS = 86400000
-const MINUTE_MS = 60000
-
-/**
- * `since` for a window of `days` ending now, rounded down to the whole minute (ISO, UTC), so every request of
- * one Usage load and the side rail's Cache hit ratio card ask the same question with the same URL (NFR-013).
- */
-export function sinceOf(days, now = Date.now()) {
-  return new Date(Math.floor((now - days * DAY_MS) / MINUTE_MS) * MINUTE_MS).toISOString()
+// The reads each section needs (T188): a section asks for nothing else.
+const READS = {
+  all: ['summary', 'outliers', 'sessions', 'day', 'model', 'project', 'tool', 'previous'],
+  overview: ['summary', 'day', 'previous'],
+  breakdown: ['day', 'model', 'project', 'tool'],
+  sessions: ['outliers', 'sessions'],
 }
 
 /** The URL of every read the Usage page makes for one period + scope; `previous` is null for All time. */
@@ -158,12 +155,13 @@ function Widgets({ summary, day, previousRead, period }) {
           {ratio !== null && <span className="kpi-value">{percent(ratio)}</span>}
           <Progress ratio={ratio} label="Cache hit ratio" />
           <span className="kpi-note">cache read {fmt(summary.cache_read_input_tokens)}</span>
+          {promptOf(summary) > 0 && <span className="kpi-note">{`written to cache ${percent(summary.cache_creation_input_tokens / promptOf(summary))}`}</span>}
         </section>
       </div>
       <p className="footnote" data-testid="cost-footnote">
         API-equivalent cost is tokens times the API price table (price table {day.total.api_equivalent_cost.price_table_date}).
         It is not what a subscription pays.
-        {period.days !== null && ` Change is against the previous ${period.days} days.`}
+        {period.days !== null && ` Change is against the previous ${period.days === 1 ? "24 hours" : `${period.days} days`}.`}
       </p>
     </>
   )
@@ -320,12 +318,95 @@ function Outliers({ data }) {
   )
 }
 
-/** The period is app-wide (HUN-196): App owns it and the right rail reads it too. */
-export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgents = () => {}, onOpenWorkspaces, onOpenFirstRun, onClearScope, period = '7', onPeriodChange = () => {} }) {
+/** Plan limits (T188): every confirmed account's 5 h and 7 d bars, and the 24 h history of the same accounts beneath them. */
+function PlanLimitsCard({ refresh, history, now, onOpenAgents }) {
+  const { state, accounts } = usePlanAccounts(refresh)
+  return (
+    <section className="card" aria-labelledby="h-plan-limits">
+      <h2 id="h-plan-limits">Plan limits</h2>
+      {state.status === 'loading' && <p role="status" className="muted">Loading</p>}
+      {state.status === 'error' && <p className="muted">no data</p>}
+      {state.status === 'ready' &&
+        (accounts.length === 0 ? (
+          // T178 P1-1, kept by T188 (review P2-1): with no limits, the next step and its button, as Watch had them
+          <Empty action="Open Agents" onAction={onOpenAgents}>
+            {NO_LIMITS} Add the status-line line on Agents.
+          </Empty>
+        ) : (
+          <LimitList accounts={accounts} />
+        ))}
+      <p className="muted">Bars turn amber at 70%, red at 90%.</p>
+      {history.status === 'error' && <p className="muted">The 24 h history could not be read.</p>}
+      {history.status === 'ready' && history.data.accounts.length > 0 && (
+        <>
+          <h3 className="hosted-sub">Last 24 h</h3>
+          <Limits data={history.data} now={now} />
+        </>
+      )}
+    </section>
+  )
+}
+
+function MachineCard({ machine, now }) {
+  return (
+    <section className="card" aria-labelledby="h-machine">
+      <div className="card-head machine-head">
+        <h2 id="h-machine">This machine, last 24 h</h2>
+        <span className="muted">One sample a minute, kept in memory</span>
+      </div>
+      {machine.status === 'loading' && <p role="status" className="muted">Loading machine status</p>}
+      {machine.status === 'error' && <p role="alert" className="error">Could not load machine status: {machine.message}</p>}
+      {machine.data && <Machine data={machine.data} now={now} />}
+    </section>
+  )
+}
+
+/** Usage › Overview: key figures, plan limits, this machine, tokens by day, totals. */
+function Overview({ summary, day, previous, period, refresh, onOpenAgents }) {
+  const machine = useWatched('/api/machine')
+  const history = useWatched('/api/limits/history')
+  const now = newestSample(machine.data, history.data)
+  return (
+    <>
+      <Part label="key figures" reads={[summary, day]}>
+        {(s, d) => <Widgets summary={s} day={d} previousRead={previous} period={period} />}
+      </Part>
+      <PlanLimitsCard refresh={refresh} history={history} now={now} onOpenAgents={onOpenAgents} />
+      <MachineCard machine={machine} now={now} />
+      <Part label="tokens by day" reads={[day]}>{(d) => <Breakdown by="day" data={d} title="Tokens by day" />}</Part>
+      <Part label="totals" reads={[summary, day]}>{(s, d) => <Totals summary={s} total={d.total} />}</Part>
+    </>
+  )
+}
+
+/** Usage › Breakdown: by model (and the model with the lowest cache hit ratio), by project, by tool, you and agents. */
+function Breakdowns({ day, model, project, tool }) {
+  return (
+    <>
+      <div className="grid-2">
+        <Part label="usage by model" reads={[model]}>
+          {(d) => {
+            const lowest = lowestModel(d.groups)
+            return <Breakdown by="model" data={d} note={lowest && `Lowest: ${lowest.name} ${percent(lowest.ratio)}`} />
+          }}
+        </Part>
+        <Part label="usage by project" reads={[project]}>{(d) => <Breakdown by="project" data={d} />}</Part>
+      </div>
+      <Part label="usage by tool" reads={[tool]}>{(d) => <Breakdown by="tool" data={d} />}</Part>
+      <Part label="you and agents" reads={[day]}>{(d) => <WorkSplit day={d} />}</Part>
+    </>
+  )
+}
+
+/** The period is app-wide (HUN-196): App owns it. `section` (T188) shows one part of the page: 'overview' | 'breakdown' | 'sessions' (default 'all', the whole page). */
+export default function UsageView({ nested = false, section = 'all', scope = NO_SCOPE, options = null, onOpenAgents = () => {}, onOpenWorkspaces, onOpenFirstRun, onClearScope, period = '7', onPeriodChange = () => {} }) {
   const { workspace, account } = scope
   const days = PERIODS.find((p) => p.id === period).days
   // The URLs are worked out once per period + scope, so `since` stays the same while the answers come in.
-  const urls = useMemo(() => usageUrls(days, workspace, account), [days, workspace, account])
+  const urls = useMemo(() => {
+    const all = usageUrls(days, workspace, account)
+    return Object.fromEntries(Object.entries(all).map(([key, url]) => [key, READS[section].includes(key) ? url : null]))
+  }, [days, workspace, account, section])
   const summary = useGet(urls.summary)
   const day = useGet(urls.day)
   const model = useGet(urls.model)
@@ -334,14 +415,15 @@ export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgen
   const outliers = useGet(urls.outliers)
   const sessions = useGet(urls.sessions)
   const previous = useGet(urls.previous)
-  const nothingYet = [summary, day, model, project, tool, outliers, sessions].every((r) => r.status === 'loading')
+  const asked = [summary, day, model, project, tool, outliers, sessions].filter((r) => r.status !== 'none')
+  const nothingYet = asked.every((r) => r.status === 'loading')
 
   const selectedWorkspace = options?.workspaces.find((w) => w.name === workspace)
   const chosen = PERIODS.find((p) => p.id === period)
 
   return (
     <main className="usage">
-      <h1>Usage</h1>
+      <Title nested={nested}>Usage</Title>
       <p className="notice" role="note">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
@@ -377,6 +459,15 @@ export default function UsageView({ scope = NO_SCOPE, options = null, onOpenAgen
       {summary.status === 'ready' && summary.data.messages === 0 && <NoUsage scope={scope} onOpenFirstRun={onOpenFirstRun} onClearScope={onClearScope} />}
       {nothingYet ? (
         <Loading label="Loading usage" />
+      ) : section === 'overview' ? (
+        <Overview summary={summary} day={day} previous={previous} period={chosen} refresh={options} onOpenAgents={onOpenAgents} />
+      ) : section === 'breakdown' ? (
+        <Breakdowns day={day} model={model} project={project} tool={tool} />
+      ) : section === 'sessions' ? (
+        <>
+          <Part label="outlier sessions" reads={[outliers]}>{(d) => <Outliers data={d} />}</Part>
+          <Part label="sessions" reads={[sessions]}>{(d) => <Timeline data={d} />}</Part>
+        </>
       ) : (
         <>
           <Part label="key figures" reads={[summary, day]}>

@@ -1238,7 +1238,7 @@ describe('design', () => {
     render(<LiveView />)
     stream().emit('snapshot', snapshot([session('aaaaaaaa-1')]))
     expect(screen.getByRole('main')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Sessions' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'All sessions' })).toBeInTheDocument()
   })
 })
@@ -1398,5 +1398,52 @@ describe('your turn and the question text (T095, FR-108)', () => {
     expect(rule).toMatch(/overflow-wrap: anywhere/)
     expect(rule).toMatch(/min-width: 0/)
     expect(rule).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgb|hsl|white-space: nowrap/)
+  })
+})
+
+describe('the Sessions page strip (T188)', () => {
+  it('the page heading is Sessions, with the Live and Past toggle and no heading called Live', () => {
+    render(<LiveView />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Sessions' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Live' })).toBeNull()
+    expect(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('Show tool calls opens the calls of every session in the strip, newest first, each with its project; Hide closes them', () => {
+    render(<LiveView />)
+    stream().emit('snapshot', snapshot([session('aaaaaaaa-1'), session('bbbbbbbb-2', { project: 'beta' })]))
+    send(live('aaaaaaaa-1', { tool: 'Read' }))
+    send(live('bbbbbbbb-2', { tool: 'Grep' }))
+    send(live('aaaaaaaa-1', { tool: 'Bash' }))
+    const strip = screen.getByRole('region', { name: 'All sessions' })
+    const toggle = within(strip).getByRole('button', { name: 'Show tool calls' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(strip).queryByRole('list', { name: /Tool calls, newest first/ })).toBeNull()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveTextContent('Hide tool calls')
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const calls = [...within(strip).getByRole('list', { name: /Tool calls, newest first/ }).querySelectorAll('li')].map((li) => li.textContent)
+    expect(calls).toHaveLength(3)
+    expect(calls[0]).toContain('alpha') // the newest call: Bash of the first session
+    expect(calls[0]).toContain('Bash')
+    expect(calls[1]).toContain('beta')
+    expect(calls[1]).toContain('Grep')
+    expect(calls[2]).toContain('Read')
+    fireEvent.click(toggle)
+    expect(toggle).toHaveTextContent('Show tool calls')
+    expect(within(strip).queryByRole('list', { name: /Tool calls, newest first/ })).toBeNull()
+  })
+
+  it('with no call seen yet the strip says so', () => {
+    render(<LiveView />)
+    stream().emit('snapshot', snapshot([session('aaaaaaaa-1', { tool_calls: 7 })]))
+    fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }))
+    expect(screen.getByText('No tool calls seen since this page opened.')).toBeInTheDocument()
+  })
+
+  it('the list stays beside an open panel, and below it on a phone: the sessions.css rule shows the list at every width, and it holds only tokens', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/sessions.css'), 'utf8')
+    expect(css).toMatch(/main\.live \.live-split\[data-open\]:not\(\[data-term\]\) \.live-sessions \{ display: flex; \}/)
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)
   })
 })

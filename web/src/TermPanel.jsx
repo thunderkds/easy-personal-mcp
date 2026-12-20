@@ -4,6 +4,8 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState } from 'react'
 import { accountLabel, endedWords, isExited, readToken, stopTermSession } from './api.js'
 import { why } from './Composer.jsx'
+import { compact, fmt } from './format.js'
+import SessionName from './SessionName.jsx'
 import { folderName } from './SessionPanel.jsx'
 
 // The terminal panel of the Live view (T134, FR-136..FR-138, DDR-0009): the owner's own `claude` in a PTY, drawn with xterm. One WebSocket per open panel
@@ -37,8 +39,10 @@ export const popOutUrl = (id) => `/?term=${encodeURIComponent(id)}#${readToken()
  * read the list again (the session ended, or Stop was sent). `autoFocus`: move the focus to the heading when the panel opens. `onPoppedOut()`: the
  * terminal opened in its own window (T135), so Live closes this panel. `popped`: this panel is that window, so it has no Back and no Pop out.
  * `onOpenChanges({session, title})` (T137, FR-141): the Changes view of the session's folder, once the session has its Claude id.
+ * T188: `s` is the session's live row (its branch, tokens, tool calls and cost, and the owner's name), `onRenamed(id, name)` takes the answer of Rename. The panel
+ * has detail tabs like the chat panel's: Terminal, and Changed files once the session has its Claude id.
  */
-export default function TermPanel({ term, onBack, onChanged, onPoppedOut, onOpenChanges, autoFocus = false, popped = false }) {
+export default function TermPanel({ term, s = null, onBack, onChanged, onPoppedOut, onOpenChanges, onRenamed, autoFocus = false, popped = false }) {
   const { id } = term
   const panel = useRef(null)
   const box = useRef(null)
@@ -55,6 +59,7 @@ export default function TermPanel({ term, onBack, onChanged, onPoppedOut, onOpen
   const [stopBusy, setStopBusy] = useState(false)
   const [error, setError] = useState('')
   const [popError, setPopError] = useState('')
+  const [tab, setTab] = useState('terminal')
   const [expanded, setExpanded] = useState(false) // Expand (T135): the panel covers the whole app window until pressed again
   const ended = exit !== null || isExited(term)
   const code = exit ? exit.code : term.code
@@ -206,7 +211,10 @@ export default function TermPanel({ term, onBack, onChanged, onPoppedOut, onOpen
   }
 
   const project = folderName(term.repo) || 'terminal'
-  const title = `${project} · ${String(id).slice(0, 8)}`
+  const sessionId = typeof term.session_id === 'string' ? term.session_id : null
+  const title = s?.name || `${project} · ${String(id).slice(0, 8)}`
+  const canChanges = Boolean(onOpenChanges && sessionId)
+  const stats = s && !s.appOnly ? `${compact(s.tokens_in + s.tokens_out)} · ${fmt(s.tool_calls)} · ${s.unpriced && s.cost === 0 ? 'unknown price' : `$${s.cost.toFixed(2)}`}` : null
   const live = link === 'open' && !ended
   const status = ended ? endedWords(code) : stopSent ? 'Stopping' : link === 'connecting' ? 'Connecting' : link === 'lost' ? 'Not attached' : 'Running'
   return (
@@ -222,12 +230,27 @@ export default function TermPanel({ term, onBack, onChanged, onPoppedOut, onOpen
             {title}
           </h2>
           <p className="term-meta">
+            <span className="lbl">Account</span>
             <span>{accountLabel(term.account)}</span>
+            <span className="lbl">Folder</span>
             <span className="mono" title={term.repo}>
               {term.repo}
             </span>
+            {s?.branch && (
+              <>
+                <span className="lbl">Branch</span>
+                <span className="mono">{s.branch}</span>
+              </>
+            )}
+            {stats && (
+              <>
+                <span className="lbl">Tokens · tools · cost</span>
+                <span className="mono">{stats}</span>
+              </>
+            )}
           </p>
         </div>
+        {!popped && sessionId && onRenamed && <SessionName id={sessionId} name={s?.name ?? null} title={title} onSaved={(name) => onRenamed(sessionId, name)} />}
         <p role="status" className="session-state" data-state={ended || link === 'lost' ? 'ended' : 'working'}>
           {status}
         </p>
@@ -240,11 +263,6 @@ export default function TermPanel({ term, onBack, onChanged, onPoppedOut, onOpen
           {!popped && (
             <button type="button" onClick={popOut} title="Open this terminal in a separate window. The session keeps running when that window closes.">
               Pop out
-            </button>
-          )}
-          {onOpenChanges && typeof term.session_id === 'string' && (
-            <button type="button" onClick={() => onOpenChanges({ session: term.session_id, title })}>
-              Changes
             </button>
           )}
           {!ended && (
@@ -269,14 +287,33 @@ export default function TermPanel({ term, onBack, onChanged, onPoppedOut, onOpen
           {error || popError}
         </p>
       )}
-      <div role="group" aria-label="Terminal" className="term-box" ref={box} />
-      <div role="group" aria-label="Terminal keys" className="term-keys">
-        {KEYS.map(([name, label, sequence]) => (
-          <button key={name} type="button" aria-label={name} disabled={!live} onClick={() => press(sequence)}>
-            {label}
-          </button>
-        ))}
+      {canChanges && (
+        <div className="periods sess-tabs" role="group" aria-label="Session detail">
+          {[['terminal', 'Terminal'], ['files', 'Changed files']].map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="term-pane" hidden={tab !== 'terminal'}>
+        <div role="group" aria-label="Terminal" className="term-box" ref={box} />
+        <div role="group" aria-label="Terminal keys" className="term-keys">
+          {KEYS.map(([name, label, sequence]) => (
+            <button key={name} type="button" aria-label={name} disabled={!live} onClick={() => press(sequence)}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
+      {canChanges && (
+        <div className="sess-pane" hidden={tab !== 'files'}>
+          <p className="muted">The files this session changed are shown in Changes.</p>
+          <button type="button" className="chat-changes" onClick={() => onOpenChanges({ session: sessionId, title })}>
+            Open in Changes
+          </button>
+        </div>
+      )}
     </section>
   )
 }

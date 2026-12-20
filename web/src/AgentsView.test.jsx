@@ -36,10 +36,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Agents view', () => {
-  it('is reachable from the nav as an Agents tab', async () => {
+  it('is reachable from the nav as Setup, then the Accounts tab', async () => {
     stub()
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Agents' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Setup' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Accounts' }))
     expect(await screen.findByRole('heading', { name: 'Agents' })).toBeInTheDocument()
   })
 

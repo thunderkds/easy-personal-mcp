@@ -4,6 +4,7 @@ import { ago, localTime } from './format.js'
 import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
 import JobEditor, { DAYS, PRESETS } from './JobEditor.jsx'
+import { Title } from './Hosted.jsx'
 
 const NO_DATA = {
   systemd: 'systemd timers: no data (no systemctl or no user session)',
@@ -308,11 +309,11 @@ function Jobs({ loaded }) {
 }
 
 /** `// work` › Scheduled: the jobs the app made (T173, with T172's routes) and, read-only, agent timers and cron lines made elsewhere. Only a foreign command's first word is ever shown. */
-export default function JobsView() {
+export default function JobsView({ nested = false }) {
   const state = useLoad(() => getJson('/api/jobs'))
   return (
     <main className="jobs">
-      <h1>Scheduled jobs</h1>
+      <Title nested={nested}>Scheduled jobs</Title>
       {state.status === 'loading' && <Loading label="Loading scheduled jobs" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

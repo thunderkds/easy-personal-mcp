@@ -7,6 +7,7 @@ import { NO_SCOPE } from './Scope.jsx'
 import { folderName } from './SessionPanel.jsx'
 import { useLoad } from './useLoad.js'
 import './changes.css'
+import { Title } from './Hosted.jsx'
 
 const MODES = [
   ['uncommitted', 'Uncommitted'],
@@ -382,7 +383,7 @@ function Repo({ source, round }) {
  * `// work` › Changes (T137, FR-141): the git changes of one repository, view only. The content is shown, never kept: it
  * lives in this view's state and goes when the view does. `changesTarget` (`{session, title}`): Live asked for a session's folder.
  */
-export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = null, onOpenWorkspaces, onClearScope }) {
+export default function ChangesView({ nested = false, scope = NO_SCOPE, changesTarget: target = null, onOpenWorkspaces, onClearScope }) {
   const workspaces = useLoad(() => getJson('/api/workspaces'))
   const [chosen, setChosen] = useState(target ? SESSION : null)
   const [round, setRound] = useState(0) // Refresh reads everything again
@@ -394,7 +395,7 @@ export default function ChangesView({ scope = NO_SCOPE, changesTarget: target = 
   const scopedOut = Boolean(scope.workspace) && workspaces.status === 'ready' && repoChoices(workspaces.data.workspaces, NO_SCOPE).length > 0
   return (
     <main className="changes">
-      <h1>Changes</h1>
+      <Title nested={nested}>Changes</Title>
       {workspaces.status === 'error' && !session && (
         <p role="alert" className="error">
           {workspaces.message}

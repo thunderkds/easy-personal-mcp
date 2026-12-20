@@ -66,11 +66,12 @@ describe('Workspaces: New session', () => {
     vi.stubGlobal('fetch', both(appServer(), workspaceOverrides({ workspaces: { workspaces: [{ id: 2, name: 'company', is_orphan: false, repos: ['/work/company', '/work/company-web'] }, { id: 3, name: 'home', is_orphan: false, repos: ['/home/o/notes'] }] } })))
     render(<App />)
     const nav = screen.getByRole('navigation', { name: 'Views' })
-    fireEvent.click(within(nav).getByRole('button', { name: 'Workspaces' }))
+    fireEvent.click(within(nav).getByRole('button', { name: 'Setup' })) // T188: Workspaces is a tab of Setup
+    fireEvent.click(within(screen.getByRole('group', { name: 'Setup view' })).getByRole('button', { name: 'Workspaces' }))
     const home = await screen.findByRole('region', { name: 'home' })
     fireEvent.click(within(home).getByRole('button', { name: 'New session' }))
-    expect(await screen.findByRole('heading', { name: 'Live' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: 'Sessions' })).toHaveAttribute('aria-current', 'page')
     expect(within(nav).queryByRole('button', { name: 'App sessions' })).toBeNull()
     expect(await screen.findByLabelText('Repo')).toHaveDisplayValue('/home/o/notes')
   })
@@ -81,8 +82,8 @@ describe('Workspaces: New session', () => {
     render(<App />)
     const nav = screen.getByRole('navigation', { name: 'Views' })
     expect(within(nav).queryByRole('button', { name: 'App sessions' })).toBeNull()
-    expect(await screen.findByRole('heading', { name: 'Live' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByRole('heading', { name: 'Sessions' })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: 'Sessions' })).toHaveAttribute('aria-current', 'page')
     expect(window.location.search).toBe('') // read once and removed, like ?live
     expect(window.location.hash).toBe('#secret-token')
     expect(screen.queryByLabelText('Repo')).toBeNull() // no form unless asked for
@@ -95,7 +96,7 @@ describe('Live: New session (T128, FR-133)', () => {
   const company = { workspaces: { workspaces: [{ id: 2, name: 'company', is_orphan: false, repos: ['/work/company'] }] } }
   const goLive = async () => {
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Live' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Sessions' }))
     return screen.findByRole('button', { name: 'New session' })
   }
   const fillAndStart = async (text) => {
@@ -112,7 +113,7 @@ describe('Live: New session (T128, FR-133)', () => {
     fireEvent.click(button)
     expect(await screen.findByRole('heading', { name: 'New session' })).toBeInTheDocument()
     expect(screen.getByLabelText('First prompt')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Live' })).toBeInTheDocument() // still in Live
+    expect(screen.getByRole('heading', { name: 'Sessions' })).toBeInTheDocument() // still in Live
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(button).toBeDisabled() // one form at a time
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -169,8 +170,8 @@ describe('Live: New session (T128, FR-133)', () => {
   it('no button on a server that has no app sessions', async () => {
     vi.stubGlobal('fetch', both(appServer({ list: null })))
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Live' }))
-    await screen.findByRole('heading', { name: 'Live' })
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Sessions' }))
+    await screen.findByRole('heading', { name: 'Sessions' })
     await waitFor(() => expect(fetch.calls.length).toBeGreaterThan(0))
     expect(screen.queryByRole('button', { name: 'New session' })).toBeNull()
   })
@@ -279,12 +280,10 @@ describe('Live: Resume in app and Fork in app', () => {
   const ago = (seconds) => new Date(Date.now() - seconds * 1000).toISOString()
   const FORK = 'The open window does not see a fork: it becomes a new session.'
   const li = (id) => screen.getByText(id.slice(0, 8), { selector: '.live-id' }).closest('li')
-  /** The buttons are in the session's panel: the row is opened first. */
+  /** The buttons are in the session's panel (T188: always shown, no Details): the row is opened first. */
   const panelOf = (id) => {
     const row = li(id).querySelector('button.live-row')
     if (row.getAttribute('aria-expanded') !== 'true') fireEvent.click(row)
-    const details = screen.getByRole('button', { name: 'Details' }) // T153: Resume and Fork are there
-    if (details.getAttribute('aria-expanded') !== 'true') fireEvent.click(details)
     return within(document.getElementById('live-panel'))
   }
 
@@ -381,14 +380,14 @@ describe('Live: Resume in app and Fork in app', () => {
     vi.stubGlobal('fetch', both(server))
     render(<App />)
     const nav = screen.getByRole('navigation', { name: 'Views' })
-    fireEvent.click(within(nav).getByRole('button', { name: 'Live' }))
+    fireEvent.click(within(nav).getByRole('button', { name: 'Sessions' }))
     await waitFor(() => expect(stream()).toBeDefined())
     stream().emit('snapshot', snapshot([row('99999999-terminal', { last_ts: ago(300), project: 'alpha' })]))
     fireEvent.click(document.getElementById('live-row-99999999-terminal'))
     openDetails()
     fireEvent.click(await screen.findByRole('button', { name: 'Resume in app' }))
     expect(await screen.findByRole('heading', { name: 'Resume session' })).toBeInTheDocument()
-    expect(within(nav).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-current', 'page')
+    expect(within(nav).getByRole('button', { name: 'Sessions' })).toHaveAttribute('aria-current', 'page')
     expect(within(screen.getByRole('group', { name: 'Session form' })).getByText('99999999')).toBeInTheDocument()
     expect(screen.queryByLabelText('Repo')).toBeNull()
     fireEvent.change(screen.getByLabelText('First prompt'), { target: { value: 'carry on' } })
@@ -402,7 +401,7 @@ describe('Live: Resume in app and Fork in app', () => {
   it('in the app: Fork in app opens the Fork form with the note', async () => {
     vi.stubGlobal('fetch', both(appServer()))
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Live' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Sessions' }))
     await waitFor(() => expect(stream()).toBeDefined())
     stream().emit('snapshot', snapshot([row('88888888-terminal', { last_ts: ago(10) })]))
     fireEvent.click(document.getElementById('live-row-88888888-terminal'))
@@ -435,7 +434,8 @@ describe('Workspaces: Continue in app', () => {
     vi.stubGlobal('fetch', both(server, workspaceOverrides({ workspaces: { workspaces: [{ id: 2, name: 'company', is_orphan: false, repos: ['/work/company', '/work/company-web'] }] } })))
     render(<App />)
     const nav = screen.getByRole('navigation', { name: 'Views' })
-    fireEvent.click(within(nav).getByRole('button', { name: 'Workspaces' }))
+    fireEvent.click(within(nav).getByRole('button', { name: 'Setup' })) // T188: Workspaces is a tab of Setup
+    fireEvent.click(within(screen.getByRole('group', { name: 'Setup view' })).getByRole('button', { name: 'Workspaces' }))
     const company = await screen.findByRole('region', { name: 'company' })
     fireEvent.click(within(company).getByRole('button', { name: 'Continue in app: /work/company-web' }))
     expect(await screen.findByRole('heading', { name: 'Continue session' })).toBeInTheDocument()

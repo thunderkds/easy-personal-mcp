@@ -472,10 +472,9 @@ describe('T157: the name "Brain chat" (criteria 9, 10)', () => {
     expect(title()).toBe('home cccccccc')
   })
 
-  it('Details still has the project and the session id', async () => {
+  it('the facts still have the project and the session id (T188: always shown)', async () => {
     await open([workRow(), chatRow()])
     fireEvent.click(rowOf(CHAT))
-    fireEvent.click(within(panelEl()).getByRole('button', { name: 'Details' }))
     expect(within(panelEl()).getByText('Project', { selector: 'dt' }).nextSibling).toHaveTextContent('home')
     expect(within(panelEl()).getByText('Session', { selector: 'dt' }).nextSibling).toHaveTextContent(CHAT)
   })

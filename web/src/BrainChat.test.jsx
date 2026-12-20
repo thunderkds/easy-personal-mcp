@@ -78,7 +78,7 @@ describe('criterion 1: the Live chat frame and its parts', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toHaveClass('box-send')
     const parts = [...chat().children].map((el) => el.className)
     expect(parts.at(-1)).toContain('composer')
-    expect(parts.indexOf('chat-log')).toBeLessThan(parts.findIndex((c) => c.includes('session-prompts')))
+    expect(parts.indexOf('chat-log')).toBeLessThan(parts.findIndex((c) => c.includes('composer')))
   })
 
   it('opens at its end, the newest request, and a read keeps it there; a log scrolled up stays where it is', async () => {
@@ -109,33 +109,36 @@ describe('criterion 1: the Live chat frame and its parts', () => {
 })
 
 describe('criteria 2 and 3: question cards in the chat keep their rules', () => {
-  it('stand in the chat, above the box, with their options as easy-brain words them and no other button', async () => {
+  it('stand in the card Asks you beside the chat, with their options as easy-brain words them and no other button', async () => {
     await show(brain({ questions: asked(question()) }))
-    const cards = chat().querySelector('.session-prompts')
+    const cards = document.querySelector('.brain-right')
     expect(cards).toContainElement(document.querySelector('.brain-needs'))
+    expect(chat()).not.toContainElement(document.querySelector('.brain-needs')) // T188: not under the log any more
     const card = within(cards).getByRole('listitem', { name: /^Q7 / })
     expect(within(card).getAllByRole('button').map((b) => b.textContent)).toEqual(['Merge it after review and verify', 'Wait', 'Other answer'])
     expect(screen.queryAllByRole('button', { name: /merge/i }).map((b) => b.textContent)).toEqual(['Merge it after review and verify'])
   })
 
-  it('one for the owner to do by hand has no button, also in the chat', async () => {
+  it('one for the owner to do by hand has no button, and is marked owner only', async () => {
     await show(brain({ questions: asked(question({ owner_only: true, question: 'Change the hooks?' })) }))
-    const card = within(chat()).getByRole('listitem', { name: /^Q7 / })
+    const card = within(document.querySelector('.brain-right')).getByRole('listitem', { name: /^Q7 / })
     expect(within(card).queryAllByRole('button')).toEqual([])
+    expect(card).toHaveTextContent('owner only')
   })
 })
 
 describe('criterion 4: one header with the controls', () => {
-  it('holds the switch, the chat, the Needs me count and the way to windows and the last report; no tiles', async () => {
+  it('the title row holds the state line and the switch; the chat process and the ways to the parts stand under the columns; no tiles', async () => {
     await show(brain({ questions: asked(question(), question({ id: 'Q8' })) }))
+    const title = document.querySelector('.brain-head')
+    expect(title).toHaveTextContent('● brain on · loop running · slots 2 in use') // T188: no file tells the number of slots in all
+    expect(within(title).getByRole('button', { name: 'Pause' })).toBeInTheDocument()
     const head = screen.getByRole('region', { name: 'Brain' })
     expect(head).toHaveClass('card', 'brain-status')
-    expect(within(head).getByText('Brain: ON')).toBeInTheDocument()
-    expect(within(head).getByRole('button', { name: 'Pause' })).toBeInTheDocument()
     expect(within(head).getByText('Chat: not running')).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Start chat' })).toBeInTheDocument()
     expect(within(head).getByRole('button', { name: 'Needs me: 2' })).toBeInTheDocument()
-    expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual(['Pause', 'Start chat', 'Needs me: 2', 'Report and windows'])
+    expect(within(head).getAllByRole('button').map((b) => b.textContent)).toEqual(['Start chat', 'Needs me: 2', 'Report and windows'])
     expect(screen.getByRole('region', { name: 'Windows' })).toHaveTextContent('Loop running · last turn 3 min ago') // the loop beside the windows it runs
     expect(screen.queryByRole('region', { name: 'Loop' })).toBeNull()
     expect(screen.queryByRole('region', { name: 'Waiting for you' })).toBeNull()
@@ -176,62 +179,58 @@ describe('criterion 5: the typed text survives a refresh and an error', () => {
 })
 
 describe('criterion 6: 375 px and 1280 px', () => {
-  it('the first screen is the title, the header and the chat, in that order; the rest comes after it', async () => {
+  it('the first screen is the title row, then two columns: the chat, and what waits for the owner; the rest comes after it', async () => {
     await show(brain({ questions: asked(question()) }))
     const first = document.querySelector('main.brain > .brain-first')
-    expect([...first.children].map((el) => el.className.split(' ').find((c) => c.startsWith('brain-')))).toEqual(['brain-head', 'brain-status', 'brain-chat'])
-    expect(first.nextElementSibling).toBe(screen.getByRole('region', { name: 'Needs me' }))
+    expect([...first.children].map((el) => el.className.split(' ').find((c) => c.startsWith('brain-')))).toEqual(['brain-head', 'brain-cols'])
+    const [left, right] = document.querySelector('.brain-cols').children
+    expect(left).toContainElement(chat())
+    expect(within(right).getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['Asks you (1)', 'Windows (2 in use)', 'Ready tickets'])
+    expect(first.nextElementSibling).toBe(screen.getByRole('region', { name: 'Brain' })) // the chat process row, then Needs me
+    expect(first.nextElementSibling.nextElementSibling).toBe(screen.getByRole('region', { name: 'Needs me' }))
     expect(screen.queryByRole('button', { name: 'Write to the brain' })).toBeNull() // the box is in view: no way to it is needed
   })
 
-  it('the first screen is exactly the window under the top bar, the chat takes what the header leaves, and only its log scrolls', () => {
-    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{[^}]*display: flex;[^}]*flex-direction: column;[^}]*min-height: calc\(100dvh - var\(--header-height\)/)
-    expect(css).toMatch(/\.brain-first:has\(\.brain-chat\) \{ min-height: calc\(100dvh - 8\.5rem - var\(--space-4\) - var\(--space-3\)\)/) // the phone's top bar has two lines, the page its padding
-    expect(css).not.toMatch(/\.brain-first:has\(\.brain-chat\) \{[^}]*[^-]height: calc/) // a fixed height made a narrow phone run over Needs me (rig, 320 px)
-    expect(css).toMatch(/\.brain-chat \{[^}]*flex: 1 1 0;[^}]*min-height: [^;]*rem/)
-    expect(css).not.toMatch(/\.brain-chat \{[^}]*height: calc/) // its height is what the header leaves, never a second guess of it
-    expect(css).toMatch(/\.brain-chat \.session-log \{[^}]*flex: 1 1 0;[^}]*min-height: [^;]*;[^}]*max-height: none;[^}]*overflow-y: auto/)
+  it('the two columns wrap into one when the room is short, the log scrolls inside its card, and nothing is sticky', () => {
+    expect(css).toMatch(/\.brain-cols \{[^}]*display: flex;[^}]*flex-wrap: wrap;/)
+    expect(css).toMatch(/\.brain-left \{ flex: 2 1 28rem; \}/)
+    expect(css).toMatch(/\.brain-right \{ flex: 1 1 20rem;/)
+    expect(css).toMatch(/\.brain-chat \.session-log \{[^}]*max-height: 35rem;[^}]*overflow-y: auto/)
     expect(css).not.toMatch(/\.brain-chat \.composer \{[^}]*position: sticky/) // a box over the log hid its newest text (rig, T171)
+    expect(css).not.toMatch(/\.brain-first:has/) // the old first screen that filled the window
   })
 
-  it('on a phone an open question goes first, as in Live: its cards get room and the log gives it up', () => {
+  it('on a phone the title row, the log and the command list use the whole width', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 767px) { /* the top bar has two lines'))
-    expect(phone).toMatch(/\.brain-chat\.brain-asks \.chat-log \{ min-height: 0; \}/)
-    expect(phone).toMatch(/\.brain-chat \.session-prompts \{ max-height: 45%; \}/)
-    expect(phone).toMatch(/main \.brain-chat \{[^}]*padding: 0;[^}]*border: 0;/) // no frame: its room goes to the cards
+    expect(phone).toMatch(/\.brain-head > \.brain-control \{ flex: 1 1 100%; \}/)
+    expect(phone).toMatch(/\.brain-cmds \{ width: 100%; \}/)
+    expect(phone).toMatch(/\.brain-chat \.session-log \{ max-height: 28rem;/)
     expect(phone).not.toMatch(/\.brain-far \{ display: none/) // the way to the report and windows stays on a phone
   })
 
-  it('the chat says when a question waits, and only then do the cards come first', async () => {
+  it('the question cards are in the right column whether or not one waits, never in the chat', async () => {
     await show(brain({ questions: asked(question({ state: 'answered' })) }))
-    expect(chat()).not.toHaveClass('brain-asks') // "Questions 0" and its notes never take the log's room
+    expect(chat().querySelector('.brain-needs')).toBeNull()
     cleanup()
     await show(brain({ questions: asked(question()) }))
-    expect(chat()).toHaveClass('brain-asks')
-    expect(css).toMatch(/\.brain-chat\.brain-asks \.chat-log \{ min-height: 4rem; \}/) // a laptop: the cards get a floor, the log keeps one
-    expect(css).toMatch(/\.brain-chat\.brain-asks \.session-prompts \{ min-height: 8rem; \}/)
-    expect(css).not.toMatch(/:has\(\.session-prompts:not\(:empty\)\)/) // NeedsYou always draws its card: that never told
+    expect(document.querySelector('.brain-right .brain-needs')).not.toBeNull()
+    expect(chat().querySelector('.session-prompts')).toBeNull()
   })
 
-  it('a phone header keeps its ways in one row; a long count wraps inside its button', () => {
+  it('a phone keeps the ways to the parts in one row; a long count wraps inside its button', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 767px) { /* the top bar has two lines'))
     expect(phone).toMatch(/main \.brain-links \{[^}]*flex-wrap: nowrap;/) // `main`: a plain `.brain-links` loses to app.css's `.actions` (fourth review)
     expect(phone).toMatch(/\.brain-links button \{[^}]*white-space: normal;/)
   })
 })
 
-describe('a Needs me item for a question brings its card into view in the cards area', () => {
-  it('scrolls the cards area itself to the card, then that area into view', async () => {
+describe('a Needs me item for a question brings its card into view', () => {
+  it('scrolls the card into view and gives it the focus', async () => {
     Element.prototype.scrollIntoView = vi.fn()
     await show(brain({ questions: asked(question({ id: 'Q1' }), question({ id: 'Q2', since: minutesAgo(1) })) }))
-    const area = chat().querySelector('.session-prompts')
-    const card = [...area.querySelectorAll('.brain-question')].at(-1)
-    area.getBoundingClientRect = () => ({ top: 400, bottom: 520 })
-    card.getBoundingClientRect = () => ({ top: 700, bottom: 900 })
-    area.scrollTop = 0
+    const card = [...document.querySelectorAll('.brain-question')].at(-1)
     await act(async () => fireEvent.click(screen.getByRole('region', { name: 'Needs me' }).querySelectorAll('li button')[1])) // the items stand in the order of the cards
-    expect(area.scrollTop).toBe(300) // the card's top at the area's top
-    expect(Element.prototype.scrollIntoView.mock.contexts).toContain(area)
+    expect(Element.prototype.scrollIntoView.mock.contexts).toContain(card)
     expect(card).toHaveFocus()
   })
 
@@ -260,9 +259,9 @@ describe('the UX scan rows', () => {
   it('UX-21: one name for the waiting list, and the on/off state once', async () => {
     await show(brain({ questions: asked(question()) }))
     expect(screen.queryByRole('heading', { name: /^Needs you/ })).toBeNull()
-    expect(screen.getByRole('heading', { name: /^Questions/ })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /^Asks you/ })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Needs me' })).toBeInTheDocument()
-    expect(screen.getAllByText(/^Brain: ON$/)).toHaveLength(1)
+    expect(screen.getAllByText(/^\s*brain on/)).toHaveLength(1)
   })
 
   it('UX-07: not set up names the install step', async () => {
@@ -322,11 +321,11 @@ describe('T187: the chat is one timeline by time', () => {
     expect(item('answer R2')).toHaveTextContent('time not known')
   })
 
-  it('an open question stands in the timeline and its card with the options stays above the box', async () => {
+  it('an open question stands in the timeline and its card with the options stands in Asks you', async () => {
     await show(brain({ questions: asked(question({ since: minutesAgo(1) })) }))
-    expect(item('question Q7')).toHaveTextContent('Answer it below')
+    expect(item('question Q7')).toHaveTextContent('Answer it in Asks you')
     expect(within(item('question Q7')).queryAllByRole('button')).toEqual([])
-    expect(within(chat().querySelector('.session-prompts')).getByRole('listitem', { name: /^Q7 / })).toBeInTheDocument()
+    expect(within(document.querySelector('.brain-right')).getByRole('listitem', { name: /^Q7 / })).toBeInTheDocument()
   })
 })
 

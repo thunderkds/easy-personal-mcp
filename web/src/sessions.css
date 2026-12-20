@@ -1,0 +1,58 @@
+/* The Sessions page (T188), after the approved prototype: the totals strip with its tool calls, the list and the open panel side by side (stacked on a phone),
+   the panel's facts, controls and detail tabs. Tokens only: no color literal here (oneLook.test.jsx). It comes after appsession.css, so equal rules win from here. */
+
+/* The strip: the heading, the toggle for the tool calls, the totals, then the calls */
+.sess-strip-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); min-width: 0; }
+.sess-strip-head h2 { flex: 1 1 auto; min-width: 0; }
+#live-tool-calls { min-width: 0; padding-top: var(--space-2); border-top: 1px solid var(--color-divider); }
+
+/* The list and the panel: the list stays beside the open panel (below it on a phone); a terminal keeps the whole width, as before */
+main.live .live-split[data-open]:not([data-term]) .live-sessions { display: flex; }
+main.live .live-split[data-open]:not([data-term]) { align-items: start; }
+
+/* The panel, top to bottom */
+.card.sess-panel { gap: var(--space-3); }
+.sess-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-width: 0; }
+.sess-head > button { flex: none; }
+.sess-head .session-back { align-items: center; justify-content: center; width: 36px; padding: 0; border: 0; }
+.sess-head .session-rename { flex: 1 1 100%; }
+.sess-head .sess-title { flex: 1 1 8rem; font-family: var(--font-sans); font-size: var(--fs-h2); font-weight: 600; outline-offset: 2px; }
+.sess-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-1); margin: 0; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-label); overflow-wrap: anywhere; }
+.sess-status .session-state { font-family: var(--font-mono); font-size: var(--fs-label); }
+.session-facts.sess-facts { grid-template-columns: max-content minmax(0, 1fr); }
+@container live (min-width: 56rem) {
+  .session-facts.sess-facts { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); column-gap: var(--space-5); }
+}
+.sess-context { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.sess-meter { display: block; height: 6px; overflow: hidden; border-radius: var(--radius-bar); background: var(--color-track); }
+.sess-meter > span { display: block; height: 100%; border-radius: var(--radius-bar); background: var(--color-accent); }
+.sess-meter[data-high] > span { background: var(--color-red); }
+.sess-controls { align-items: center; }
+.sess-controls select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; }
+main .sess-controls button.box-interrupt { margin-left: 0; }
+.sess-controls .box-interrupt svg { display: none; }
+.sess-controls > [role='alert'], .sess-controls > .steer-bypass { flex: 1 0 100%; }
+.sess-tabs { align-self: flex-start; }
+.sess-pane { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.sess-pane[hidden], .term-pane[hidden] { display: none; }
+.term-pane:not([hidden]) { display: contents; } /* the terminal box and its keys stay children of the panel's own layout */
+.sess-pane .changed-files { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.sess-pane .changed-files > li { padding-block: var(--space-1); border-top: 1px solid var(--color-divider); }
+.sess-pane > button { align-self: flex-start; }
+.sess-pane .session-log { max-height: 60vh; }
+
+/* The terminal panel's facts: label and value pairs on one wrapping line, no dots between them */
+.term-panel .term-meta { flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); white-space: normal; }
+.term-panel .term-meta span + span::before { content: none; }
+.term-panel .term-meta .lbl { font-family: var(--font-mono); font-size: var(--fs-label); color: var(--color-faint); }
+.term-panel .term-meta span.lbl:not(:first-child) { margin-left: var(--space-2); }
+.term-panel .term-meta > span:not(.lbl) { flex: 0 1 auto; overflow-wrap: anywhere; }
+
+/* Past: its filters wrap at any width, and a row never pushes the page wider */
+.past .live-filters { flex-wrap: wrap; min-width: 0; }
+.past .live-filters > * { min-width: 0; }
+
+/* On a phone the box stays at the bottom of the panel while the conversation scrolls by (T121 round 2, N7), now that the box is in the Conversation pane */
+@media (max-width: 767px) {
+  .sess-pane > .composer { position: sticky; bottom: 0; z-index: 1; margin-inline: calc(-1 * var(--space-5)); margin-bottom: calc(-1 * var(--space-5)); padding: var(--space-3) var(--space-5) var(--space-5); background: var(--color-bg); border-top: 1px solid var(--color-border); }
+}

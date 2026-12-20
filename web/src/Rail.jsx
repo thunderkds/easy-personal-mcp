@@ -1,7 +1,7 @@
 import { getJson } from './api.js'
 import { limitTone, NO_LIMITS, percent, until } from './format.js'
 import { scopeQuery } from './Scope.jsx'
-import { PERIODS, sinceOf } from './UsageView.jsx'
+import { PERIODS, sinceOf } from './period.js'
 import { useLoad } from './useLoad.js'
 import { Progress, Ring } from './Widgets.jsx'
 
@@ -24,10 +24,10 @@ function Card({ title, state, children }) {
 
 const MIN_MESSAGES = 20 // a model needs this many messages in the period to count for "Lowest"
 const MIN_MODELS = 2
-const promptOf = (row) => row.input_tokens + row.cache_creation_input_tokens + row.cache_read_input_tokens
+export const promptOf = (row) => row.input_tokens + row.cache_creation_input_tokens + row.cache_read_input_tokens
 
 /** The model with the lowest cache hit ratio among those with enough messages, or null with fewer than two such models. */
-function lowestModel(groups) {
+export function lowestModel(groups) {
   const rated = groups
     .filter((g) => g.key !== '(unknown)' && g.messages >= MIN_MESSAGES && promptOf(g) > 0)
     .map((g) => ({ name: g.key, ratio: g.cache_read_input_tokens / promptOf(g) }))
@@ -84,7 +84,7 @@ function NextActions({ scope, onOpenPlan }) {
   )
 }
 
-function Window({ name, label, window }) {
+export function Window({ name, label, window }) {
   if (!hasPct(window)) return null
   const pct = Math.round(window.used_percentage)
   const reset = until(window.resets_at)
@@ -99,32 +99,41 @@ function Window({ name, label, window }) {
   )
 }
 
-function PlanLimits({ refresh }) {
+/** The confirmed Claude accounts that have a plan-limit reading, from `/api/accounts?by=account`: the read state and the list. */
+export function usePlanAccounts(refresh) {
   const state = useLoad(() => getJson('/api/accounts?by=account'), [refresh])
   const accounts =
     state.status === 'ready'
       ? state.data.accounts.filter((a) => a.provider === 'claude' && a.status === 'confirmed' && a.status_line?.limits && [a.status_line.limits.five_hour, a.status_line.limits.seven_day].some(hasPct))
       : []
+  return { state, accounts }
+}
+
+/** One entry per account: its name, then the 5h and 7d bars (amber from 70%, red from 90%) with their reset. */
+export function LimitList({ accounts }) {
+  return (
+    <ul className="rail-list">
+      {accounts.map((a) => {
+        const name = a.label || a.folder
+        return (
+          <li key={a.id}>
+            <span className="rail-name" title={name}>
+              {name}
+            </span>
+            <Window name="5h" label={name} window={a.status_line.limits.five_hour} />
+            <Window name="7d" label={name} window={a.status_line.limits.seven_day} />
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function PlanLimits({ refresh }) {
+  const { state, accounts } = usePlanAccounts(refresh)
   return (
     <Card title="Plan limits" state={state}>
-      {accounts.length === 0 ? (
-        <p className="muted">{NO_LIMITS}</p>
-      ) : (
-        <ul className="rail-list">
-          {accounts.map((a) => {
-            const name = a.label || a.folder
-            return (
-              <li key={a.id}>
-                <span className="rail-name" title={name}>
-                  {name}
-                </span>
-                <Window name="5h" label={name} window={a.status_line.limits.five_hour} />
-                <Window name="7d" label={name} window={a.status_line.limits.seven_day} />
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      {accounts.length === 0 ? <p className="muted">{NO_LIMITS}</p> : <LimitList accounts={accounts} />}
       <p className="muted">Bars turn amber at 70%.</p>
     </Card>
   )

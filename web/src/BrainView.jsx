@@ -1,15 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { addBrainRequest, answerBrainQuestion, brainNext, brainRecords, brainSettings, getJson, runBrain, runBrainChat, runBrainWindow, turnBrain } from './api.js'
 import { ChatLog } from './ChatFrame.jsx'
-import { ago, localTime } from './format.js'
+import { HINTS, headLine, helpParts, matching, named as shown, nextParts, parse, plain, questionsParts, readParts, repoTone, reportParts, requestsParts, restartsParts, saidParts, statusParts, used, when, windowOf } from './BrainCommands.js'
+import { localTime } from './format.js'
 import Loading from './Loading.jsx'
-import { BoxField, Count } from './ReplyBox.jsx'
+import { Count, GrowingText, isSend } from './ReplyBox.jsx'
 import { Message } from './Transcript.jsx'
 import './brain.css'
 
 const REFRESH_MS = 30_000
 const READ_LIMIT_MS = 20_000 // a read with no answer by then has failed, and the next one can go (T170 P2)
-const AHEAD_MS = 60_000 // as in the core: a time further ahead than this is a wrong clock, never "just now"
 const NEAR_END = 48 // px: as in Transcript.jsx, a log this close to its end follows it
 
 // Why a file gives no data: [short, for a tile; sentence, for a card].
@@ -71,12 +71,6 @@ function useBrain() {
     start.current(true)
   }
   return [state, () => start.current(), reread]
-}
-
-/** A time in words: "5 min ago (12/2/2026, 10:27:00 PM)". */
-function when(at) {
-  const ahead = new Date(at) - Date.now() > AHEAD_MS
-  return `${ahead ? "ahead of this computer's clock" : ago(at)} (${localTime(at)})`
 }
 
 /** The loop in one line, for the header (T171: it was a tile). */
@@ -224,37 +218,73 @@ function Control({ state, next, off, reread, children }) {
   )
 }
 
+/** The confirm step of Pause (`on` false) or Resume (`on` true): the header's button and the commands /off and /on ask the same. */
+function turnStep(on) {
+  return {
+    action: on ? 'Resume' : 'Pause',
+    title: on ? 'Resume the brain?' : 'Pause the brain?',
+    text: on
+      ? 'easy-brain may start and send work again. Sessions that are already running keep running.'
+      : 'easy-brain stops starting and sending work until you press Resume. Sessions that are already running keep running.',
+    doing: on ? 'Resuming…' : 'Pausing…',
+    act: async () => {
+      const answer = await turnBrain(on)
+      return ({ config }) => ({ config: { ...config, state: answer.state } })
+    },
+    failed: (e) => `Could not ${on ? 'resume' : 'pause'} the brain: ${e.message}`,
+  }
+}
+
 /**
  * Pause and Resume (T144, FR-144; named so by T150): one confirm, then one call that runs the installed `easy-brain off` or `on`. The
- * state shown is the one easy-brain's file holds: read again after the call, also when it failed.
+ * state shown is the one easy-brain's file holds: read again after the call, also when it failed. T188: it stands in the header with the
+ * line "● brain on · loop … · slots …" as its state.
  */
 function Switch({ data, reread }) {
   const { status, state } = data.config
-  const turn = (on) => async () => {
-    const answer = await turnBrain(on)
-    return ({ config }) => ({ config: { ...config, state: answer.state } })
-  }
-  const pause = {
-    action: 'Pause',
-    title: 'Pause the brain?',
-    text: 'easy-brain stops starting and sending work until you press Resume. Sessions that are already running keep running.',
-    doing: 'Pausing…',
-    act: turn(false),
-    failed: (e) => `Could not pause the brain: ${e.message}`,
-  }
-  const resume = {
-    action: 'Resume',
-    title: 'Resume the brain?',
-    text: 'easy-brain may start and send work again. Sessions that are already running keep running.',
-    doing: 'Resuming…',
-    act: turn(true),
-    failed: (e) => `Could not resume the brain: ${e.message}`,
-  }
-  const next = status !== 'ok' ? { action: 'Pause or Resume' } : state === 'on' ? pause : resume
-  return <Control state={status === 'ok' ? `Brain: ${state.toUpperCase()}` : null} next={next} off={noSwitch(data)} reread={reread} />
+  const { tone, text } = headLine(data)
+  const next = status !== 'ok' ? { action: 'Pause or Resume' } : turnStep(state !== 'on')
+  const line = (
+    <>
+      <span aria-hidden="true" className={`brain-pulse brain-pulse-${tone}`}>
+        ●
+      </span>
+      {text}
+    </>
+  )
+  return <Control state={line} next={next} off={noSwitch(data)} reread={reread} />
 }
 
 const CHAT_STATE = new Map([[true, 'Chat: running'], [false, 'Chat: not running']])
+
+/** The confirm steps of Start chat and Stop chat (T150): the buttons below and the command /chat ask the same. */
+function chatSteps(config) {
+  const to = (run) => async () => {
+    const answer = await runBrainChat(run)
+    return () => ({ chat_runs: answer.runs })
+  }
+  const paused = config.state === 'off' ? ' The brain is paused: the chat starts no work until you press Resume.' : ''
+  return {
+    stop: {
+      action: 'Stop chat',
+      title: 'Stop the brain chat?',
+      text: 'The chat ends, with its loop and any helper job it runs. Ticket windows go on, and nobody answers them until the chat starts again.',
+      doing: 'Stopping…',
+      careful: true,
+      act: to(false),
+      failed: (e) => notDone(e, 'stop the brain chat', 'the brain chat was stopped'),
+    },
+    start: {
+      action: 'Start chat',
+      title: 'Start the brain chat?',
+      text: `easy-brain opens the chat in a terminal session of its own, which goes on when this app ends. Its loop then starts and answers work.${paused}`,
+      doing: 'Starting…',
+      careful: true,
+      act: to(true),
+      failed: (e) => notDone(e, 'start the brain chat', 'the brain chat was started'),
+    },
+  }
+}
 
 /**
  * The brain chat: opened in Live when it is in the live list (T145, FR-145), and started or stopped (T150, FR-150) by one confirmed call that
@@ -262,29 +292,7 @@ const CHAT_STATE = new Map([[true, 'Chat: running'], [false, 'Chat: not running'
  */
 function Chat({ data, reread, onOpen }) {
   const { chat: id, chat_runs: runs, config, program } = data
-  const to = (run) => async () => {
-    const answer = await runBrainChat(run)
-    return () => ({ chat_runs: answer.runs })
-  }
-  const stop = {
-    action: 'Stop chat',
-    title: 'Stop the brain chat?',
-    text: 'The chat ends, with its loop and any helper job it runs. Ticket windows go on, and nobody answers them until the chat starts again.',
-    doing: 'Stopping…',
-    careful: true,
-    act: to(false),
-    failed: (e) => notDone(e, 'stop the brain chat', 'the brain chat was stopped'),
-  }
-  const paused = config.state === 'off' ? ' The brain is paused: the chat starts no work until you press Resume.' : ''
-  const start = {
-    action: 'Start chat',
-    title: 'Start the brain chat?',
-    text: `easy-brain opens the chat in a terminal session of its own, which goes on when this app ends. Its loop then starts and answers work.${paused}`,
-    doing: 'Starting…',
-    careful: true,
-    act: to(true),
-    failed: (e) => notDone(e, 'start the brain chat', 'the brain chat was started'),
-  }
+  const { stop, start } = chatSteps(config)
   const known = CHAT_STATE.has(runs)
   return (
     <Control state={CHAT_STATE.get(runs) ?? 'Chat: not known'} next={known ? (runs ? stop : start) : null} off={known && !program ? NO_PROGRAM : null} reread={reread}>
@@ -400,7 +408,7 @@ function QuestionTurn({ q }) {
           <Message kind="assistant" label={`Question ${q.id}:`} text={q.question} />
         </ol>
       )}
-      {!q.hidden && q.state === 'open' && <p className="brain-request-wait">Answer it below.</p>}
+      {!q.hidden && q.state === 'open' && <p className="brain-request-wait">Answer it in Asks you.</p>}
     </li>
   )
 }
@@ -488,27 +496,112 @@ const followLine = ({ id, text }) => `Follow-up to ${id}: "${Array.from(text.rep
 const HINT = 'Enter sends, Shift+Enter adds a line. The brain chat takes it as your own words.'
 
 /**
- * The request box (T148, FR-148; T171: the shared field and round Send of Live, BoxField): one call that runs `easy-brain request add -`. The text
+ * The field of the request box: the shared look of BoxField (Live, T157), but its own placeholder and keys, which the command list needs.
+ * Enter sends, Shift+Enter adds a line.
+ */
+function BrainField({ id, hintId, hint, text, onText, onSend, onKeys, off, sendOff, label, placeholder, controls, children }) {
+  return (
+    <>
+      <label className="field" htmlFor={id}>
+        <span className="sr-only">{label}</span>
+        <GrowingText
+          id={id}
+          placeholder={placeholder}
+          title={hint}
+          aria-describedby={hintId}
+          aria-controls={controls}
+          value={text}
+          disabled={off}
+          onChange={(e) => onText(e.target.value)}
+          onKeyDown={(e) => {
+            if (onKeys(e)) return
+            if (isSend(e)) {
+              e.preventDefault()
+              onSend()
+            }
+          }}
+        />
+      </label>
+      <p id={hintId} className="sr-only">
+        {hint}
+      </p>
+      {children}
+      <div className="actions">
+        <button type="button" className="primary box-send" aria-label="Send" title="Send" disabled={off || sendOff || text.trim() === ''} onClick={onSend}>
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+            <path d="M9 14.5v-11M4.5 8L9 3.5 13.5 8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </div>
+    </>
+  )
+}
+
+/**
+ * The request box (T148, FR-148; T171: the shared look of Live): one call that runs `easy-brain request add -`. The text
  * is held in this state only, and leaves the box when the server found the request in easy-brain's own files. `reread` then shows it from there,
  * also after a failure. `off`: why nothing can be sent; `later`: what happens to a request sent now, when it waits.
+ * T188: a text that begins with "/" is a command, not a request: `onCommand(text)` runs it. While it is one word, a list of the commands
+ * it still can be stands over the box (arrows and Enter or a click pick one, Tab picks the first), and four hint buttons stand under it.
  */
-function RequestBox({ off, later, reread, quote = null, onUnquote = () => {} }) {
+function RequestBox({ off, later, reread, onCommand, quote = null, onUnquote = () => {} }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState('')
   const [error, setError] = useState('')
+  const [active, setActive] = useState(-1) // the command of the list the arrows are on
   const open = useRef(false) // `busy` is a render late for a second Enter
   const id = useId()
   const head = quote ? followLine(quote) : '' // T187: a follow-up starts with this line
   const full = head ? `${head}\n${text}` : text
   const chars = Array.from(full).length
   const ready = !off && !busy && chars <= MAX_CHARS && text.trim() !== ''
+  const list = quote ? [] : matching(text)
   useEffect(() => {
     if (quote) document.getElementById(`${id}-text`)?.focus()
   }, [quote, id])
 
+  const type = (value) => {
+    setText(value)
+    setActive(-1)
+    setSent('')
+  }
+  const pick = (cmd) => {
+    type(`${cmd} `)
+    document.getElementById(`${id}-text`)?.focus()
+  }
+  const keys = (e) => {
+    if (list.length === 0 || e.nativeEvent.isComposing) return false
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      setActive((now) => (now < 0 ? (step > 0 ? 0 : list.length - 1) : (now + step + list.length) % list.length))
+      return true
+    }
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault()
+      pick(list[Math.max(active, 0)][0])
+      return true
+    }
+    if (e.key === 'Enter' && !e.shiftKey && active >= 0) {
+      e.preventDefault()
+      pick(list[active][0])
+      return true
+    }
+    if (e.key === 'Escape') {
+      type('')
+      return true
+    }
+    return false
+  }
+
   const send = async () => {
     if (!ready || open.current) return
+    if (!quote && text.trim().startsWith('/')) {
+      onCommand(text)
+      type('')
+      return
+    }
     open.current = true
     setBusy(true)
     setSent('')
@@ -538,17 +631,27 @@ function RequestBox({ off, later, reread, quote = null, onUnquote = () => {} }) 
           </button>
         </div>
       )}
-      <BoxField
+      {list.length > 0 && (
+        <div role="listbox" aria-label="Commands" id={`${id}-cmds`} className="brain-cmds">
+          {list.map(([cmd, help], i) => (
+            <button key={cmd} type="button" role="option" id={`${id}-cmd-${i}`} tabIndex={-1} aria-selected={i === active} className={i === active ? 'brain-cmd brain-cmd-on' : 'brain-cmd'} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(cmd)}>
+              <code>{cmd}</code>
+              <span className="muted">{help}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <BrainField
         id={`${id}-text`}
         hintId={`${id}-note`}
         hint={off ?? (later ? `${later} ${HINT}` : HINT)}
         label="Request to the brain"
+        placeholder="Ask the brain, or type / for commands"
+        controls={list.length > 0 ? `${id}-cmds` : undefined}
         text={text}
-        onText={(value) => {
-          setText(value)
-          setSent('')
-        }}
+        onText={type}
         onSend={send}
+        onKeys={keys}
         off={Boolean(off)}
         sendOff={busy || chars > MAX_CHARS}
       >
@@ -566,28 +669,86 @@ function RequestBox({ off, later, reread, quote = null, onUnquote = () => {} }) 
         <p role="status" className="muted box-line">
           {busy ? 'Sending…' : sent}
         </p>
-      </BoxField>
+      </BrainField>
+      <div className="brain-hints">
+        {HINTS.map((cmd) => (
+          <button key={cmd} type="button" className="brain-hint" onClick={() => onCommand(cmd)}>
+            {cmd}
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
 
+/** A message of the command output in the chat: the owner's command on their side, the brain's lines on its side. Text only. */
+function LocalItem({ item }) {
+  const { who, at, parts } = item
+  return (
+    <li className={who === 'u' ? 'brain-item brain-local brain-mine' : 'brain-item brain-local'} data-item={`command ${who}`}>
+      <div className="brain-request-head">
+        <span>{who === 'u' ? 'you' : 'brain'}</span>
+        <span className="muted">{new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+      </div>
+      {parts.map((part, i) =>
+        part.k === 'pre' ? (
+          <pre key={i} className="plan brain-lines">
+            {part.text}
+          </pre>
+        ) : part.k === 'rl' ? (
+          <div key={i} className="brain-rl">
+            {part.rows.map(([repo, text], j) => (
+              <div key={j} className="brain-rl-row">
+                <span className="brain-rl-repo">
+                  <span aria-hidden="true" className={`brain-dot ${repoTone(repo)}`} />
+                  {repo}
+                </span>
+                <span>{text}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p key={i}>{part.text}</p>
+        ),
+      )}
+    </li>
+  )
+}
+
+/** The confirm step of a command, in the chat: the same `Ask` the buttons use, with the command it runs and, for a send, the text. */
+function CommandAsk({ step, busy, onGo, onCancel }) {
+  return (
+    <li className="brain-item" data-item="command ask">
+      <Ask title={step.title} action={step.action} doing={step.doing} careful={step.careful} busy={busy} onGo={onGo} onCancel={onCancel}>
+        {step.command && (
+          <p>
+            Runs <code>{step.command}</code>
+          </p>
+        )}
+        <p>{step.text}</p>
+        {step.preview && <pre className="plan">{step.preview}</pre>}
+      </Ask>
+    </li>
+  )
+}
+
 /**
- * The chat with the brain (T171, owner decision D1 A, DDR-0012 files only): the requests, oldest first, as the conversation; the open questions as
- * cards above the box (T149's rules, unchanged); the request box at the bottom. Nothing new is read or stored: it is what `GET /api/brain` gives.
+ * The chat with the brain (T171, owner decision D1 A, DDR-0012 files only): the requests, oldest first, as the conversation, then what the
+ * commands said (T188); the request box at the bottom. Nothing new is read or stored: it is what `GET /api/brain` gives. The open questions
+ * are the card *Asks you* beside it.
  */
-function BrainChat({ data, reread }) {
+function BrainChat({ data, reread, cmd }) {
   const { requests, config, loop, questions, checkpoint } = data
   const list = requests.status === 'ok' ? requests.list : []
   const items = timeline(data)
   const [quote, setQuote] = useState(null) // T187: the done request a follow-up names
-  const asks = questions.status === 'ok' && (questions.list ?? []).some(waitsForMe) // only then do the cards come first
   const log = useRef(null)
   const atEnd = useRef(true) // the chat opens at its end, the newest request; one the owner scrolled up stays where it is
   useLayoutEffect(() => {
     if (atEnd.current && log.current) log.current.scrollTop = log.current.scrollHeight
-  }, [requests, questions, loop, checkpoint])
+  }, [requests, questions, loop, checkpoint, cmd.items, cmd.step])
   return (
-    <section className={asks ? 'card chat-panel brain-chat brain-asks' : 'card chat-panel brain-chat'} aria-labelledby="brain-chat">
+    <section className="card chat-panel brain-chat" aria-labelledby="brain-chat">
       <h2 id="brain-chat">Chat with the brain</h2>
       <ChatLog>
         <ol
@@ -603,7 +764,7 @@ function BrainChat({ data, reread }) {
         >
           {requests.total > requests.list?.length && <li className="footnote">{`The newest ${requests.list.length} of ${requests.total} are shown.`}</li>}
           {requests.status === 'ok' && list.length === 0 && (
-            <li className="muted">Nothing sent yet. Type a request to the brain below, for example &ldquo;Start T145 when a slot is free&rdquo;. It stands here with its state and the brain&apos;s answer.</li>
+            <li className="muted">Nothing sent yet. Type a request to the brain below, for example &ldquo;Start T145 when a slot is free&rdquo;, or / for the commands. It stands here with its state and the brain&apos;s answer.</li>
           )}
           {items.map(({ key, kind, value }) =>
             kind === 'request' ? (
@@ -620,13 +781,14 @@ function BrainChat({ data, reread }) {
               <ReportItem key={key} checkpoint={value} />
             ),
           )}
+          {cmd.items.map((item) => (
+            <LocalItem key={item.key} item={item} />
+          ))}
+          {cmd.step && <CommandAsk key={cmd.step.key} step={cmd.step} busy={cmd.busy} onGo={cmd.go} onCancel={cmd.cancel} />}
         </ol>
       </ChatLog>
-      <div className="session-prompts">
-        <NeedsYou data={data} reread={reread} />
-      </div>
       <div className="composer">
-        <RequestBox off={noBox(data)} later={ahead(data)} reread={reread} quote={quote} onUnquote={() => setQuote(null)} />
+        <RequestBox off={noBox(data)} later={ahead(data)} reread={reread} onCommand={cmd.run} quote={quote} onUnquote={() => setQuote(null)} />
       </div>
     </section>
   )
@@ -823,7 +985,7 @@ function Options({ item, off, asked, busy, onAsk, children }) {
       <div className="brain-options">
         {sorted.map(({ n, text }) => (
           <div key={n}>
-            <button type="button" disabled={off || busy} aria-describedby={n === recommended ? mark : undefined} onClick={ask(n)}>
+            <button type="button" data-n={n} disabled={off || busy} aria-describedby={n === recommended ? mark : undefined} onClick={ask(n)}>
               {text}
             </button>
             {n === recommended && (
@@ -893,6 +1055,7 @@ function QuestionCard({ item, sent, reason, note, onCancel, children }) {
           )}
         </span>{' '}
         <span className="muted">since {when(since)}</span>
+        {byHand && <span className="chip chip-attention">owner only</span>}
       </div>
       {hidden ? (
         <p className="muted">Question hidden: it looks like it holds a secret (a full commit hash looks like one too). Answer it in the brain chat.</p>
@@ -1152,8 +1315,7 @@ function NeedsYou({ data, reread }) {
   return (
     <section className="card brain-needs" aria-labelledby="brain-needs">
       <h2 id="brain-needs" tabIndex={-1}>
-        Questions{' '}
-        {questions.status === 'ok' && <span className="chip">{questions.open}</span>}
+        {questions.status === 'ok' ? `Asks you (${questions.open})` : 'Asks you'}
       </h2>
       {note && !list.some((q) => q.id === note.id) && said}
       {questions.status !== 'ok' && <p className="muted">{why(questions.status)[1]('questions/')}</p>}
@@ -1351,10 +1513,13 @@ function Tickets({ data, reread, onRegister }) {
           rows={ready.map((r) => [
             <Name value={r.id} />,
             r.priority === null ? '—' : `P${r.priority}`,
-            <Name value={r.repo} />,
+            <>
+              <span aria-hidden="true" className={`brain-dot ${repoTone(r.repo)}`} />
+              <Name value={r.repo} />
+            </>,
             <Title value={r.title} />,
             named(r.repo, r.id) && (
-              <button type="button" aria-label={`Start ${r.id} in ${r.repo}`} disabled={off || busy} onClick={() => ask({ row: r })}>
+              <button type="button" aria-label={`Start ${r.id} in ${r.repo}`} title={off ? NO_PROGRAM : undefined} disabled={off || busy} onClick={() => ask({ row: r })}>
                 Start
               </button>
             ),
@@ -2311,6 +2476,306 @@ function Repos({ repos, repos_total: total }) {
   )
 }
 
+const RAN_FAILED = (e) => (e.status && e.status !== 500 ? `Could not run it: ${e.message}` : 'It is not known whether it ran: the app did not answer. Look at its state before you try again.')
+
+/** `repo --ticket ID`, `repo/ID` or `ID` (then the ready list says which repo): {repo?, id}, or null. */
+function ticketOf(arg) {
+  const a = arg.trim()
+  const m = a.match(/^(\S+)\s+--ticket[=\s]\s*(\S+)$/i) ?? a.match(/^([^\s/]+)\/(\S+)$/)
+  if (m) return { repo: m[1], id: m[2] }
+  return /^\S+$/.test(a) ? { id: a } : null
+}
+
+/**
+ * The slash commands of the chat box (T188). A command only does what a button of this tab does, through the same requests, or shows what
+ * the tab has read: `items` are the lines it printed in the chat (the owner's command and the brain's words), `step` the confirm step an action asks
+ * first (the same `Ask` as the button, with `go` and `cancel`). `run(text)` runs one command. Nothing here is stored: a reload clears it.
+ */
+function useCommands(data, reread) {
+  const [items, setItems] = useState([])
+  const [step, setStep] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const count = useRef(0)
+  const going = useRef(false)
+  const latest = useRef(data)
+  latest.current = data
+  const push = (who, parts) => setItems((all) => [...all, { key: `command-${(count.current += 1)}`, who, at: Date.now(), parts }])
+  const say = (text) => push('b', [{ k: 'p', text }])
+  const offer = (next) => setStep({ ...next, key: `ask-${(count.current += 1)}` })
+
+  const go = async () => {
+    if (going.current) return
+    going.current = true
+    setBusy(true)
+    const gone = step.check?.(latest.current)
+    if (gone) {
+      say(`${gone} Nothing was done.`)
+      reread()
+    } else {
+      try {
+        const result = await step.act()
+        reread(typeof result === 'function' ? result : undefined)
+        push('b', step.done(result))
+      } catch (e) {
+        say(step.failed(e))
+        reread()
+      }
+    }
+    going.current = false
+    setBusy(false)
+    setStep(null)
+  }
+  const cancel = () => {
+    if (!busy) setStep(null)
+  }
+
+  /** The one window the argument names, or null after saying why not. */
+  const windowFor = (d, arg) => {
+    if (d.checkpoint.status !== 'ok') {
+      say('No window can be seen now: checkpoint.json cannot be read.')
+      return null
+    }
+    if (arg.trim() === '') {
+      say('Name a window: <repo>/<ID>.')
+      return null
+    }
+    const found = windowOf(arg, d.checkpoint.windows)
+    if (found.window) return found.window
+    say(found.many ? `More than one window matches ${arg}: ${found.many.map((w) => w.name).join(', ')}. Use <repo>/<ID>.` : `No window matches ${arg}. /status lists them.`)
+    return null
+  }
+  const ranStep = (title, action, doing, text, act, extra = {}) => ({ title, action, doing, text, act, done: saidParts, failed: RAN_FAILED, ...extra })
+
+  const run = async (raw) => {
+    const text = raw.trim()
+    if (text === '') return
+    const { cmd, arg, rest } = parse(text)
+    if (cmd === '/clear') {
+      setItems([])
+      setStep(null)
+      return
+    }
+    setStep(null)
+    push('u', [{ k: 'pre', text }])
+    const d = latest.current
+    const { config, checkpoint } = d
+    switch (cmd) {
+      case '/help':
+        return push('b', helpParts())
+      case '/status':
+        return push('b', statusParts(d))
+      case '/questions':
+        return push('b', questionsParts(d))
+      case '/requests':
+        return push('b', requestsParts(d))
+      case '/report':
+        return push('b', reportParts(d))
+      case '/restarts':
+        return push('b', restartsParts(d, HOW))
+      case '/next':
+        try {
+          return push('b', nextParts(await brainNext()))
+        } catch (e) {
+          return say(`Could not read the ready tickets: ${e.message}`)
+        }
+      case '/read': {
+        const w = windowFor(d, arg)
+        return w && push('b', readParts(w, checkpoint.at))
+      }
+      case '/off':
+      case '/on': {
+        const on = cmd === '/on'
+        if (config.status !== 'ok') return say(why(config.status)[1]('config.json'))
+        if ((config.state === 'on') === on) return say(`brain: already ${on ? 'on' : 'off'}.`)
+        return offer({ ...turnStep(on), done: () => [{ k: 'p', text: on ? 'brain: on.' : 'brain: off. No start or send runs until /on. Windows keep working.' }] })
+      }
+      case '/chat': {
+        const which = arg.toLowerCase()
+        if (which !== 'start' && which !== 'stop') return say('Use /chat start or /chat stop.')
+        if (!CHAT_STATE.has(d.chat_runs)) return say("It cannot be seen whether a brain chat runs: easy-brain's config.json or this computer's processes cannot be read.")
+        if (d.chat_runs === (which === 'start')) return say(`The brain chat already ${which === 'start' ? 'runs' : 'is stopped'}.`)
+        return offer({ ...chatSteps(config)[which], done: () => [{ k: 'p', text: which === 'start' ? 'Brain chat process started (easy-brain chat --detach).' : 'Brain chat process stopped (easy-brain chat --stop).' }] })
+      }
+      case '/notify': {
+        const which = arg.toLowerCase()
+        if (which !== 'on' && which !== 'off') return say('Use /notify on or /notify off.')
+        return offer(
+          ranStep(
+            `Turn desktop notices ${which}?`,
+            'Do it',
+            'Running…',
+            which === 'on' ? 'easy-brain shows a desktop notice when something waits for you.' : 'The loop goes on; only its desktop notices are not shown.',
+            () => runBrain('notify', { on: which === 'on' }),
+            { command: `easy-brain notify ${which}` },
+          ),
+        )
+      }
+      case '/stop': {
+        const w = windowFor(d, arg)
+        if (!w) return null
+        const act = windowAct(w)
+        if (w.state !== 'running' || !act) return say(act ? `${w.name} is ${STATE_WORD[w.state] ?? w.state}: there is nothing to stop.` : `${w.name} cannot be stopped from here: its start time is not known.`)
+        const asked = { ...w, at: checkpoint.at }
+        return offer({
+          title: `Stop ${w.name}?`,
+          action: act.action,
+          doing: act.doing,
+          careful: true,
+          text: `State: ${w.state}. Uncommitted files: ${w.uncommitted ?? 'unknown'}. ${act.text}`,
+          act: () => runBrainWindow(asked, false),
+          done: () => [{ k: 'p', text: `Ended ${w.name}. Its slot is free.` }],
+          failed: (e) => notDone(e, `stop ${w.name}`, `${w.name} was stopped`),
+          check: (now) => {
+            const gone = windowOver(asked, now.checkpoint)
+            return gone && `${w.name} ${gone}`
+          },
+        })
+      }
+      case '/send': {
+        const w = windowFor(d, rest[0] ?? '')
+        if (!w) return null
+        const body = text.replace(/^\S+\s+\S+\s*/, '')
+        if (body === '') return say('Nothing to send: /send <repo>/<ID> <text>.')
+        if (Array.from(body).length > MAX_CHARS) return say(`Too long to send: ${Array.from(body).length} of ${MAX_CHARS} characters.`)
+        return offer(
+          ranStep(`Send this text to ${w.name}?`, 'Send text', 'Sending…', `easy-brain types it into window ${w.name}, then Enter. It never goes to the brain chat.`, () => runBrain('send', { ...target(w.repo, w.ticket), text: body }), {
+            careful: true,
+            preview: body,
+          }),
+        )
+      }
+      case '/start': {
+        if (arg.trim() === '') return say('Use /start <repo> --ticket <ID>.')
+        const known = checkpoint.status === 'ok' ? windowOf(arg, checkpoint.windows) : { none: true }
+        if (known.window) {
+          const w = known.window
+          const act = windowAct(w)
+          if (w.state === 'running') return say(`${w.name} already runs.`)
+          if (!act?.run) return say(`${w.name} is ${w.state}: it cannot be started from here.`)
+          if (config.state === 'off') return say('The brain is paused: press Resume first (/on).')
+          const asked = { ...w, at: checkpoint.at }
+          return offer({
+            title: `Start ${w.name}?`,
+            action: act.action,
+            doing: act.doing,
+            careful: true,
+            text: `State: ${STATE_WORD[w.state] ?? w.state}. Uncommitted files: ${w.uncommitted ?? 'unknown'}. ${act.text}`,
+            act: () => runBrainWindow(asked, true),
+            done: () => [{ k: 'p', text: `${w.name} runs again.` }],
+            failed: (e) => notDone(e, `start ${w.name}`, `${w.name} was started`),
+            check: (now) => {
+              const gone = windowOver(asked, now.checkpoint)
+              return gone && `${w.name} ${gone}`
+            },
+          })
+        }
+        const t = ticketOf(arg)
+        if (!t) return say('Use /start <repo> --ticket <ID>.')
+        let { repo } = t
+        if (!repo) {
+          let next
+          try {
+            next = await brainNext()
+          } catch (e) {
+            return say(`Could not read the ready tickets: ${e.message}`)
+          }
+          const rows = (Array.isArray(next.ready) ? next.ready : []).filter((r) => shown(r) && r.id.toLowerCase() === t.id.toLowerCase())
+          if (rows.length === 0) return say('Refused: that ticket is not ready on any board. /next lists the ready ones.')
+          if (rows.length > 1) return say(`${t.id} is ready in more than one repo: ${rows.map((r) => r.repo).join(', ')}. Use /start <repo> --ticket <ID>.`)
+          repo = rows[0].repo
+        }
+        return offer(
+          ranStep(
+            `Start ${t.id} in ${repo}?`,
+            'Do it',
+            'Running…',
+            'A window opens for the ticket in its own worktree, and the window shows in a terminal.',
+            () => runBrain('start', target(repo, t.id)),
+            { careful: true, command: `easy-brain start --ticket=${t.id} -- ${repo}` },
+          ),
+        )
+      }
+      case '/answer': {
+        const [id, which] = rest
+        if (!id || !/^\d+$/.test(which ?? '')) return say('Use /answer <id> <n>. /questions lists the ids and numbers; for your own words use Other answer under Asks you.')
+        const q = (d.questions.status === 'ok' ? d.questions.list ?? [] : []).find((x) => x.id === id)
+        if (!q) return say(`No open question ${id}. /questions lists them.`)
+        if (q.hidden) return say(`${id} is hidden: it looks like it holds a secret. Answer it in the brain chat.`)
+        if (q.state !== 'open') return say(`${id} is not open.`)
+        if (q.owner_only) return say(`${id} is owner only: do it by hand, outside this page.`)
+        const n = Number(which)
+        const option = q.options.find((o) => o.n === n)
+        if (!option) return say(`Option ${n} is not on ${id}. It has ${q.options.map((o) => o.n).join(', ') || 'no options'}.`)
+        const asked = { id, hash: q.hash }
+        return offer({
+          title: `Send this answer to ${id}?`,
+          action: 'Send',
+          doing: 'Sending…',
+          careful: true,
+          text: `${option.text}. The brain chat takes it as your own words.${q.permission ? ' It never presses a key in the window.' : ''}`,
+          act: () => answerBrainQuestion(id, q.hash, { option: n }),
+          done: () => [{ k: 'p', text: 'Sent, the brain acts on it.' }],
+          failed: (e) => (e.status && e.status !== 500 ? `Could not send: ${e.message}` : 'It is not known whether the answer was saved: the app did not answer. Look at the question again before you send it again.'),
+          check: (now) => {
+            const gone = over(asked, now.questions.status === 'ok' ? now.questions.list ?? [] : [])
+            return gone && `${id} ${gone}`
+          },
+        })
+      }
+      default:
+        return say(`Unknown command ${cmd}. Try /help.`)
+    }
+  }
+  return { items, step, busy, run, go, cancel }
+}
+
+/**
+ * Windows, as the prototype draws them (T188): one button per window with its repo color, state and branch; a click is `/read` of it in the chat. The
+ * actions of a window (Stop, Send text, View, Close) are in the card *Windows* below. No file tells how many slots there are in all, so the
+ * title counts the windows in use.
+ */
+function WindowsNow({ data, onRead }) {
+  const { checkpoint } = data
+  const slots = used(data)
+  return (
+    <section className="card brain-win-now" aria-labelledby="brain-win-now">
+      <h2 id="brain-win-now">{`Windows (${slots === null ? 'not known' : `${slots} in use`})`}</h2>
+      {checkpoint.status !== 'ok' && <p className="muted">{why(checkpoint.status)[1]('checkpoint.json')}</p>}
+      {checkpoint.status === 'ok' && checkpoint.windows.length === 0 && <p className="muted">No session window runs.</p>}
+      {checkpoint.status === 'ok' &&
+        checkpoint.windows.map((w, i) => (
+          <button key={w.name.hidden ? `#${i}` : w.name} type="button" className="brain-win" disabled={!shown(w)} aria-label={shown(w) ? `Read ${w.name}` : undefined} onClick={() => onRead(`/read ${w.name}`)}>
+            <span className="brain-win-top">
+              <span className="brain-win-name">
+                <span aria-hidden="true" className={`brain-dot ${repoTone(w.repo)}`} />
+                {plain(w.name)}
+              </span>
+              <span className={STATE_CHIP[w.state] ?? 'chip'}>{STATE_WORD[w.state] ?? w.state}</span>
+            </span>
+            <span className="brain-win-last muted">{`${plain(w.branch ?? 'no branch')} · ${w.uncommitted ?? 'unknown'} uncommitted`}</span>
+          </button>
+        ))}
+    </section>
+  )
+}
+
+/** The two columns of the first screen (T188): the chat; then what waits for the owner, the windows and the ready tickets. */
+function Columns({ data, reread, onRegister }) {
+  const cmd = useCommands(data, reread)
+  return (
+    <div className="brain-cols">
+      <div className="brain-col brain-left">
+        <BrainChat data={data} reread={reread} cmd={cmd} />
+      </div>
+      <div className="brain-col brain-right">
+        <NeedsYou data={data} reread={reread} />
+        <WindowsNow data={data} onRead={cmd.run} />
+        <Tickets data={data} reread={reread} onRegister={onRegister} />
+      </div>
+    </div>
+  )
+}
+
 /** A part of the page into view, with the focus: never a link, so the token in the address stays. */
 function jump(id) {
   const to = document.getElementById(id)
@@ -2319,13 +2784,12 @@ function jump(id) {
 }
 
 /**
- * The header (T171): one row with the state of the brain once and its switch, the chat with Start/Stop and Open, the Needs me count and the way
- * to windows and the last report. Their rules are T144's and T150's. It is short, so the chat under it fills the rest of the first screen.
+ * The brain chat process (T171; T188: under the two columns): the chat with Start/Stop and Open, the Needs me count and the way
+ * to windows and the last report. Their rules are T144's and T150's. The switch of the brain is in the page header.
  */
 function Status({ data, repos, reread, onOpen }) {
   return (
     <section className="card brain-status" aria-label="Brain">
-      <Switch data={data} reread={reread} />
       <Chat data={data} reread={reread} onOpen={onOpen} />
       <LoopNow data={data} />
       <div className="actions brain-links">
@@ -2339,27 +2803,27 @@ function Status({ data, repos, reread, onOpen }) {
 }
 
 /**
- * The page (T171): the first screen is the title row `head`, the header and the chat, exactly the window under the top bar, so the box is in
- * view at load (criterion 6); Needs me, the last report, the windows, the restarts and the repos come after it.
+ * The page (T171; T188: as the prototype): the header with the state of the brain and its switch, then two columns: the chat, and what waits for
+ * the owner, the windows and the ready tickets. Under them stand the parts that have no place in the columns: the chat process, Needs me, the
+ * last report, the windows' actions, Brain records, Settings, the restarts and the repos.
  */
 function Page({ data, head, reread, onOpenSession }) {
   const { folder, config, checkpoint, restarts } = data
   const [wantRepo, setWantRepo] = useState(0) // a click on *Register a repo* (T186)
   if (folder !== 'ok')
     return (
-      <First head={head}>
+      <First head={head()}>
         {folder === 'missing' ? <NotSetUp program={data.program} reread={reread} /> : <p className="error">The folder ~/.easy-brain cannot be read: it must be a real folder that you own.</p>}
       </First>
     )
   const repos = (config.repos ?? []).filter((name) => !name.hidden)
   return (
     <>
-      <First head={head}>
-        <Status data={data} repos={repos} reread={reread} onOpen={onOpenSession} />
-        <BrainChat data={data} reread={reread} />
+      <First head={head(<Switch data={data} reread={reread} />)}>
+        <Columns data={data} reread={reread} onRegister={() => setWantRepo((n) => n + 1)} />
       </First>
+      <Status data={data} repos={repos} reread={reread} onOpen={onOpenSession} />
       <NeedsMe data={data} repos={repos} />
-      <Tickets data={data} reread={reread} onRegister={() => setWantRepo((n) => n + 1)} />
       <Card id="brain-report" title="Last report" part={checkpoint} file="checkpoint.json">
         <Report {...checkpoint} repos={repos} />
       </Card>
@@ -2430,9 +2894,10 @@ function NotSetUp({ program, reread }) {
  */
 export default function BrainView({ onOpenSession }) {
   const [{ status, data, readAt, message }, refresh, reread] = useBrain()
-  const head = (
+  const head = (pause = null) => (
     <div className="brain-head">
       <h1>Brain</h1>
+      {pause}
       <div className="brain-read">
         <div className="brain-when">
           {readAt && <span className="muted">{`Read at ${new Date(readAt).toLocaleTimeString()}`}</span>}
@@ -2454,7 +2919,7 @@ export default function BrainView({ onOpenSession }) {
       {data ? (
         <Page data={data} head={head} reread={reread} onOpenSession={onOpenSession} />
       ) : (
-        <First head={head}>
+        <First head={head()}>
           {status === 'error' && (
             <p role="alert" className="error">
               Could not load the brain: {message}

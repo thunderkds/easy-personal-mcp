@@ -7,6 +7,7 @@ import AgentsView from './AgentsView.jsx'
 import Empty from './Empty.jsx'
 import { ToastProvider } from './Toast.jsx'
 import { emptyBreakdown, emptyOutliers, emptySessions, emptySummary, fakeFetch, statusLine, workspaceOverrides } from './test/fixtures.js'
+import { nav, open, viewIs } from './test/pages.js'
 
 // T178: empty states that say what to do next, with a link or button (UX-07, 08, 09, 11, 12, 31). jsdom applies no CSS, so UX-12 pins the rule itself.
 const app = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
@@ -25,7 +26,6 @@ afterEach(() => {
 const render = (ui) => rtlRender(ui, ui.type === App ? undefined : { wrapper: ToastProvider })
 // Workspaces with their repos: `work` holds one, `side` none.
 const withRepos = { workspaces: [{ id: 2, name: 'work', is_orphan: false, repos: ['/w/app'] }, { id: 3, name: 'side', is_orphan: false, repos: [] }] }
-const nav = () => screen.getByRole('navigation', { name: 'Views' })
 const view = () => document.querySelector('#view')
 const emptyUsage = {
   summary: emptySummary,
@@ -64,11 +64,11 @@ describe('UX-07: empty tabs say what to do next', () => {
   it('Board, empty for real: says so and opens First run, with focus on its heading', async () => {
     vi.stubGlobal('fetch', fakeFetch({ board: { projects: [] } }))
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Board' }))
+    open('Board')
     const line = await screen.findByText(/^No projects with usage on this machine yet\./)
     expect(line).toHaveClass('empty-state')
     fireEvent.click(within(line).getByRole('button', { name: 'Open First run' }))
-    expect(within(nav()).getByRole('button', { name: /^First run/ })).toHaveAttribute('aria-current', 'page')
+    viewIs('First run')
     await waitFor(() => expect(document.activeElement).toBe(within(view()).getByRole('heading', { level: 1 })))
   })
 
@@ -76,7 +76,7 @@ describe('UX-07: empty tabs say what to do next', () => {
     window.localStorage.setItem('easy-personal-scope', JSON.stringify({ workspace: 'work', account: '' }))
     vi.stubGlobal('fetch', fakeFetch({ board: { projects: [] } }))
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Board' }))
+    open('Board')
     const line = await screen.findByText(/^No projects with usage in this scope\./)
     fireEvent.click(within(line).getByRole('button', { name: 'Show all workspaces and accounts' }))
     await waitFor(() => expect(screen.getByLabelText('workspace')).toHaveValue(''))
@@ -85,22 +85,23 @@ describe('UX-07: empty tabs say what to do next', () => {
   it('Kit: no projects opens First run; no easy-ui checks opens Workspaces', async () => {
     vi.stubGlobal('fetch', fakeFetch({ kit: { projects: [], ui: { status: 'no data' } } }))
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Kit' }))
+    open('Kit')
     const projects = await screen.findByText(/^No projects with usage on this machine yet\./)
     expect(within(projects).getByRole('button', { name: 'Open First run' })).toBeInTheDocument()
     const ui = within(screen.getByRole('region', { name: 'easy-ui checks (overall)' })).getByText(/^No easy-ui checks yet\./)
     expect(ui).toHaveClass('muted', 'empty-state')
     fireEvent.click(within(ui).getByRole('button', { name: 'Open Workspaces' }))
-    expect(within(nav()).getByRole('button', { name: 'Workspaces' })).toHaveAttribute('aria-current', 'page')
+    viewIs('Workspaces')
   })
 
   it('Usage: the next step sits at the top, above the cards, and opens First run; the cards keep one muted line (review P1-1)', async () => {
     vi.stubGlobal('fetch', fakeFetch(emptyUsage))
     render(<App />)
+    open('Usage')
     const line = await screen.findByText(/^No usage recorded in this period\. Pick a longer period, or run the first ingest\./)
     expect(line).toHaveClass('empty-state')
     expect(within(line).getByRole('button', { name: 'Open First run' })).toBeInTheDocument()
-    const firstCard = await screen.findByRole('heading', { name: 'By day' })
+    const firstCard = await screen.findByRole('heading', { name: 'Tokens by day' }) // T188: Usage › Overview names the by-day card
     expect(line.compareDocumentPosition(firstCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(line.compareDocumentPosition(screen.getByRole('group', { name: 'Period' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     const totals = (await screen.findByRole('heading', { name: 'Totals' })).closest('section')
@@ -112,6 +113,7 @@ describe('UX-07: empty tabs say what to do next', () => {
     window.localStorage.setItem('easy-personal-scope', JSON.stringify({ workspace: 'work', account: '' }))
     vi.stubGlobal('fetch', fakeFetch({ ...emptyUsage, workspaces: withRepos }))
     render(<App />)
+    open('Usage')
     const line = await screen.findByText(/^No usage recorded in this period for this scope\./)
     expect(within(line).getByRole('button', { name: 'Show all workspaces and accounts' })).toBeInTheDocument()
   })
@@ -121,11 +123,11 @@ describe('UX-08: Changes links to Workspaces', () => {
   it('no repository: the line has an Open Workspaces link', async () => {
     vi.stubGlobal('fetch', fakeFetch({ workspaces: { workspaces: [{ id: 3, name: 'side', is_orphan: false, repos: [] }] } }))
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Changes' }))
+    open('Changes')
     const line = await screen.findByText(/^Add a repository to a workspace to read its changes here\./)
     expect(line).toHaveClass('empty-state')
     fireEvent.click(within(line).getByRole('button', { name: 'Open Workspaces' }))
-    expect(within(nav()).getByRole('button', { name: 'Workspaces' })).toHaveAttribute('aria-current', 'page')
+    viewIs('Workspaces')
   })
 })
 
@@ -134,7 +136,7 @@ describe('review P2-1: Changes empty because of the scope', () => {
     window.localStorage.setItem('easy-personal-scope', JSON.stringify({ workspace: 'side', account: '' }))
     vi.stubGlobal('fetch', fakeFetch({ workspaces: withRepos }))
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Changes' }))
+    open('Changes')
     const line = await screen.findByText(/^No repository in this scope\./)
     expect(line).toHaveClass('empty-state')
     expect(screen.queryByText(/^Add a repository to a workspace/)).toBeNull()
@@ -189,13 +191,13 @@ describe('UX-11: in-app place names in Settings hints are links', () => {
     const hooks = { command: '/x/easy-personal-rs hook ask', entries_text: '{}', accounts: [] }
     vi.stubGlobal('fetch', async (url, init) => (String(url) === '/api/hooks' ? { ok: true, status: 200, json: async () => hooks } : base(url, init)))
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Settings' }))
-    await screen.findByRole('heading', { level: 1, name: 'Settings' })
+    open('Settings')
+    await screen.findByRole('heading', { name: 'Settings' }) // T188: the tab's title, an h2 under the Setup page
     await waitFor(() => expect(within(view()).getAllByText(/No confirmed Claude account yet\./)).toHaveLength(2))
     for (const line of within(view()).getAllByText(/No confirmed Claude account yet\./)) expect(line).toHaveClass('muted', 'empty-state')
     const links = within(view()).getAllByRole('button', { name: 'Agents' })
     expect(links).toHaveLength(2)
     fireEvent.click(links[1])
-    expect(within(nav()).getByRole('button', { name: 'Agents' })).toHaveAttribute('aria-current', 'page')
+    viewIs('Agents')
   })
 })

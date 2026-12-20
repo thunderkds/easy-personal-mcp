@@ -63,7 +63,7 @@ Owner, 2026-12-20, `[admin]`, verbatim:
 | # | Criterion (testable) | Traces to requirement |
 |---|----------------------|-----------------------|
 | 1 | The sidebar lists exactly Today, Sessions, Brain, Usage, Kit, Setup; the app opens on Today (on Sessions with `?live=`) | "Copy every page" |
-| 2 | Sessions has Live/Past tabs and *New session*; Usage has Overview, Breakdown, Sessions, Fix plan and the periods 7 d, 30 d, All time; Kit has Board, Workflow, Changes, Memory, Kit health; Setup has Get started, Workspaces, Accounts, Scheduled jobs, Settings | "every … sub-tab" |
+| 2 | Sessions has Live/Past tabs and *New session*; Usage has Overview, Breakdown, Sessions, Fix plan and the periods 24 h (the prototype's Today, Coverage row 61; DEBATE 2026-12-20), 7 d, 30 d, All time; Kit has Board, Workflow, Changes, Memory, Kit health; Setup has Get started, Workspaces, Accounts, Scheduled jobs, Settings | "every … sub-tab" |
 | 3 | The sidebar holds the workspace and account selects, the "// usage now" widget (5 h and 7 d bars of the picked account, today's tokens and API-equivalent cost, *Open usage →*), an account picker menu (remembered), and the family links | "the sidebar usage widget (with the account picker)" |
 | 4 | Today shows the line of counts, *Do this first* (the first waiting session's question with *Open session →*, the brain's open questions with *Answer the brain*, or "Nothing waits for you."), and six *What you can do here* tiles that open their pages, with live counts | "the Today page" |
 | 5 | Brain: the header line (brain on/off, loop, slots) with the pause button; the chat on the left; *Asks you*, *Windows*, *Ready tickets* on the right; the chat box offers `/` commands with a list and hint buttons; `/report`, `/restarts`, `/requests` show in the chat | "the Brain tab as shown" |
@@ -107,8 +107,10 @@ cd web && npx vitest run && npm run build
 
 ## Demonstration
 
-BEFORE: 15 views in five collapsible groups, a right rail; opens on Usage.
-AFTER / DELTA / WITNESS: filled at Stage 4 with the screenshot paths.
+BEFORE: 15 views in five collapsible groups, a right rail; opens on Usage. Real app (T187 build = main at `18f14cb1`, temp HOME, made-up transcripts and brain files, fake `easy-brain`, `PATH=/usr/bin:/bin`): `docs/design/redesign-v2/shots/before-{usage,live,brain,kit}-{375,1280}.png`; no horizontal scroll at either width.
+AFTER: six pages in the sidebar (Today, Sessions, Brain, Usage, Kit, Setup) with tabs, the *usage now* box with the account picker, no rail; opens on Today. Same rig, T188 build: `docs/design/redesign-v2/shots/after-<page>[-<tab>]-{375,1280}.png`, 19 screens per width (every page and tab, Sessions › Past, the Brain `/` list, the first-open prompt), scrollWidth = clientWidth on every shot.
+DELTA: 15 views + rail → 6 pages + tabs + sidebar widget; every Coverage row in its named home; periods gain Last 24 hours; no server or API change (`git diff main -- src rust` empty but the built static folder).
+WITNESS: the fresh-context Reviewer: T188 read 16 of the shots and traced 48 of 64 Coverage rows to code (`tasks/TASK_REVIEW_T188.md`); full suite 70 files / 2549 tests.
 
 ---
 
@@ -203,3 +205,7 @@ Test first per slice: each new behavior (pages, tabs, widget, Today, Brain comma
 - [ ] `docs/legacy/` updated (if new insights)
 - [ ] `memory/` updated (if new patterns learned)
 - [ ] TASK_GUIDE marked complete
+
+## Questions Log
+- 2026-12-20 DEBATE Prototype figures no endpoint gives (slot total, loop countdown, window last lines, repo colors, the Today period): leave out, approximate, or add to the server? → leave out the slot total, the countdown and the last lines (header says "slots N in use", "loop every N min"; `/read` shows the checkpoint's state, branch, uncommitted files); repo colors stay a client-side style from five tokens; the Today period is added on the client as "Last 24 hours" (days 1, same `since=` routes), because Coverage row 61, the owner's acceptance list, names it and FR-064's list describes the rail this request removes (Advocate 1: same, but leave Today out per FR-064 / AC 2; Advocate 2: same, add Today and fix AC 2 to match row 61; Advocate 3: same, add Today on the client, AC 2 gains it) ⚠ decided for you — please review
+

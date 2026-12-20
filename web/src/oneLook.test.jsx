@@ -41,12 +41,12 @@ describe('UX-13: one primary button style (.solid) for the main action of each s
     expect(app).toMatch(/^main button\.solid:not\(:disabled\)[^{]*\{[^}]*background: var\(--color-accent\);/m)
   })
 
-  it('Live: New session is solid', async () => {
+  it('Sessions: New session is solid', async () => {
     const base = fakeFetch({ agentRun: agentRunOn(), ...workspaceOverrides({ workspaces: { workspaces: [{ id: 2, name: 'company', is_orphan: false, repos: ['/work/company'] }] } }) })
     const server = appServer()
     vi.stubGlobal('fetch', (url, init) => (new URL(String(url), 'http://127.0.0.1').pathname.startsWith('/api/app-sessions') ? server(url, init) : base(url, init)))
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Live' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: /^Sessions/ })) // T188: Live is the Sessions page
     expect(await screen.findByRole('button', { name: 'New session' })).toHaveClass('solid')
   })
 

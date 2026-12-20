@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import App from './App.jsx'
 import { fakeFetch } from './test/fixtures.js'
@@ -79,14 +79,15 @@ it('gives the shared widgets no glow of their own', () => {
   expect(rule('.bar-fill')).not.toMatch(/shadow|filter/)
 })
 
-it('marks the active nav item and the active period button at the default load', async () => {
+it('marks the active nav item and the active period button when Usage opens (T188: the app opens on Today)', async () => {
   render(<App />)
-  await screen.findByRole('heading', { name: 'Totals' })
   const nav = screen.getByRole('navigation', { name: 'Views' })
-  expect(within(nav).getByRole('button', { name: 'Usage' })).toHaveAttribute('aria-current', 'page')
+  fireEvent.click(within(nav).getByRole('button', { name: /^Usage/ }))
+  await screen.findByRole('heading', { name: 'Totals' })
+  expect(within(nav).getByRole('button', { name: /^Usage/ })).toHaveAttribute('aria-current', 'page')
   const period = screen.getByRole('group', { name: 'Period' })
   expect(within(period).getByRole('button', { name: 'Last 7 days' })).toHaveAttribute('aria-pressed', 'true')
   expect(within(period).getByRole('button', { name: 'Last 30 days' })).toHaveAttribute('aria-pressed', 'false')
   // The cache hit ratio KPI has its own class to hook the accent value and the glow bar.
-  expect(within(screen.getByRole('main')).getByRole('region', { name: 'Cache hit ratio' })).toHaveClass('kpi-cache') // the rail card has the same name (T177 UX-04)
+  expect(within(screen.getByRole('main')).getByRole('region', { name: 'Cache hit ratio' })).toHaveClass('kpi-cache')
 })

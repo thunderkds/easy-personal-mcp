@@ -5,6 +5,7 @@ import Loading from './Loading.jsx'
 import Empty from './Empty.jsx'
 import { useNotify } from './Toast.jsx'
 import { useLoad } from './useLoad.js'
+import { Title } from './Hosted.jsx'
 
 // Settings (FR-104 parts 1 and 2): the agent run account. The note below is the one the owner confirms before an account is saved.
 const NOTE = "Agent runs use this account's Claude subscription through Claude Code on this machine. They count against its plan limits."
@@ -250,12 +251,12 @@ function AgentRunAccount({ initial, accounts, onOpenAgents }) {
 const load = () => Promise.all([getAgentRun(), getJson('/api/accounts?by=account')])
 
 /** The Settings view: *Agent run account* (T092) and *Answer terminal sessions from the app* (T107). `settingsAt` (T157): 'answer-bridge' brings that block into view. */
-export default function SettingsView({ onOpenAgents, settingsAt = null }) {
+export default function SettingsView({ nested = false, onOpenAgents, settingsAt = null }) {
   const state = useLoad(load, [])
   const [agentRun, accounts] = state.status === 'ready' ? state.data : []
   return (
     <main className="settings">
-      <h1>Settings</h1>
+      <Title nested={nested}>Settings</Title>
       {state.status === 'loading' && <Loading label="Loading settings" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Loading from './Loading.jsx'
+import { Title } from './Hosted.jsx'
 
 // What each API step id is called here, and how a not-done step is finished:
 // `command` = run the hint in a terminal; `agents` / `workspaces` = a button to that view.
@@ -38,7 +39,7 @@ function Tick() {
  * The `// system` checklist. `steps` comes from App: undefined while loading, null when the request failed.
  * `onCheckAgain` re-reads `/api/first-run` in App and rejects when that fails; the page then keeps the old steps.
  */
-export default function FirstRun({ steps, onOpenAgents, onOpenWorkspaces, onOpenUsage, onCheckAgain }) {
+export default function FirstRun({ nested = false, steps, onOpenAgents, onOpenWorkspaces, onOpenUsage, onCheckAgain }) {
   const [copiedId, setCopiedId] = useState(null)
   const [notice, setNotice] = useState(null) // { id, text }: one short error line under one card
   const [checking, setChecking] = useState(false)
@@ -96,7 +97,7 @@ export default function FirstRun({ steps, onOpenAgents, onOpenWorkspaces, onOpen
   return (
     <main className="first-run">
       <div className="first-run-head">
-        <h1>First run</h1>
+        <Title nested={nested}>First run</Title>
         {Array.isArray(steps) && (
           <p className="first-run-intro">
             {total === 4 ? 'Four' : total} steps to fill the dashboard with your own sessions. Everything stays on this machine.

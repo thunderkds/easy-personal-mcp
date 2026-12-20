@@ -6,6 +6,7 @@ import App from './App.jsx'
 import { abstainedText, costText, readAtText } from './format.js'
 import { projectHealth } from './KitView.jsx'
 import { fakeFetch } from './test/fixtures.js'
+import { open, pageButton } from './test/pages.js'
 
 // T177: labels and wording of the UX scan (UX-02, 04, 05, 06, 20, 25, 35). jsdom applies no CSS, so UX-02 pins the rule itself.
 const app = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
@@ -20,7 +21,6 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const nav = () => screen.getByRole('navigation', { name: 'Views' })
 
 describe('UX-02: the scope line', () => {
   it('wraps instead of being cut with an ellipsis', () => {
@@ -32,37 +32,38 @@ describe('UX-02: the scope line', () => {
   })
 })
 
-describe('UX-06: nav label = page title', () => {
+describe('UX-06: the page title is the same in the page and the top bar (T188: the prototype names Usage "Usage and plan")', () => {
   it.each([
-    ['Scheduled jobs', 'Scheduled jobs'],
-    ['Warnings and plan', 'Warnings and plan'],
+    ['Sessions', 'Sessions'],
+    ['Usage', 'Usage and plan'],
     ['Kit', 'Kit'],
-  ])('the nav item "%s" opens a page titled "%s", and the top bar says the same', async (item, title) => {
+    ['Setup', 'Setup'],
+  ])('the page "%s" opens a page titled "%s", and the top bar says the same', async (item, title) => {
     render(<App />)
-    fireEvent.click(within(nav()).getByRole('button', { name: item }))
+    fireEvent.click(pageButton(item))
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument()
     expect(within(screen.getByRole('banner')).getByText(title, { selector: '.topbar-title' })).toBeInTheDocument()
   })
 })
 
 describe('UX-04: one name for the cache value', () => {
-  it('the rail card and the Usage tile are both "Cache hit ratio"', async () => {
+  it('the Usage key figure is "Cache hit ratio", never "Cache reuse"', async () => {
     render(<App />)
-    await waitFor(() => expect(document.querySelector('.rail')).not.toBeNull())
-    expect(await within(document.querySelector('.rail')).findByRole('heading', { name: 'Cache hit ratio' })).toBeInTheDocument()
-    expect(await within(screen.getByRole('main')).findByRole('heading', { name: 'Cache hit ratio' })).toBeInTheDocument()
+    open('Usage')
+    await screen.findByRole('heading', { name: 'Totals' }) // the scope options load first; then the view draws
+    expect(within(screen.getByRole('main')).getByRole('heading', { name: 'Cache hit ratio' })).toBeInTheDocument()
     expect(screen.queryByText(/Cache reuse/)).toBeNull()
   })
 })
 
 describe('UX-05: Plan limits once per screen', () => {
-  it('on Watch the rail leaves out its Plan limits card; on other views it stays', async () => {
+  it('Usage › Overview shows one Plan limits card; the sidebar widget has its own name; the rail is gone', async () => {
     render(<App />)
-    expect(await screen.findByRole('heading', { name: 'Plan limits' })).toBeInTheDocument()
-    fireEvent.click(within(nav()).getByRole('button', { name: 'Watch' }))
-    await screen.findByRole('heading', { level: 1, name: 'Watch' })
-    expect(document.querySelector('.rail')).not.toBeNull()
-    expect(within(document.querySelector('.rail')).queryByRole('heading', { name: 'Plan limits' })).toBeNull()
+    open('Usage')
+    await screen.findByRole('heading', { name: 'Plan limits' })
+    expect(screen.getAllByRole('heading', { name: 'Plan limits' })).toHaveLength(1)
+    expect(screen.getByRole('region', { name: '// usage now' })).toBeInTheDocument()
+    expect(document.querySelector('.rail')).toBeNull()
   })
 })
 
