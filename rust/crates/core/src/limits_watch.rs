@@ -193,6 +193,42 @@ mod tests {
         assert_eq!(body["accounts"][1]["label"], "claude");
     }
 
+    /// T191: a round carries each window's reset time, `None` for a stale window or one with no time.
+    #[test]
+    fn a_round_carries_the_reset_times() {
+        let tmp = Temp::new();
+        let now_s = NOW / 1_000_000;
+        let fresh = tmp.folder(
+            "fresh",
+            Some(&snapshot(42.5, now_s + 3600, 10.0, now_s + 86400)),
+        );
+        let stale = tmp.folder(
+            "stale",
+            Some(&snapshot(80.0, now_s - 1, 20.0, now_s + 86400)),
+        );
+        let no_time = tmp.folder(
+            "no-time",
+            Some(r#"{"five_hour":{"used_percentage":5},"seven_day":{"used_percentage":6}}"#),
+        );
+        let conn = store(&[
+            (1, "claude", "confirmed", None, &fresh),
+            (2, "claude", "confirmed", None, &stale),
+            (3, "claude", "confirmed", None, &no_time),
+        ]);
+        let rows = round(&conn, NOW).rows.unwrap();
+        assert_eq!(rows[0].five_h_resets, Some((now_s + 3600) as f64));
+        assert_eq!(rows[0].seven_d_resets, Some((now_s + 86400) as f64));
+        assert_eq!(
+            rows[1].five_h_resets, None,
+            "a stale window has no percent, so no reset"
+        );
+        assert_eq!(rows[1].seven_d_resets, Some((now_s + 86400) as f64));
+        assert_eq!(
+            (rows[2].five_h_pct, rows[2].five_h_resets),
+            (Some(5.0), None)
+        );
+    }
+
     #[test]
     fn a_percent_over_100_is_kept_as_read() {
         let tmp = Temp::new();

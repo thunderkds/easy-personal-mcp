@@ -82,7 +82,7 @@ Facts (herdr 0.9.5, docs at herdr.dev, socket API protocol 22): `herdr notificat
 ### Verification Command (exact, runnable)
 
 ```bash
-python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -p easy-personal-app herdr
+python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -p easy-personal-rs herdr
 python3 scripts/agent_ws.py run -- cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 ```
 

@@ -47,6 +47,13 @@ Facts: the alert engine (`rust/crates/app/src/alerts.rs`, T074) already raises *
 
 ---
 
+### Amendments (Supervisor, 2026-12-20, after review 1)
+
+- **AC3 wording ratified.** Commit `501a7158` changed AC3 from "a record in the last 2 min … (3 sessions working)" to "the live snapshot: a record in the last 5 min … (account 1, 3 sessions active)". Reason: the live snapshot lists sessions active in the last 300 s (`ACTIVE_WINDOW_S`), and the Requirement names that snapshot. A 2-min count would need a second clock on `last_ts`. The account is named because the owner has several Claude accounts.
+- **AC2 gains a minimum rise.** Review P2-2: the status line writes whole percents (checked in the owner's limits file on 2026-12-20, e.g. `"used_percentage":10`), so a single 1-point step projected a climb. Pace now also needs a rise of at least 3 points over its readings (`PACE_MIN_RISE`).
+- **AC5: the first look is silent.** T192 review P2-1: at app start every session already past 1,000 calls raised its own alert (and herdr toast), again at each restart. The engine's first live look now records those sessions without an alert. The next thousand is told.
+- **Success Criterion 5 cut (HTTP-level test).** `GET /api/alerts` only lists what `Shared` holds, and that route is covered by the existing alert route tests. A server test would need a fake account in a store plus a fake limits file and transcript, which is a large rig for no new path. The new kinds are covered at `Engine::tick` level (pause included: `pause_keeps_the_new_kinds_in_the_list_only`). The owner's final run checks the running app.
+
 ## Dependencies & Reachability
 
 **Depends on**: None
@@ -60,7 +67,7 @@ Facts: the alert engine (`rust/crates/app/src/alerts.rs`, T074) already raises *
 |---|----------------------|-----------------------|
 | 1 | `LimitPercents` carries each window's reset time (`five_h_resets`, `seven_d_resets`, epoch seconds, `None` when unknown) from the same reader | "before its reset" |
 | 2 | Pace: per account and window, the engine keeps the readings of the last 30 min. With ≥ 10 min of readings, use ≥ 50 % and < 90 %, and a rising line whose projection reaches 100 % before the reset (or, reset unknown, within 1 h for 5-hour and 24 h for 7-day), it raises one `limit_pace` alert | "Limit pace" |
-| 3 | The pace text names the window, the use, the time to full and the reset, plus the number of sessions working (live sessions with a record in the last 2 min): `5-hour limit at 62 %: full in about 40 min at this pace, resets in 2 h 10 min (3 sessions working)` | "Parallel load" |
+| 3 | The pace text names the window, the use, the time to full and the reset, the account, and the number of live sessions (the live snapshot: a record in the last 5 min): `5-hour limit at 60 %: full in about 40 min at this pace, resets in 3 h 2 min (account 1, 3 sessions active)` | "Parallel load" |
 | 4 | A pace alert re-arms only when the projection no longer reaches 100 % before the reset, or use drops below 50 %. A missing reading changes nothing | raise once, no flap |
 | 5 | Runaway: a live session raises one `session_runaway` alert at 1,000 tool calls, and one more at each next 1,000: `Session ab12cd34 in orderly: 2,000 tool calls`. The popup opens that session (as the other session alerts) | "Runaway now" |
 | 6 | Texts follow NFR-002: only fixed words, numbers, the project folder name and the short session id, each free piece through `is_secret` | metadata only |
@@ -84,7 +91,7 @@ Facts: the alert engine (`rust/crates/app/src/alerts.rs`, T074) already raises *
 ### Verification Command (exact, runnable)
 
 ```bash
-python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -p easy-personal-core -p easy-personal-app alerts
+python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -p easy-personal-core -p easy-personal-rs alerts
 python3 scripts/agent_ws.py run -- cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
 ```
 
