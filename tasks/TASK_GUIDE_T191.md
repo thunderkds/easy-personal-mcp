@@ -47,6 +47,13 @@ Facts: the alert engine (`rust/crates/app/src/alerts.rs`, T074) already raises *
 
 ---
 
+### Amendments (Supervisor, 2026-12-20, after review 1)
+
+- **AC3 wording ratified.** Commit `501a7158` changed AC3 from "a record in the last 2 min … (3 sessions working)" to "the live snapshot: a record in the last 5 min … (account 1, 3 sessions active)". Reason: the live snapshot lists sessions active in the last 300 s (`ACTIVE_WINDOW_S`), and the Requirement names that snapshot. A 2-min count would need a second clock on `last_ts`. The account is named because the owner has several Claude accounts.
+- **AC2 gains a minimum rise.** Review P2-2: the status line writes whole percents (checked in the owner's limits file on 2026-12-20, e.g. `"used_percentage":10`), so a single 1-point step projected a climb. Pace now also needs a rise of at least 3 points over its readings (`PACE_MIN_RISE`).
+- **AC5: the first look is silent.** T192 review P2-1: at app start every session already past 1,000 calls raised its own alert (and herdr toast), again at each restart. The engine's first live look now records those sessions without an alert. The next thousand is told.
+- **Success Criterion 5 cut (HTTP-level test).** `GET /api/alerts` only lists what `Shared` holds, and that route is covered by the existing alert route tests. A server test would need a fake account in a store plus a fake limits file and transcript, which is a large rig for no new path. The new kinds are covered at `Engine::tick` level (pause included: `pause_keeps_the_new_kinds_in_the_list_only`). The owner's final run checks the running app.
+
 ## Dependencies & Reachability
 
 **Depends on**: None

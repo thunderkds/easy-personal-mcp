@@ -50,6 +50,9 @@ const PACE_SPAN_S: i64 = 30 * 60;
 const PACE_MIN_SPAN_S: i64 = 10 * 60;
 /// T191: pace speaks only from this use on (percent), and only below [`HIGH`], where the plan limit alert speaks.
 const PACE_FROM: f64 = 50.0;
+/// T191 review P2-2: the status line writes whole percents, so pace needs at least this rise (points) over its
+/// readings: one 1-point step is not a climb.
+const PACE_MIN_RISE: f64 = 3.0;
 /// T191: a reading this many points under the one before is a reset: the readings before it are dropped.
 const RESET_DROP: f64 = 20.0;
 /// T191: with no reset time, a window warns when full within this long (seconds): 5-hour, 7-day.
@@ -147,6 +150,9 @@ pub(crate) struct Engine {
     pace: HashMap<String, VecDeque<(i64, f64)>>,
     /// T191: per full session id, the highest thousand of tool calls told and when the session was last seen.
     runaway: HashMap<String, (i64, i64)>,
+    /// T191 review (T192 P2-1): whether a live snapshot was looked at yet. The first look records the sessions already past
+    /// a thousand tool calls without an alert, so a start of the app raises no burst of old runaways.
+    live_seen: bool,
 }
 
 /// Raise-once with hysteresis. Returns true when `trigger` holds and the key was armed. A tripped key is re-armed
@@ -218,6 +224,7 @@ impl Engine {
             last_popup: None,
             pace: HashMap::new(),
             runaway: HashMap::new(),
+            live_seen: false,
         }
     }
 
@@ -284,7 +291,7 @@ impl Engine {
             if let Some(calls) = s["tool_calls"].as_i64() {
                 let step = calls / RUNAWAY_STEP;
                 let told = self.runaway.get(full).map_or(0, |&(told, _)| told);
-                if step >= 1 && step > told {
+                if self.live_seen && step >= 1 && step > told {
                     let who = id
                         .as_ref()
                         .map_or("A session".to_string(), |id| format!("Session {id}"));
@@ -356,6 +363,7 @@ impl Engine {
         self.turns = turns;
         self.runaway
             .retain(|_, &mut (_, seen)| now - seen <= RUNAWAY_FORGET_S);
+        self.live_seen = true;
         raised.extend(found);
     }
 
@@ -484,8 +492,8 @@ impl Engine {
 /// T191: when a window is full at the pace of `readings` (seconds from the last one), by a least-squares line over
 /// them. `None` with readings that span less than [`PACE_MIN_SPAN_S`] or a line that does not rise.
 fn full_in(readings: &VecDeque<(i64, f64)>) -> Option<f64> {
-    let (&(first, _), &(last, used)) = (readings.front()?, readings.back()?);
-    if last - first < PACE_MIN_SPAN_S {
+    let (&(first, from), &(last, used)) = (readings.front()?, readings.back()?);
+    if last - first < PACE_MIN_SPAN_S || used - from < PACE_MIN_RISE {
         return None;
     }
     let n = readings.len() as f64;
@@ -2087,6 +2095,63 @@ mod tests {
         assert_eq!(rig.kinds(), ["limit_pace"]);
     }
 
+    /// Review P2-2: the status line writes whole percents, so one 1-point step (60 -> 61 % of the 7-day window, reset
+    /// in 72 h) must not read as a climb; a rise of at least 3 points over the readings does.
+    #[test]
+    fn a_single_whole_point_step_is_not_a_pace() {
+        let seven = |t: i64, v: f64| Round {
+            t,
+            rows: Some(vec![LimitPercents {
+                id: 1,
+                seven_d_pct: Some(v),
+                seven_d_resets: Some((T0 + 72 * 3600) as f64),
+                ..Default::default()
+            }]),
+        };
+        let mut rig = Rig::new();
+        for m in 0..=30 {
+            rig.look(
+                60,
+                None,
+                None,
+                Some(&seven(T0 + m * 60, if m < 15 { 60.0 } else { 61.0 })),
+            );
+        }
+        assert_eq!(rig.count(), 0, "one step of 1 point");
+        let mut rig = Rig::new();
+        for m in 0..=30 {
+            rig.look(
+                60,
+                None,
+                None,
+                Some(&seven(T0 + m * 60, 60.0 + (m / 10) as f64)),
+            );
+        }
+        assert_eq!(
+            rig.kinds(),
+            ["limit_pace"],
+            "3 points in 30 min, full long before the reset"
+        );
+    }
+
+    /// Review P2-1: paused, the new kinds raise no popup and no herdr note, and still reach the list.
+    #[test]
+    fn pause_keeps_the_new_kinds_in_the_list_only() {
+        let mut rig = Rig::new();
+        rig.shared.set_paused(true);
+        climb(
+            &mut rig,
+            0..=12,
+            |m| 50.0 + m as f64,
+            Some(T0 + 10 * 3600),
+            None,
+        );
+        rig.look(11, Some(&live(json!([busy("s9", "a", 900)]))), None, None); // the first look only records
+        rig.look(11, Some(&live(json!([busy("s9", "a", 1_000)]))), None, None);
+        assert_eq!(rig.kinds(), ["limit_pace", "session_runaway"]);
+        assert!(rig.fake.bodies().is_empty(), "no popup while paused");
+    }
+
     fn busy(id: &str, project: &str, calls: i64) -> Value {
         json!({ "session_id": id, "project": project, "account": 1, "tool_calls": calls, "attention": [] })
     }
@@ -2122,27 +2187,33 @@ mod tests {
     }
 
     /// AC 5: a session that leaves the snapshot and comes back is not told again for the same thousand; one already
-    /// past 3,000 at the first look raises one alert, not three.
+    /// past 3,000 at the first look raises nothing (review P2-1) and is told at 4,000.
     #[test]
     fn a_runaway_is_told_once_per_thousand() {
         let mut rig = Rig::new();
+        // review P2-1: the first look records a session already past 3,000 silently (no burst at app start)
         rig.look(11, Some(&live(json!([busy("s1", "a", 3_666)]))), None, None);
         rig.look(11, Some(&live(json!([]))), None, None);
         rig.look(11, Some(&live(json!([busy("s1", "a", 3_700)]))), None, None);
-        assert_eq!(texts(&rig), ["Session s1 in a: 3,666 tool calls"]);
+        assert_eq!(rig.count(), 0);
+        rig.look(11, Some(&live(json!([busy("s1", "a", 4_000)]))), None, None);
+        assert_eq!(texts(&rig), ["Session s1 in a: 4,000 tool calls"]);
     }
 
     /// AC 6: a secret-looking project name is left out; the text keeps only fixed words, the short id and the number.
     #[test]
     fn a_runaway_text_drops_a_secret_project() {
         let mut rig = Rig::new();
+        let secret = "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         rig.look(
             11,
-            Some(&live(json!([busy(
-                "s2",
-                "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-                1_000
-            )]))),
+            Some(&live(json!([busy("s2", secret, 900)]))),
+            None,
+            None,
+        ); // the first look only records
+        rig.look(
+            11,
+            Some(&live(json!([busy("s2", secret, 1_000)]))),
             None,
             None,
         );
