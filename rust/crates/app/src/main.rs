@@ -107,6 +107,15 @@ enum Command {
     },
     /// Print the shared core status (the MCP `ping` text)
     Ping,
+    /// Sessions per week (Monday, UTC) and how many used an easy-personal MCP tool (opens the store read-only)
+    Adoption {
+        /// How many weeks, newest first, this week included
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(u32).range(1..=520))]
+        weeks: u32,
+        /// Print one JSON object instead of text
+        #[arg(long)]
+        json: bool,
+    },
     /// Usage summary for a period, or its breakdown with `--by` (same JSON as the MCP `usage_summary` / `usage_breakdown`)
     Usage(cli_cmds::UsageArgs),
     /// Long or tool-heavy sessions (same JSON as the MCP `session_outliers`)
@@ -246,6 +255,7 @@ fn main() -> ExitCode {
         Command::Mcp(args) => mcp::main(args),
         Command::Machine { json } => cli_cmds::machine(json),
         Command::Ping => cli_cmds::ping(),
+        Command::Adoption { weeks, json } => cli_cmds::adoption(weeks, json),
         Command::Usage(args) => cli_cmds::usage(args),
         Command::Outliers(args) => cli_cmds::outliers(args),
         Command::Warnings(args) => cli_cmds::warnings(args),
