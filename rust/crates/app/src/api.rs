@@ -9,7 +9,7 @@
 //! (`sync_apply.rs`); they use the keychain and the `claude` CLI.
 //! `GET /api/machine` (T072) answers the machine status sampler's in-memory history (`sampler.rs`); it reads no store and writes nothing.
 //! `GET /api/brain` (T143, FR-142, DDR-0012) reads four files of `~/.easy-brain/` and its `requests/` and `questions/` with the core's `brain.rs`, anew for each request; it opens no store and writes nothing. Its `chat` (T145, FR-145) is the id of the brain chat's session in the live list.
-//! `POST /api/brain/state` (T144, FR-144) runs the installed `easy-brain on` or `easy-brain off` on the owner's confirmed click, `POST /api/brain/request` (T148, FR-148) runs `easy-brain request add -` with the owner's text, and `POST /api/brain/answer` (T149, FR-149) runs `easy-brain answer` for one question. `POST /api/brain/chat` and `POST /api/brain/window` (T150, FR-150) start or stop the brain chat and one window; `chat_runs` of the read says whether a chat runs. `GET /api/brain/next` and `POST /api/brain/run` (T184, FR-161) run `easy-brain next` and one act of a closed table; `GET /api/brain/records` (T185) runs its memory, decision or learned list. All are in `brain_routes.rs`.
+//! `POST /api/brain/state` (T144, FR-144) runs the installed `easy-brain on` or `easy-brain off` on the owner's confirmed click, `POST /api/brain/request` (T148, FR-148) runs `easy-brain request add -` with the owner's text, and `POST /api/brain/answer` (T149, FR-149) runs `easy-brain answer` for one question. `POST /api/brain/chat` and `POST /api/brain/window` (T150, FR-150) start or stop the brain chat and one window; `chat_runs` of the read says whether a chat runs. `GET /api/brain/next` and `POST /api/brain/run` (T184, FR-161) run `easy-brain next` and one act of a closed table; `GET /api/brain/records` (T185) runs its memory, decision or learned list, and `GET /api/brain/settings` (T186) its settings commands. All are in `brain_routes.rs`.
 //! `POST /api/note` (T164) runs the installed `easy-note add -- <text>` with the owner's text; it keeps no note (`note_routes.rs`).
 //! `GET /api/jobs` lists the scheduled jobs (T044) and the app's own jobs; `POST /api/jobs`, `PUT/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/pause|resume|run`, `GET /api/jobs/{id}/output` and `POST /api/jobs/preview` (T172, FR-159, DDR-0013) make and change only the jobs the app made, as systemd user timers (`jobs_routes.rs`).
 //! `GET`/`POST /api/repos/addons` (T175) read and turn on or off the easy-ui and easy-memory entries of one workspace repo's
@@ -397,6 +397,7 @@ pub fn routes() -> Router<Api> {
         .route("/api/brain/next", get(brain_routes::next))
         .route("/api/brain/run", post(brain_routes::run))
         .route("/api/brain/records", get(brain_routes::records))
+        .route("/api/brain/settings", get(brain_routes::settings))
         .route("/api/note", post(note_routes::add))
         .route(
             "/api/repos/addons",

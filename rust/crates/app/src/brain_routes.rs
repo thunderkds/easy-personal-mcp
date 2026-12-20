@@ -42,6 +42,14 @@
 //! a text of at most 8,000 characters as one argument after `--`), and the answer is what it printed, at most 40 lines and 8 KiB,
 //! cleaned, and hidden whole when a line looks like a secret; never stored. A non-zero exit is `ok: false` with those lines. No act
 //! starts the brain chat.
+//!
+//! T186 (FR-161): `GET /api/brain/settings` runs `profile`, `profile --list`, `notify`, `loop`, `remote-control` and `timer`, each with
+//! fixed arguments and the same limits, and answers one field of each, typed by the core: a command that fails is `unknown` for its
+//! field only, and an easy-brain with no `timer` command has the timer `unavailable`. The act table gains `profile -- <name>` (a
+//! name of a fresh `profile --list`), `repo add -- <path>` (an absolute path with no `..`, a folder of this user at the call),
+//! `init`, `init --update`, `notify on|off`, `mcp --install`, `loop <n>` (1, 2, 5, 10, 15 or 30), `remote-control on|off` and
+//! `timer install|remove`. None of them starts or stops the brain chat: a new loop interval or Remote Control waits for its next
+//! start.
 
 #![allow(clippy::result_large_err)]
 
@@ -55,7 +63,8 @@ use axum::extract::{Request, State};
 use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use easy_personal_core::brain::{
-    self, Aim, Bad, MAX_REQUEST_CHARS, NoAim, NoReply, Records, Reply, Saved, request_key,
+    self, Aim, Bad, LOOP_MINUTES, MAX_REQUEST_CHARS, NoAim, NoReply, Records, Reply, Saved,
+    Setting, request_key,
 };
 use easy_personal_core::memgraph::transcript_start_folder;
 use serde_json::{Map, Value, json};
@@ -664,6 +673,30 @@ impl Brain {
                 }
             }
         }
+        if let Act::Profile { name } = act {
+            let ran = self
+                .run_for(self.limit, Setting::Profiles.args(), None, Out::Apart)
+                .map_err(said)?;
+            let (out, err) = (
+                String::from_utf8_lossy(&ran.out),
+                String::from_utf8_lossy(&ran.err),
+            );
+            let rows = brain::setting(Setting::Profiles, &out, &err, ran.failed);
+            let listed = rows
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["name"] == name.as_str()));
+            if !listed {
+                return Err(refused(
+                    "easy-brain profile --list does not list this profile",
+                ));
+            }
+        }
+        if let Act::RepoAdd { path } = act {
+            let mine = fs::metadata(path).is_ok_and(|m| m.is_dir() && m.uid() == own_uid());
+            if !mine {
+                return Err(refused("there is no folder of yours at this path"));
+            }
+        }
         if let Some((of, key, value)) = act.record() {
             let rows = self.list(of).map_err(said)?;
             let listed = rows["rows"]
@@ -686,6 +719,34 @@ impl Brain {
         let mut answer = brain::said_lines(&ran.out, ran.more);
         answer["ok"] = json!(!ran.failed);
         Ok(answer)
+    }
+}
+
+impl Brain {
+    /// Runs each settings command of easy-brain in turn and answers its fields (T186, FR-161): `{status: "no_program"}` with no
+    /// program; a command that fails or is stopped at the limit gives `unknown` for its field only. A read waits for the run
+    /// before it, as [`Brain::records`].
+    fn settings(&self) -> Value {
+        if self.program().is_none() {
+            return json!({"status": "no_program"});
+        }
+        let _one = self
+            .run
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut answer = json!({"status": "ok"});
+        for of in Setting::ALL {
+            answer[of.key()] = match self.run_for(self.limit, of.args(), None, Out::Apart) {
+                Ok(ran) => brain::setting(
+                    of,
+                    &String::from_utf8_lossy(&ran.out),
+                    &String::from_utf8_lossy(&ran.err),
+                    ran.failed,
+                ),
+                Err(_) => brain::setting(of, "", "", true),
+            };
+        }
+        answer
     }
 }
 
@@ -765,6 +826,29 @@ enum Act {
     Learning {
         on: bool,
     },
+    /// T186: `profile -- <name>`, a name of a fresh `profile --list`.
+    Profile {
+        name: String,
+    },
+    /// T186: `repo add -- <path>`, an absolute path with no `..`, a folder of this user at the call.
+    RepoAdd {
+        path: String,
+    },
+    /// T186: `init`, or `init --update`.
+    Init {
+        update: bool,
+    },
+    /// T186: `mcp --install`.
+    McpInstall,
+    /// T186: `notify on|off`, `remote-control on|off` or `timer install|remove`.
+    Switch {
+        verb: &'static str,
+        on: bool,
+    },
+    /// T186: `loop <n>`, n one of [`LOOP_MINUTES`].
+    Loop {
+        minutes: u64,
+    },
 }
 
 impl Act {
@@ -778,11 +862,16 @@ impl Act {
             "recover" | "view_chat" | "shell" => &[],
             "memory_open" | "memory_forget" => &["name"],
             "learned_accept" | "learned_reject" | "learned_forget" => &["id"],
-            "learning" => &["on"],
+            "learning" | "notify" | "remote_control" | "timer" => &["on"],
+            "profile" => &["name"],
+            "repo_add" => &["path"],
+            "init" | "init_update" | "mcp_install" => &[],
+            "loop" => &["minutes"],
             _ => {
                 return Err(
                     "act must be one of start, send, close, view, recover, view_chat, shell, memory_open, memory_forget, \
-                     learned_accept, learned_reject, learned_forget, learning",
+                     learned_accept, learned_reject, learned_forget, learning, profile, repo_add, init, init_update, notify, \
+                     mcp_install, loop, remote_control, timer",
                 );
             }
         };
@@ -820,6 +909,9 @@ impl Act {
                 _ => "forget",
             };
             return Ok(Act::Learned { verb, id });
+        }
+        if let Some(settings) = Act::setting(act, body) {
+            return settings;
         }
         if act == "learning" {
             let Some(&Value::Bool(on)) = body.get("on") else {
@@ -872,6 +964,47 @@ impl Act {
         })
     }
 
+    /// The settings act `act` of a body whose fields are known and confirmed (T186), each value checked; None for another act.
+    fn setting(act: &str, body: &Map<String, Value>) -> Option<Result<Act, &'static str>> {
+        let on = || match body.get("on") {
+            Some(&Value::Bool(on)) => Ok(on),
+            _ => Err("on must be true or false"),
+        };
+        let text = |key| body.get(key).and_then(Value::as_str);
+        Some(match act {
+            "notify" => on().map(|on| Act::Switch { verb: "notify", on }),
+            "remote_control" => on().map(|on| Act::Switch {
+                verb: "remote-control",
+                on,
+            }),
+            "timer" => on().map(|on| Act::Switch { verb: "timer", on }),
+            "init" | "init_update" => Ok(Act::Init {
+                update: act == "init_update",
+            }),
+            "mcp_install" => Ok(Act::McpInstall),
+            "loop" => body
+                .get("minutes")
+                .and_then(Value::as_u64)
+                .filter(|n| LOOP_MINUTES.contains(n))
+                .map(|minutes| Act::Loop { minutes })
+                .ok_or("minutes must be one of 1, 2, 5, 10, 15, 30"),
+            "profile" => text("name")
+                .filter(|name| brain::is_profile(name))
+                .map(|name| Act::Profile { name: name.into() })
+                .ok_or("name must be a profile that easy-brain profile --list names"),
+            "repo_add" => text("path")
+                .filter(|path| {
+                    let p = Path::new(path);
+                    p.is_absolute()
+                        && !path.contains('\0')
+                        && !p.components().any(|c| c == std::path::Component::ParentDir)
+                })
+                .map(|path| Act::RepoAdd { path: path.into() })
+                .ok_or("path must be an absolute folder path with no .. in it"),
+            _ => return None,
+        })
+    }
+
     /// The repo, the ticket, and whether its window must be in `checkpoint.json`; None for an act on no repo.
     fn target(&self) -> Option<(&str, Option<&str>, bool)> {
         match self {
@@ -884,7 +1017,13 @@ impl Act {
             | Act::Shell
             | Act::Memory { .. }
             | Act::Learned { .. }
-            | Act::Learning { .. } => None,
+            | Act::Learning { .. }
+            | Act::Profile { .. }
+            | Act::RepoAdd { .. }
+            | Act::Init { .. }
+            | Act::McpInstall
+            | Act::Switch { .. }
+            | Act::Loop { .. } => None,
         }
     }
 
@@ -921,10 +1060,26 @@ impl Act {
                 vec!["learned".into(), (*verb).into(), "--".into(), id.clone()]
             }
             Act::Learning { on } => vec!["learned".into(), (if *on { "on" } else { "off" }).into()],
+            Act::Profile { name } => vec!["profile".into(), "--".into(), name.clone()],
+            Act::RepoAdd { path } => vec!["repo".into(), "add".into(), "--".into(), path.clone()],
+            Act::Init { update: false } => vec!["init".into()],
+            Act::Init { update: true } => vec!["init".into(), "--update".into()],
+            Act::McpInstall => vec!["mcp".into(), "--install".into()],
+            Act::Switch { verb, on } => {
+                let word = match (*verb, *on) {
+                    ("timer", true) => "install",
+                    ("timer", false) => "remove",
+                    (_, true) => "on",
+                    (_, false) => "off",
+                };
+                vec![(*verb).into(), word.into()]
+            }
+            Act::Loop { minutes } => vec!["loop".into(), minutes.to_string()],
         }
     }
 
-    /// `start`, `recover`, a view and an opened note may wait for a terminal, a session or an editor: three times the limit.
+    /// `start`, `recover`, a view and an opened note may wait for a terminal, a session or an editor, and the timer for
+    /// `systemctl`: three times the limit.
     fn longer(&self) -> bool {
         matches!(
             self,
@@ -934,6 +1089,7 @@ impl Act {
                 | Act::ViewChat
                 | Act::Shell
                 | Act::Memory { verb: "edit", .. }
+                | Act::Switch { verb: "timer", .. }
         )
     }
 }
@@ -1159,6 +1315,15 @@ pub(crate) async fn records(State(api): State<Api>, uri: Uri) -> Response {
     match tokio::task::spawn_blocking(move || api.brain.records(of)).await {
         Ok(Ok(rows)) => answer(StatusCode::OK, &rows),
         Ok(Err((status, text))) => fail(status, &text),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    }
+}
+
+/// `GET /api/brain/settings` (T186, FR-161): runs easy-brain's settings commands -> `{status, profile, profiles, notices,
+/// loop_minutes, remote_control, timer}`.
+pub(crate) async fn settings(State(api): State<Api>) -> Response {
+    match tokio::task::spawn_blocking(move || api.brain.settings()).await {
+        Ok(body) => answer(StatusCode::OK, &body),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
     }
 }
@@ -3125,5 +3290,249 @@ esac"#;
         let body = json!({"act": "learned_accept", "id": "L1", "confirmed": true});
         assert_eq!(run(&home.app(), body).await.0, 409, "no list: refused");
         assert_eq!(home.arg_lists(), [["learned", "list"]]);
+    }
+
+    // ---- T186: settings ----
+
+    const SETTINGS: &str = "/api/brain/settings";
+    /// What the fake prints for each settings command (T186), easy-brain's shapes; `timer` as T084's easy-brain prints it.
+    const PRINTS_SETTINGS: &str = r#"case "$1 $2" in
+"profile --list") printf 'claude  /h/.claude\nclaude-b  /h/.claude-b  (runs the brain)\nclaude-k  /h/sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789\n';;
+"profile ") echo 'profile: /h/.claude-b (config.json)';;
+"profile --") echo "profile: /h/.$3 (config.json)";;
+"notify ") echo 'notices: off';;
+"loop ") echo 'loop: every 10 minutes'; echo 'the brain chat (pid 7) runs every 5 minutes';;
+"remote-control ") echo 'remote control: on';;
+"timer ") echo 'timer: installed, every 10 min (/h/.config/systemd/user/easy-brain-tick.timer)';;
+*) echo "did $*";;
+esac"#;
+    /// The easy-brain of today: no `timer` command, and a `notify` that fails.
+    const NO_TIMER: &str = r#"case "$1" in
+timer) echo "error: unrecognized subcommand 'timer'" >&2; exit 2;;
+notify) echo 'notify: config.json cannot be read' >&2; exit 1;;
+loop) echo 'loop: every 5 minutes';;
+*) echo 'odd';;
+esac"#;
+
+    #[tokio::test]
+    async fn settings_run_each_command_and_answer_its_fields() {
+        let home = Home::acts(PRINTS_SETTINGS);
+        let (status, settings) = send(&home.app(), good("GET", SETTINGS), "").await;
+        assert_eq!(status, 200, "{settings}");
+        assert_eq!(
+            settings,
+            json!({
+                "status": "ok",
+                "profile": "/h/.claude-b (config.json)",
+                "profiles": [
+                    {"name": "claude", "path": "/h/.claude", "brain": false},
+                    {"name": "claude-b", "path": "/h/.claude-b", "brain": true},
+                    {"name": "claude-k", "path": {"hidden": true}, "brain": false},
+                ],
+                "notices": "off",
+                "loop_minutes": 10,
+                "remote_control": "on",
+                "timer": {"state": "on", "every": 10},
+            })
+        );
+        assert_eq!(
+            home.arg_lists(),
+            [
+                vec!["profile"],
+                vec!["profile", "--list"],
+                vec!["notify"],
+                vec!["loop"],
+                vec!["remote-control"],
+                vec!["timer"]
+            ]
+        );
+        assert!(!settings.to_string().contains("sk-ant"));
+        let token = request("GET", SETTINGS).header("host", format!("127.0.0.1:{PORT}"));
+        assert_eq!(send(&home.app(), token, "").await.0, 403, "the guard");
+    }
+
+    #[tokio::test]
+    async fn a_failed_command_is_unknown_for_its_field_only_and_no_timer_is_unavailable() {
+        let home = Home::acts(NO_TIMER);
+        let (status, settings) = send(&home.app(), good("GET", SETTINGS), "").await;
+        assert_eq!(status, 200, "{settings}");
+        assert_eq!(
+            settings["timer"],
+            json!({"state": "unavailable", "every": null})
+        );
+        assert_eq!(settings["notices"], "unknown");
+        assert_eq!(settings["loop_minutes"], 5);
+        assert_eq!(settings["profile"], "unknown");
+        assert_eq!(settings["profiles"], json!([]));
+        let home = Home::acts(
+            "echo PID $$ > \"$HOME/pid\"; [ \"$1\" = notify ] && sleep 30; echo 'loop: every 2 minutes'",
+        );
+        let (status, settings) = send(
+            &home.app_with(Duration::from_secs(1)),
+            good("GET", SETTINGS),
+            "",
+        )
+        .await;
+        assert_eq!(
+            status, 200,
+            "a slow command is unknown, the others still run"
+        );
+        assert_eq!(settings["notices"], "unknown");
+        assert_eq!(settings["loop_minutes"], 2);
+        assert_eq!(home.arg_lists().len(), 6);
+        let home = Home::bare();
+        let (status, settings) = send(&home.app(), good("GET", SETTINGS), "").await;
+        assert_eq!((status, settings), (200, json!({"status": "no_program"})));
+    }
+
+    /// A folder of this user for `repo add`, with a space and a dash in its name.
+    fn a_repo(home: &Home) -> String {
+        let dir = home.0.join("my -repo");
+        fs::create_dir_all(&dir).unwrap();
+        dir.display().to_string()
+    }
+
+    #[tokio::test]
+    async fn each_settings_act_runs_exactly_its_fixed_argument_list_and_none_runs_the_chat() {
+        let folder = |home: &Home| a_repo(home);
+        let cases: Vec<(Value, Vec<Vec<String>>)> = vec![
+            (
+                json!({"act": "profile", "name": "claude"}),
+                vec![
+                    vec!["profile".into(), "--list".into()],
+                    vec!["profile".into(), "--".into(), "claude".into()],
+                ],
+            ),
+            (json!({"act": "init"}), vec![vec!["init".into()]]),
+            (
+                json!({"act": "init_update"}),
+                vec![vec!["init".into(), "--update".into()]],
+            ),
+            (
+                json!({"act": "notify", "on": true}),
+                vec![vec!["notify".into(), "on".into()]],
+            ),
+            (
+                json!({"act": "notify", "on": false}),
+                vec![vec!["notify".into(), "off".into()]],
+            ),
+            (
+                json!({"act": "mcp_install"}),
+                vec![vec!["mcp".into(), "--install".into()]],
+            ),
+            (
+                json!({"act": "loop", "minutes": 15}),
+                vec![vec!["loop".into(), "15".into()]],
+            ),
+            (
+                json!({"act": "remote_control", "on": true}),
+                vec![vec!["remote-control".into(), "on".into()]],
+            ),
+            (
+                json!({"act": "remote_control", "on": false}),
+                vec![vec!["remote-control".into(), "off".into()]],
+            ),
+            (
+                json!({"act": "timer", "on": true}),
+                vec![vec!["timer".into(), "install".into()]],
+            ),
+            (
+                json!({"act": "timer", "on": false}),
+                vec![vec!["timer".into(), "remove".into()]],
+            ),
+        ];
+        for (body, want) in cases {
+            let home = Home::acts(PRINTS_SETTINGS);
+            let mut body = body;
+            body["confirmed"] = json!(true);
+            let (status, said) = run(&home.app(), body.clone()).await;
+            assert_eq!(status, 200, "{body} {said}");
+            assert_eq!(said["ok"], true, "{body}");
+            assert_eq!(home.arg_lists(), want, "{body}");
+            assert!(
+                !home.log().iter().any(|arg| arg.contains("chat")),
+                "{body}: never the brain chat"
+            );
+        }
+        let home = Home::acts(PRINTS_SETTINGS);
+        let path = folder(&home);
+        let body = json!({"act": "repo_add", "path": path, "confirmed": true});
+        let (status, said) = run(&home.app(), body).await;
+        assert_eq!(status, 200, "{said}");
+        assert_eq!(
+            home.arg_lists(),
+            [vec![
+                "repo".to_string(),
+                "add".into(),
+                "--".into(),
+                path.clone()
+            ]]
+        );
+        assert_eq!(said["lines"], json!([format!("did repo add -- {path}")]));
+    }
+
+    #[tokio::test]
+    async fn a_settings_value_that_fails_its_check_is_refused_and_nothing_runs() {
+        let home = Home::acts(PRINTS_SETTINGS);
+        let file = home.0.join("a-file");
+        fs::write(&file, "x").unwrap();
+        let gone = home.0.join("gone").display().to_string();
+        let mine = a_repo(&home);
+        for (body, want, lists) in [
+            (json!({"act": "loop", "minutes": 7}), 400, 0),
+            (json!({"act": "loop", "minutes": "5"}), 400, 0),
+            (json!({"act": "loop", "minutes": 5.0}), 400, 0),
+            (json!({"act": "loop"}), 400, 0),
+            (json!({"act": "repo_add", "path": "../x"}), 400, 0),
+            (json!({"act": "repo_add", "path": "x"}), 400, 0),
+            (
+                json!({"act": "repo_add", "path": format!("{mine}/../my -repo")}),
+                400,
+                0,
+            ),
+            (json!({"act": "repo_add", "path": "/tmp/a\u{0}b"}), 400, 0),
+            (json!({"act": "repo_add", "path": ""}), 400, 0),
+            (json!({"act": "repo_add", "path": 5}), 400, 0),
+            (json!({"act": "repo_add", "path": gone}), 409, 0),
+            (
+                json!({"act": "repo_add", "path": file.display().to_string()}),
+                409,
+                0,
+            ),
+            (json!({"act": "repo_add", "path": "/"}), 409, 0),
+            (json!({"act": "profile", "name": "claude-x"}), 409, 1),
+            (json!({"act": "profile", "name": "claude-k"}), 200, 1),
+            (json!({"act": "profile", "name": "/h/.claude"}), 400, 0),
+            (json!({"act": "profile", "name": "a b"}), 400, 0),
+            (json!({"act": "profile"}), 400, 0),
+            (json!({"act": "notify", "on": "on"}), 400, 0),
+            (json!({"act": "timer", "on": "install"}), 400, 0),
+            (json!({"act": "remote_control"}), 400, 0),
+            (json!({"act": "init", "update": true}), 400, 0),
+            (json!({"act": "mcp_install", "path": "/x"}), 400, 0),
+            (json!({"act": "timer", "on": true, "minutes": 5}), 400, 0),
+        ] {
+            fs::remove_file(home.0.join("log")).ok();
+            let mut body = body;
+            body["confirmed"] = json!(true);
+            let (status, answer) = run(&home.app(), body.clone()).await;
+            assert_eq!(status, want, "{body} {answer}");
+            if want != 200 {
+                assert!(answer["error"].is_string(), "{answer}");
+            }
+            assert_eq!(
+                home.arg_lists().len(),
+                lists + usize::from(want == 200),
+                "{body}"
+            );
+        }
+        fs::remove_file(home.0.join("log")).ok();
+        for body in [
+            json!({"act": "init"}),
+            json!({"act": "timer", "on": false, "confirmed": false}),
+        ] {
+            assert_eq!(run(&home.app(), body).await.0, 400);
+        }
+        assert_eq!(home.log(), Vec::<String>::new());
     }
 }

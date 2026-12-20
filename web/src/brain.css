@@ -135,3 +135,20 @@ main .brain-status .brain-now { flex: 1 1 100%; margin: 0; font-size: var(--fs-n
 .brain-part-toggle { align-self: flex-start; font-weight: 600; }
 .brain-records .table-frame tbody :is(th, td) { min-width: 0; }
 .brain-word { white-space: nowrap; } /* a one-word cell never breaks mid-word */
+/* T186: Settings — one row per setting: its name left, its state and controls right; stacked on a narrow screen. Not-set-up: its one button */
+.brain-settings, .brain-setup { display: flex; flex-direction: column; gap: var(--space-3); }
+.brain-settings p, .brain-settings h3, .brain-setup p { margin: 0; overflow-wrap: anywhere; }
+.brain-settings button, .brain-setup button { min-height: 44px; }
+.brain-settings .field :is(input, select) { height: 44px; }
+.brain-setting { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: start; padding-block: var(--space-3); border-top: 1px solid var(--color-border); }
+.brain-setting > h3 { padding-top: var(--space-2); }
+.brain-setting > .brain-confirm, .brain-setting > .brain-said { grid-column: 1 / -1; }
+.brain-setting-value { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2) var(--space-3); min-width: 0; }
+.brain-setting-value > strong { align-self: center; overflow-wrap: anywhere; }
+.brain-setting-value > .muted, .brain-setting-value > .brain-repos { flex: 1 1 100%; }
+.brain-setting-path { flex: 1 1 18rem; min-width: 0; }
+.brain-setting-path input { width: 100%; box-sizing: border-box; }
+@media (max-width: 767px) {
+  .brain-setting { grid-template-columns: minmax(0, 1fr); }
+  .brain-setting > h3 { padding-top: 0; }
+}

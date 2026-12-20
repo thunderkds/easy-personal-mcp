@@ -79,11 +79,14 @@ export const runBrainWindow = ({ name, started }, run) => sendJson('POST', '/api
 /** The ready, held and lost tickets that `easy-brain next` prints (T184, FR-161): `{status, ready, held, lost, errors, unread, cut}`, or `{status: 'no_program'}`. */
 export const brainNext = () => getJson('/api/brain/next')
 
-/** Run one act of easy-brain (T184, FR-161; the caller has shown the confirm step where one is needed): `act` is one of start, send, close, view, recover, view_chat, shell, and `fields` its repo, ticket and text. Answers `{ok, lines, cut, hidden}`; a refusal throws with the server's words. */
+/** Run one act of easy-brain (T184, FR-161; the caller has shown the confirm step where one is needed): `act` is one of start, send, close, view, recover, view_chat, shell (T184), the record acts (T185) and the settings acts (T186), and `fields` its own fields. Answers `{ok, lines, cut, hidden}`; a refusal throws with the server's words. */
 export const runBrain = (act, fields = {}) => sendJson('POST', '/api/brain/run', { act, ...fields, confirmed: true })
 
 /** One record list of easy-brain (T185, FR-161): `of` is memory, decisions or learned. Answers `{status, rows | groups, errors, unread, cut}` (and `learning` for learned), `{status: 'no_command'}` or `{status: 'no_program'}`. */
 export const brainRecords = (of) => getJson(`/api/brain/records?of=${of}`)
+
+/** The brain's settings as easy-brain prints them (T186, FR-161): `{status, profile, profiles, notices, loop_minutes, remote_control, timer: {state, every}}`, a field `'unknown'` when its command failed; or `{status: 'no_program'}`. */
+export const brainSettings = () => getJson('/api/brain/settings')
 
 /** Answer bridge (FR-113). The accounts with their bridge state and the exact entry text, or null when the server has no such route (404: the Python server). */
 export async function getHooks() {
