@@ -20,6 +20,7 @@ mod diff_routes;
 mod display;
 mod doctor_cmd;
 mod flows;
+mod herdr;
 mod hooks_cmd;
 mod ingest_cmd;
 use easy_personal_keychain as keychain;

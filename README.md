@@ -60,6 +60,20 @@ easy-personal-rs tray --static-dir /usr/share/easy-personal-rs/static --autostar
 
 The tray icon shows one state: idle, active, attention or problem. The menu shows the sessions, the plan limits and the machine load. Below them, the "Recent alerts" block lists the newest 5 alerts. Besides waiting and failing sessions, plan limits at 90 % and machine pressure, an alert warns when a plan limit is filling fast enough to be full before it resets ("5-hour limit at 60 %: full in about 40 min at this pace, resets in 3 h 2 min") and when a live session passes each 1,000 tool calls. When there are more, the row "All alerts in dashboard…" opens the dashboard. The block stays while alerts are paused. The tray needs a tray host. On Ubuntu GNOME that is the "Ubuntu AppIndicators" extension. If the tray prints `no tray area (no StatusNotifier host)`, enable the extension and log in again. The command is in [`rust/packaging/README.md`](rust/packaging/README.md). Alerts work without it.
 
+### herdr
+
+If you work in [herdr](https://herdr.dev), the tray (or the dashboard window) also sends what needs you there. Plan-limit, limit-pace and runaway-session alerts show as herdr notifications. Every herdr workspace gets two labels, `ep_5h` and `ep_7d`, with the plan-limit use, and the pane of an agent whose project passed 1,000 tool calls gets `ep_burn`. The labels expire 5 minutes after the app stops. herdr shows labels only where its `config.toml` asks for them. Add the names to the sidebar rows, for example:
+
+```toml
+[ui.sidebar.spaces]
+rows = [["state_icon", "workspace"], ["branch", "git_status"], ["$ep_5h", "$ep_7d"]]
+
+[ui.sidebar.agents]
+rows = [["$ep_burn"]]
+```
+
+Keep your own rows and add the `$ep_…` names to them. The app never changes herdr's config. To turn the herdr part off, start the app with `EASY_PERSONAL_HERDR=off`.
+
 To remove the package:
 
 ```bash

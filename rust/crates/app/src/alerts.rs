@@ -153,6 +153,8 @@ pub(crate) struct Engine {
     /// T191 review (T192 P2-1): whether a live snapshot was looked at yet. The first look records the sessions already past
     /// a thousand tool calls without an alert, so a start of the app raises no burst of old runaways.
     live_seen: bool,
+    /// T192: the herdr sink, when herdr is installed and not turned off.
+    herdr: Option<crate::herdr::Sink>,
 }
 
 /// Raise-once with hysteresis. Returns true when `trigger` holds and the key was armed. A tripped key is re-armed
@@ -225,7 +227,14 @@ impl Engine {
             pace: HashMap::new(),
             runaway: HashMap::new(),
             live_seen: false,
+            herdr: None,
         }
+    }
+
+    /// T192: the engine with a herdr sink (`None`: no sink).
+    pub(crate) fn with_herdr(mut self, sink: Option<crate::herdr::Sink>) -> Engine {
+        self.herdr = sink;
+        self
     }
 
     /// One look. `now` is seconds since the epoch (shown in the list); `at` is monotonic (spaces the popups). `live` is a
@@ -253,6 +262,12 @@ impl Engine {
             self.pace(now, round.t, rows, active, &mut raised);
         }
         let paused = self.shared.paused();
+        if let Some(sink) = self.herdr.as_mut() {
+            if !paused {
+                raised.iter().for_each(|a| sink.alert(a));
+            }
+            sink.refresh(now, limits.and_then(|r| r.rows.as_deref()), live);
+        }
         for alert in raised {
             if !paused {
                 self.waiting.push(alert.clone());
@@ -935,7 +950,7 @@ pub(crate) fn start_every(
     machine: Option<History<Sample>>,
     limits: Option<History<Round>>,
 ) -> Result<Sampler<()>, String> {
-    let mut engine = Engine::new(shared, notifier);
+    let mut engine = Engine::new(shared, notifier).with_herdr(crate::herdr::Sink::from_env());
     let mut first = true;
     Sampler::start("easy-personal-alerts", 1, interval, move || {
         if std::mem::take(&mut first) {
@@ -2230,6 +2245,66 @@ mod tests {
             alert("disk"),
         ]);
         assert_eq!(body, "2 pace alerts, 1 runaway session, 1 machine alert");
+    }
+
+    // ---- T192: the herdr sink in the engine ----
+
+    #[derive(Clone, Default)]
+    struct FakeHerdr(Arc<Mutex<Vec<String>>>);
+    impl crate::herdr::Herdr for FakeHerdr {
+        fn run(&mut self, args: &[&str]) -> Option<String> {
+            self.0.lock().unwrap().push(args.join(" "));
+            None
+        }
+    }
+
+    /// AC 1: a raised plan limit goes to herdr as a notification, a waiting session does not, and pause stops it; the
+    /// list keeps every alert.
+    #[test]
+    fn the_engine_sends_act_alerts_to_herdr_unless_paused() {
+        let mut rig = Rig::new();
+        let herdr = FakeHerdr::default();
+        let engine = std::mem::replace(
+            &mut rig.engine,
+            Engine::new(Arc::clone(&rig.shared), Box::new(rig.fake.clone())),
+        );
+        rig.engine = engine.with_herdr(Some(crate::herdr::Sink::new(Box::new(herdr.clone()))));
+        rig.look(
+            11,
+            Some(&live(json!([session(
+                "s1",
+                "a",
+                "waiting",
+                "AskUserQuestion"
+            )]))),
+            None,
+            Some(&limit(Some(95.0), None)),
+        );
+        let sent: Vec<String> = herdr
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with("notification"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            sent,
+            [
+                "notification show Easy Personal --body Plan limit 5-hour at 95 % (account 1) --sound request"
+            ]
+        );
+        rig.shared.set_paused(true);
+        rig.look(11, None, None, Some(&limit(None, Some(95.0))));
+        let sent = herdr
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with("notification"))
+            .count();
+        assert_eq!(sent, 1, "paused: no herdr notification");
+        assert_eq!(rig.count(), 3, "the list keeps all three");
     }
 }
 
