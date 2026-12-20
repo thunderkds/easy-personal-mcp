@@ -13,7 +13,7 @@
 
 ## 1. Release scope summary
 
-Since `rust-v0.3.0` (`277ee55`): 1,070 commits, cards T077–T188 (T077 is the Watch view; the rest is new). Titles are from `PROJECT_KANBAN.md` and `rust/PROJECT_KANBAN.md`.
+Since `rust-v0.3.0` (`277ee55`): 1,070 commits, cards T077–T188, Done ones only: T174 and T182 are Todo and T093 is open (T077 is the Watch view; the rest is new). Titles are from `PROJECT_KANBAN.md` and `rust/PROJECT_KANBAN.md`.
 
 | Tasks | What it delivers |
 |---|---|
@@ -48,7 +48,7 @@ Not in this release: T063 (remove the Python app), the 2026-11-14 handoff leftov
 **Features**
 - A new dashboard: six pages (Today, Sessions, Brain, Usage, Kit, Setup) with tabs, a *usage now* box with the account picker, and a Today page that shows what waits for you first (T188).
 - Brain page: chat with easy-brain, answer its questions, send requests, start and stop the brain chat and its windows, ready tickets, records and settings (T143–T150, T165, T170–T171, T184–T187).
-- Changes tab (git diff, read-only), Scheduled jobs you can make in the app, a Note button, per-repo add-ons, own workflows on live sessions (T136–T139, T164, T166–T169, T172–T175).
+- Changes tab (git diff, read-only), Scheduled jobs you can make in the app, a Note button, per-repo add-ons, own workflows on live sessions (T136–T139, T164, T166–T169, T172, T173, T175).
 - Terminal in the app: the real `claude` in a terminal panel beside Chat; sessions end when the tray ends. Expand it, or Pop out to its own window (T130, T133–T135).
 - App sessions you can work with: start, talk, stop, answer permission prompts, resume, fork, steer model, mode and effort, allow always, plan cards (T102–T107, T126–T128).
 - Reply to a waiting session from the app, and a "your turn" state in Live (T094, T110–T112).

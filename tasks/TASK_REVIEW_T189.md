@@ -49,3 +49,14 @@ Reviewer: T189 (fresh context). Reviewed `git diff 9c16d60a..T189` (one commit, 
 **DELTA**: README, site, release plan and RUNBOOK say what the 0.4.0 Rust app is and how to install it from the release `.deb`; the site and README tests pass again.
 
 **WITNESS**: Reviewer: T189 (this file), 2026-12-20.
+
+## Auto decisions
+
+Mode: auto
+1. Fixed the reviewer's P3-1 (the release notes and the RUNBOOK row named T174, T182 and T093, which are not Done) because the owner publishes these notes with the release — RULE: `skills/code-review/SKILL.md` § Severity Scale ("P3 | Style, minor improvement, documentation | Optional"); a wrong fact in published notes is worth the one-line fix
+2. Left P3-2 (old page names at `README.md:165,211,213,262,412,435`, from before T188), P3-3 (release link dead until the owner publishes) and P3-4 (`<T189 merge>` placeholder, filled after the merge) — RULE: `skills/code-review/SKILL.md` § Severity Scale ("P3 | … | Optional")
+3. Fixed `tests/test_readme.py` (failing since T108: it asked for the old tab list) though the guide did not predict it — RULE: guide AC 5 (the site and README tests pass); lane check `EXCEEDS (files 13 > 6; lines 253 > 250); unpredicted: tests/test_readme.py`, six of the 13 files are screenshots
+4. The reviewer's Startup reads line omits `agents/reviewer.md` (a Permanent-Rule read): acknowledged by the Supervisor; the review is docs-only and its evidence was checked against the guide's AC — RULE: `skills/code-review/SKILL.md` § Startup-reads check (P1 process finding)
+Checks: tests `uv run pytest -q tests/test_readme.py tests/test_site_content.py tests/test_site_theme.py` — 91 passed (via agent-ws, and after the P3-1 fix); reviews Reviewer: T189 — PASS (0 P0, 0 P1, 0 P2, 4 P3), code-review — 0 P0/P1/P2, 2 P3; package `rust/packaging/build-deb.sh --docker` — built `rust/target/deb/easy-personal-rs_0.4.0_amd64.deb` (Version 0.4.0, Depends libc6 (>= 2.34))
+Memory: nothing new
+Not done: merge (yours); tag `rust-v0.4.0`, GitHub release and the `.deb` upload (yours); auto verify: running (T182)
