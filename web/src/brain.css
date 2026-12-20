@@ -127,3 +127,11 @@ main .brain-status .brain-now { flex: 1 1 100%; margin: 0; font-size: var(--fs-n
 .brain-confirm textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 .brain-confirm pre, .brain-lines { max-height: 16rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .brain-said .footnote { margin: 0; }
+/* T185: Brain records — three parts, each read when first opened */
+.brain-records { display: flex; flex-direction: column; gap: var(--space-3); }
+.brain-records p, .brain-records h3 { margin: 0; overflow-wrap: anywhere; }
+.brain-records button { min-height: 44px; }
+.brain-part, .brain-part-body { display: flex; flex-direction: column; gap: var(--space-3); }
+.brain-part-toggle { align-self: flex-start; font-weight: 600; }
+.brain-records .table-frame tbody :is(th, td) { min-width: 0; }
+.brain-word { white-space: nowrap; } /* a one-word cell never breaks mid-word */

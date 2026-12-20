@@ -1029,6 +1029,184 @@ pub fn said_lines(bytes: &[u8], more: bool) -> Value {
     json!({"lines": lines, "cut": cut, "hidden": false})
 }
 
+/// Which list of `GET /api/brain/records` (T185, FR-161): `easy-brain memory list`, `decision list` or `learned list`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Records {
+    Memory,
+    Decisions,
+    Learned,
+}
+
+/// easy-brain's rule for the name of a memory note (`note` in its `src/core/memory.rs`).
+pub fn is_note(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.contains(['/', '\\', '\0'])
+        && name.len() > ".md".len()
+        && name.ends_with(".md")
+        && name != "MEMORY.md"
+}
+
+/// The id of a learned entry: `L` and its number (`propose` in easy-brain's `src/core/learned.rs`).
+pub fn is_learned_id(id: &str) -> bool {
+    id.strip_prefix('L')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A decision's time as easy-brain prints it: RFC 3339 in UTC to the second (`stamp` in its `src/core/checkpoint.rs`).
+fn is_stamp(at: &str) -> bool {
+    at.len() == 20 && at.ends_with('Z') && crate::metrics::parse_iso(at).is_some()
+}
+
+/// One memory row of `memory list` (`list` in easy-brain's `src/core/memory.rs`): `<name>  <type|->  > <description>`.
+fn memory_row(line: &str) -> Option<Value> {
+    let (head, about) = line.split_once("  > ")?;
+    let (name, kind) = head.split_once("  ")?;
+    is_note(name).then(|| {
+        let kind = (kind != "-").then(|| checked(kind));
+        json!({"name": checked(name), "type": kind, "description": checked(about)})
+    })
+}
+
+/// One row of `decision list` (`list` in easy-brain's `src/core/decisions.rs`):
+/// `<id>  <at>  <repo>[/<ticket>]  <kind>[  for <Q|R id>]  > <first line of what was chosen>`; its repo apart.
+fn decision_row(line: &str) -> Option<(String, Value)> {
+    let (head, chosen) = line.split_once("  > ")?;
+    let parts: Vec<&str> = head.split("  ").collect();
+    let (id, at, place, kind, asked) = match parts.as_slice() {
+        [id, at, place, kind] => (*id, *at, *place, *kind, None),
+        [id, at, place, kind, asked] => {
+            (*id, *at, *place, *kind, Some(asked.strip_prefix("for ")?))
+        }
+        _ => return None,
+    };
+    let number = id.strip_prefix('D')?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) || !is_stamp(at) {
+        return None;
+    }
+    let (repo, ticket) = match place.split_once('/') {
+        Some((repo, ticket)) => (repo, Some(ticket)),
+        None => (place, None),
+    };
+    if repo.is_empty() {
+        return None;
+    }
+    Some((
+        repo.to_string(),
+        json!({"id": id, "at": at, "ticket": ticket.map(checked), "kind": checked(kind), "asked": asked.map(checked), "chosen": checked(chosen)}),
+    ))
+}
+
+/// One row of `learned list` (`line` in easy-brain's `src/core/learned.rs`):
+/// `<id>  <state>[, not used: rule `<rule>`]  <kind>  sources <ids>  > <text>`.
+fn learned_row(line: &str) -> Option<Value> {
+    let (head, text) = line.split_once("  > ")?;
+    let [id, state, kind, sources] = head.split("  ").collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    let (state, unused) = match state.split_once(", not used: rule `") {
+        Some((state, rule)) => (state, Some(rule.strip_suffix('`')?)),
+        None => (state, None),
+    };
+    let sources = sources.strip_prefix("sources")?.trim();
+    (is_learned_id(id) && ["proposed", "accepted", "rejected"].contains(&state)).then(|| {
+        json!({"id": id, "state": state, "unused": unused.map(checked), "kind": checked(kind), "sources": checked(sources), "text": checked(text)})
+    })
+}
+
+/// What a list of easy-brain printed (T185, FR-161), each text [`checked`]: `{status: "no_command"}` when this easy-brain has
+/// no such command; else `{status: "ok" | "failed", rows | groups, errors, unread, cut}`, with `learning: on | off | unknown`
+/// for the learned list. A line that is no row of its list is counted in `unread`, never guessed. `failed`: its exit code
+/// says so; a list it printed is still shown, as easy-brain prints the rows it could read and names the rest on its error output.
+pub fn record_rows(of: Records, out: &str, err: &str, failed: bool, cut: bool) -> Value {
+    if failed && err.contains("unrecognized subcommand") {
+        return json!({"status": "no_command"});
+    }
+    let (mut rows, mut errors) = (Vec::<Value>::new(), Vec::<Value>::new());
+    let mut groups: Vec<(String, Vec<Value>)> = vec![];
+    let (mut unread, mut more, mut learning) = (0, false, "on");
+    let mut count = 0;
+    for line in out.lines().filter(|line| !line.trim().is_empty()) {
+        let empty = ["no memory note", "no decision", "no learned entry"];
+        if empty.contains(&line) || line.starts_with("no memory folder: ") {
+            continue;
+        }
+        if of == Records::Learned && line == "learning: off" {
+            learning = "off";
+            continue;
+        }
+        if of == Records::Memory
+            && line
+                .split_once("  ")
+                .is_some_and(|(_, rest)| rest.starts_with("unreadable: "))
+        {
+            errors.push(checked(line));
+            continue;
+        }
+        let row = match of {
+            Records::Memory => memory_row(line).map(|row| (None, row)),
+            Records::Decisions => decision_row(line).map(|(repo, row)| (Some(repo), row)),
+            Records::Learned => learned_row(line).map(|row| (None, row)),
+        };
+        match row {
+            Some(_) if count == MAX_LIST => more = true,
+            Some((None, row)) => {
+                count += 1;
+                rows.push(row);
+            }
+            Some((Some(repo), row)) => {
+                count += 1;
+                match groups.iter_mut().find(|(name, _)| *name == repo) {
+                    Some((_, list)) => list.push(row),
+                    None => groups.push((repo, vec![row])),
+                }
+            }
+            None => unread += 1,
+        }
+    }
+    for line in err.lines().filter(|line| !line.trim().is_empty()) {
+        if errors.len() < MAX_LIST {
+            errors.push(checked(line));
+        } else {
+            more = true;
+        }
+    }
+    let status = if failed && out.trim().is_empty() {
+        "failed"
+    } else {
+        "ok"
+    };
+    let mut answer =
+        json!({"status": status, "errors": errors, "unread": unread, "cut": cut || more});
+    match of {
+        Records::Decisions => {
+            let newest = |list: &[Value]| {
+                list.iter()
+                    .filter_map(|r| r["at"].as_str())
+                    .max()
+                    .map(String::from)
+            };
+            for (_, list) in &mut groups {
+                list.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
+            }
+            groups.sort_by_key(|(_, list)| std::cmp::Reverse(newest(list)));
+            answer["groups"] = groups
+                .into_iter()
+                .map(|(repo, rows)| json!({"repo": checked(&repo), "rows": rows}))
+                .collect();
+        }
+        Records::Learned => {
+            answer["rows"] = rows.into();
+            answer["learning"] = json!(if status == "failed" {
+                "unknown"
+            } else {
+                learning
+            });
+        }
+        Records::Memory => answer["rows"] = rows.into(),
+    }
+    answer
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2480,6 +2658,137 @@ r  2026-12-19
                 && !is_ticket("-x")
                 && !is_ticket("../x")
                 && !is_ticket("")
+        );
+    }
+
+    const SECRET: &str = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+
+    #[test]
+    fn memory_list_gives_name_type_and_description_and_counts_what_is_no_note() {
+        let out = format!(
+            "a.md  feedback  > Prefer small tickets\nb.md  -  > \nc.md  unreadable: Permission denied\nkey.md  project  > {SECRET}\n../x.md  project  > bad\nnot a row\n"
+        );
+        let rows = record_rows(Records::Memory, &out, "", false, false);
+        assert_eq!(rows["status"], "ok");
+        assert_eq!(
+            rows["rows"],
+            json!([
+                {"name": "a.md", "type": "feedback", "description": "Prefer small tickets"},
+                {"name": "b.md", "type": null, "description": ""},
+                {"name": "key.md", "type": "project", "description": {"hidden": true}},
+            ])
+        );
+        assert_eq!(
+            rows["errors"],
+            json!(["c.md  unreadable: Permission denied"])
+        );
+        assert_eq!(rows["unread"], 2, "../x.md and `not a row`");
+        assert!(!rows.to_string().contains("sk-ant"), "{rows}");
+        for empty in [
+            "no memory note\n",
+            "no memory folder: /h/.claude/projects/x/memory\n",
+        ] {
+            let rows = record_rows(Records::Memory, empty, "", false, false);
+            assert_eq!(
+                (rows["rows"].clone(), rows["unread"].clone()),
+                (json!([]), json!(0)),
+                "{empty}"
+            );
+        }
+    }
+
+    #[test]
+    fn decision_list_is_grouped_by_repo_newest_first() {
+        let out = "D1  2026-12-01T10:00:00Z  kit  scope  for Q3  > Keep the API\n\
+                   D2  2026-12-03T09:00:00Z  web/T9  design  > Use the card\n\
+                   D3  2026-12-02T08:00:00Z  kit/T4  order  > Do T4 first\n\
+                   D4  yesterday  kit  scope  > bad time\n";
+        let rows = record_rows(
+            Records::Decisions,
+            out,
+            "D9.json: not valid JSON\n",
+            false,
+            false,
+        );
+        assert_eq!(
+            rows["groups"],
+            json!([
+                {"repo": "web", "rows": [
+                    {"id": "D2", "at": "2026-12-03T09:00:00Z", "ticket": "T9", "kind": "design", "asked": null, "chosen": "Use the card"},
+                ]},
+                {"repo": "kit", "rows": [
+                    {"id": "D3", "at": "2026-12-02T08:00:00Z", "ticket": "T4", "kind": "order", "asked": null, "chosen": "Do T4 first"},
+                    {"id": "D1", "at": "2026-12-01T10:00:00Z", "ticket": null, "kind": "scope", "asked": "Q3", "chosen": "Keep the API"},
+                ]},
+            ])
+        );
+        assert_eq!(rows["errors"], json!(["D9.json: not valid JSON"]));
+        assert_eq!(rows["unread"], 1, "D4 has no time");
+        let rows = record_rows(Records::Decisions, "no decision\n", "", false, false);
+        assert_eq!(rows["groups"], json!([]));
+    }
+
+    #[test]
+    fn learned_list_gives_state_and_the_learning_switch() {
+        let out = format!(
+            "learning: off\nL1  proposed  rule  sources Q1,R2  > Ask before a refactor\nL2  accepted, not used: rule `x`  rule  sources R3  > Run the tests\nL3  rejected  habit  sources   > {SECRET}\nL4  maybe  rule  sources R1  > bad state\n"
+        );
+        let rows = record_rows(Records::Learned, &out, "", false, false);
+        assert_eq!(rows["learning"], "off");
+        assert_eq!(
+            rows["rows"],
+            json!([
+                {"id": "L1", "state": "proposed", "unused": null, "kind": "rule", "sources": "Q1,R2", "text": "Ask before a refactor"},
+                {"id": "L2", "state": "accepted", "unused": "x", "kind": "rule", "sources": "R3", "text": "Run the tests"},
+                {"id": "L3", "state": "rejected", "unused": null, "kind": "habit", "sources": "", "text": {"hidden": true}},
+            ])
+        );
+        assert_eq!(rows["unread"], 1);
+        let rows = record_rows(Records::Learned, "no learned entry\n", "", false, false);
+        assert_eq!(
+            (rows["learning"].clone(), rows["rows"].clone()),
+            (json!("on"), json!([]))
+        );
+    }
+
+    #[test]
+    fn an_easy_brain_with_no_such_command_or_a_failed_list_says_so() {
+        let err = "error: unrecognized subcommand 'learned'\n\nUsage: easy-brain <COMMAND>\n";
+        let rows = record_rows(Records::Learned, "", err, true, false);
+        assert_eq!(rows, json!({"status": "no_command"}));
+        let rows = record_rows(
+            Records::Memory,
+            "",
+            "memory: cannot read config.json\n",
+            true,
+            false,
+        );
+        assert_eq!(rows["status"], "failed");
+        assert_eq!(rows["errors"], json!(["memory: cannot read config.json"]));
+        let rows = record_rows(Records::Learned, "", "x\n", true, false);
+        assert_eq!(rows["learning"], "unknown");
+    }
+
+    #[test]
+    fn note_names_and_learned_ids_follow_easy_brain() {
+        assert!(is_note("a.md") && is_note("x y.md"));
+        assert!(
+            !is_note(".md")
+                && !is_note(".a.md")
+                && !is_note("a/b.md")
+                && !is_note("MEMORY.md")
+                && !is_note("a.txt")
+        );
+        assert!(
+            is_note("-a.md"),
+            "easy-brain's rule: the name goes after `--`"
+        );
+        assert!(is_learned_id("L1") && is_learned_id("L204"));
+        assert!(
+            !is_learned_id("L")
+                && !is_learned_id("l1")
+                && !is_learned_id("L1x")
+                && !is_learned_id("-L1")
         );
     }
 }

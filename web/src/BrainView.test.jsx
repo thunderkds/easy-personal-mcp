@@ -1844,3 +1844,171 @@ describe('ready tickets and window actions (T184, FR-161)', () => {
     for (const name of ['View chat', 'Shell', 'View kit/T1', 'Close kit/T1', 'Send text to kit/T1']) expect(button(name)).toBeDisabled()
   })
 })
+
+describe('brain records (T185, FR-161)', () => {
+  const LISTS = {
+    memory: {
+      status: 'ok',
+      rows: [
+        { name: 'a.md', type: 'feedback', description: 'Prefer small tickets' },
+        { name: 'k.md', type: null, description: { hidden: true } },
+      ],
+      errors: ['c.md  unreadable: Permission denied'],
+      unread: 0,
+      cut: false,
+    },
+    decisions: {
+      status: 'ok',
+      groups: [
+        { repo: 'web', rows: [{ id: 'D2', at: '2026-12-03T09:00:00Z', ticket: 'T9', kind: 'design', asked: null, chosen: 'Use the card' }] },
+        {
+          repo: 'kit',
+          rows: [
+            { id: 'D3', at: '2026-12-02T08:00:00Z', ticket: null, kind: 'order', asked: null, chosen: 'Do T4 first' },
+            { id: 'D1', at: '2026-12-01T10:00:00Z', ticket: null, kind: 'scope', asked: 'Q3', chosen: 'Keep the API' },
+          ],
+        },
+      ],
+      errors: [],
+      unread: 0,
+      cut: false,
+    },
+    learned: {
+      status: 'ok',
+      learning: 'off',
+      rows: [
+        { id: 'L1', state: 'proposed', unused: null, kind: 'rule', sources: 'Q1', text: 'Ask before a refactor' },
+        { id: 'L2', state: 'accepted', unused: 'x', kind: 'rule', sources: 'R2', text: 'Run the tests' },
+      ],
+      errors: [],
+      unread: 0,
+      cut: false,
+    },
+  }
+  const DID = { ok: true, lines: ['forgot a.md'], cut: false, hidden: false }
+  let late = 0
+  beforeEach(() => {
+    vi.spyOn(performance, 'now').mockImplementation(() => late)
+  })
+  afterEach(() => vi.mocked(performance.now).mockRestore())
+
+  /** A server: `GET /api/brain/records?of=<part>` answers `server.lists[part]`, `/api/brain/next` nothing ready, a `POST` `DID`. */
+  const serve = async (lists = LISTS, body = brain()) => {
+    const server = { lists }
+    const f = vi.fn(async (path, options) => {
+      if (options?.method === 'POST') return reply(DID)
+      const of = path.match(/^\/api\/brain\/records\?of=(\w+)$/)?.[1]
+      if (of) return reply(server.lists[of])
+      if (path === '/api/brain/next') return reply({ status: 'ok', ready: [], held: [], lost: [], errors: [], unread: 0, cut: false })
+      return reply(body)
+    })
+    vi.stubGlobal('fetch', f)
+    server.f = f
+    server.posts = () => f.mock.calls.filter(([, o]) => o?.method === 'POST').map(([path, { body: b }]) => [path, JSON.parse(b)])
+    server.read = (of) => f.mock.calls.filter(([p]) => p === `/api/brain/records?of=${of}`).length
+    render(<BrainView onOpenSession={vi.fn()} />)
+    await region('Brain')
+    await act(async () => {})
+    return server
+  }
+  const records = () => screen.getByRole('region', { name: 'Brain records' })
+  /** Opens the part `name` and gives its body. */
+  const open = async (name) => {
+    const toggle = within(records()).getByRole('button', { name })
+    await act(async () => fireEvent.click(toggle))
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    return document.getElementById(toggle.getAttribute('aria-controls'))
+  }
+  const button = (name) => screen.getByRole('button', { name })
+  const press = (name) => act(async () => fireEvent.click(button(name)))
+  const confirm = (name) => {
+    late += 1000
+    return press(name)
+  }
+
+  it('reads no list until a part is opened; Memory shows each note, a hidden description, and what could not be read', async () => {
+    const server = await serve()
+    expect(['memory', 'decisions', 'learned'].map(server.read)).toEqual([0, 0, 0])
+    const part = await open('Memory')
+    expect(server.read('memory')).toBe(1)
+    const rows = within(part).getAllByRole('row').slice(1).map((r) => r.textContent)
+    expect(rows[0]).toBe('a.mdfeedbackPrefer small ticketsOpenForget')
+    expect(rows[1]).toBe('k.md—Description hidden: it looks like it holds a secretOpenForget')
+    expect(part).toHaveTextContent('c.md unreadable: Permission denied')
+  })
+
+  it('Open runs memory edit at once; Forget asks carefully, says where the note goes, runs it and reads the list again', async () => {
+    const server = await serve()
+    await open('Memory')
+    await press('Open a.md')
+    expect(server.posts()).toEqual([['/api/brain/run', { act: 'memory_open', name: 'a.md', confirmed: true }]])
+    await press('Forget a.md')
+    const ask = screen.getByRole('group', { name: 'Forget a.md?' })
+    expect(ask).toHaveTextContent('easy-brain memory forget -- a.md')
+    expect(ask).toHaveTextContent('~/.easy-brain/forgotten-memory/')
+    expect(server.posts()).toHaveLength(1)
+    await confirm('Forget')
+    expect(server.posts()[1]).toEqual(['/api/brain/run', { act: 'memory_forget', name: 'a.md', confirmed: true }])
+    expect(within(records()).getAllByRole('status').at(-1)).toHaveTextContent('forgot a.md')
+    expect(server.read('memory')).toBe(3) // after each act
+  })
+
+  it('Decisions: one group per repo in the order easy-brain gave, newest first, with what each answers', async () => {
+    await serve()
+    const part = await open('Decisions')
+    const heads = within(part).getAllByRole('heading').map((h) => h.textContent)
+    expect(heads).toEqual(['web', 'kit'])
+    const items = within(part).getAllByRole('listitem').map((li) => li.textContent)
+    expect(items[0]).toMatch(/^D2 .*T9 · design — Use the card$/)
+    expect(items[2]).toMatch(/^D1 .*scope · for Q3 — Keep the API$/)
+  })
+
+  it('Learned: Accept and Reject only on a proposed entry, each asks first; the switch shows the state and turns it', async () => {
+    const server = await serve()
+    const part = await open('Learned')
+    expect(part).toHaveTextContent('Learning: off')
+    expect(screen.queryByRole('button', { name: 'Accept L2' })).toBeNull()
+    expect(part).toHaveTextContent('accepted, not used: rule x')
+    await press('Accept L1')
+    expect(screen.getByRole('group', { name: 'Accept L1?' })).toHaveTextContent('easy-brain learned accept -- L1')
+    await confirm('Accept')
+    await press('Reject L1')
+    await confirm('Reject')
+    await press('Forget L2')
+    expect(screen.getByRole('group', { name: 'Forget L2?' })).toHaveTextContent('removed for good')
+    await confirm('Forget')
+    await press('Turn learning on')
+    await confirm('Turn on')
+    expect(server.posts().map(([, b]) => b)).toEqual([
+      { act: 'learned_accept', id: 'L1', confirmed: true },
+      { act: 'learned_reject', id: 'L1', confirmed: true },
+      { act: 'learned_forget', id: 'L2', confirmed: true },
+      { act: 'learning', on: true, confirmed: true },
+    ])
+  })
+
+  it('empty lists say what is empty, and an easy-brain with no such command says to update it', async () => {
+    const empty = { status: 'ok', rows: [], errors: [], unread: 0, cut: false }
+    await serve({ memory: empty, decisions: { ...empty, rows: undefined, groups: [] }, learned: { status: 'no_command' } })
+    expect(await open('Memory')).toHaveTextContent('The brain chat has saved no memory yet.')
+    expect(await open('Decisions')).toHaveTextContent('The brain made no decision for you yet.')
+    expect(await open('Learned')).toHaveTextContent('This easy-brain has no learned command: update easy-brain.')
+  })
+
+  it('with no program each part says so and has no action', async () => {
+    await serve({ memory: { status: 'no_program' }, decisions: { status: 'no_program' }, learned: { status: 'no_program' } }, brain({ program: false }))
+    expect(await open('Memory')).toHaveTextContent('easy-brain was not found on the PATH')
+    expect(screen.queryByRole('button', { name: /^Forget/ })).toBeNull()
+  })
+
+  it('with no brain chat running every record act works and none of them starts the chat', async () => {
+    const server = await serve(LISTS, brain({ chat_runs: false }))
+    await open('Memory')
+    await press('Open a.md')
+    await open('Learned')
+    await press('Accept L1')
+    await confirm('Accept')
+    expect(server.posts().map(([p]) => p)).toEqual(['/api/brain/run', '/api/brain/run'])
+    expect(server.f.mock.calls.some(([p]) => p === '/api/brain/chat')).toBe(false)
+  })
+})

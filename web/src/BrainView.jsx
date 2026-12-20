@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { addBrainRequest, answerBrainQuestion, brainNext, getJson, runBrain, runBrainChat, runBrainWindow, turnBrain } from './api.js'
+import { addBrainRequest, answerBrainQuestion, brainNext, brainRecords, getJson, runBrain, runBrainChat, runBrainWindow, turnBrain } from './api.js'
 import { ChatLog } from './ChatFrame.jsx'
 import { ago, localTime } from './format.js'
 import Loading from './Loading.jsx'
@@ -1249,6 +1249,215 @@ function Tickets({ data, reread }) {
   )
 }
 
+/** easy-brain's command for each part, its empty text, and the owner's name for it (T185, `user-steps.md` section 0). */
+const PARTS = {
+  memory: { title: 'Memory', command: 'memory', empty: 'The brain chat has saved no memory yet.' },
+  decisions: { title: 'Decisions', command: 'decision', empty: 'The brain made no decision for you yet.' },
+  learned: { title: 'Learned', command: 'learned', empty: 'Nothing learned yet.' },
+}
+const Text = ({ value, what }) => (value?.hidden ? <span className="muted">{`${what} hidden: it looks like it holds a secret`}</span> : value)
+
+/** What each record act asks: its title, its button, the command it runs and what that does. */
+const RECORD_ASK = {
+  memory_forget: ({ name }) => [`Forget ${name}?`, 'Forget', `easy-brain memory forget -- ${name}`, 'The note moves to ~/.easy-brain/forgotten-memory/ and its lines leave MEMORY.md. The brain chat no longer reads it.'],
+  learned_accept: ({ id }) => [`Accept ${id}?`, 'Accept', `easy-brain learned accept -- ${id}`, 'The brain chat uses this entry from now on.'],
+  learned_reject: ({ id }) => [`Reject ${id}?`, 'Reject', `easy-brain learned reject -- ${id}`, 'The entry is never used, and the same text is not proposed again.'],
+  learned_forget: ({ id }) => [`Forget ${id}?`, 'Forget', `easy-brain learned forget -- ${id}`, 'The entry is removed for good.'],
+  learning: ({ on }) => [
+    on ? 'Turn learning on?' : 'Turn learning off?',
+    on ? 'Turn on' : 'Turn off',
+    `easy-brain learned ${on ? 'on' : 'off'}`,
+    on ? 'The brain chat saves proposals and uses accepted entries again.' : 'No proposal is saved and no entry is used until you turn it on.',
+  ],
+}
+const KNOWN = ['closed', 'loading', 'no_program', 'no_command', 'ok']
+
+/**
+ * One part of *Brain records* (T185, FR-161): a disclosure that runs its easy-brain list when it is first opened, after each act and on
+ * *Read again*. Forget, Accept, Reject and the learning switch ask first; Open runs at once. It never starts the brain chat.
+ */
+function RecordPart({ of, off }) {
+  const { title, command, empty } = PARTS[of]
+  const [list, setList] = useState({ status: 'closed' })
+  const [shown, setShown] = useState(false)
+  const [asked, setAsked] = useState(null) // {act, fields}
+  const body = useId()
+  const read = useRef(null)
+  read.current = () => brainRecords(of).then(setList, (e) => setList({ status: 'error', message: e.message }))
+  const { busy, said, run, clear } = useAct(() => read.current())
+  const toggle = () => {
+    setShown(!shown)
+    if (!shown && list.status === 'closed') {
+      setList({ status: 'loading' })
+      read.current()
+    }
+  }
+  const ask = (act, fields) => {
+    clear()
+    setAsked({ act, fields })
+  }
+  const go = async () => {
+    const { act, fields } = asked
+    setAsked(null)
+    await run(act, fields)
+  }
+  const ok = list.status === 'ok'
+  const { rows = [], groups = [], errors = [], unread = 0, cut = false } = ok || list.status === 'failed' ? list : {}
+  const can = !off && !busy
+  const [askTitle, askAction, askCommand, askWhat] = asked ? RECORD_ASK[asked.act](asked.fields) : []
+  return (
+    <div className="brain-part">
+      <button type="button" className="brain-part-toggle" aria-expanded={shown} aria-controls={body} onClick={toggle}>
+        <span aria-hidden="true">{shown ? '▾ ' : '▸ '}</span>
+        {title}
+      </button>
+      {shown && (
+        <div id={body} className="brain-part-body">
+          {asked && (
+            <Ask title={askTitle} action={askAction} doing="Running…" careful={asked.act.endsWith('forget')} busy={busy} onGo={go} onCancel={() => setAsked(null)}>
+              <p>
+                Runs <code>{askCommand}</code>. {askWhat}
+              </p>
+            </Ask>
+          )}
+          <Said said={said} />
+          {list.status === 'loading' && <p className="muted">{`Reading easy-brain ${command} list…`}</p>}
+          {list.status === 'no_program' && <p className="muted">{NO_PROGRAM}</p>}
+          {list.status === 'no_command' && <p className="muted">{`This easy-brain has no ${command} command: update easy-brain.`}</p>}
+          {!KNOWN.includes(list.status) && <p className="field-error">{`Could not read easy-brain ${command} list${list.message ? `: ${list.message}` : '.'}`}</p>}
+          {of === 'learned' && ok && (
+            <div className="actions">
+              <span className="chip">{`Learning: ${list.learning}`}</span>
+              {list.learning !== 'unknown' && (
+                <button type="button" disabled={!can} onClick={() => ask('learning', { on: list.learning === 'off' })}>
+                  {list.learning === 'off' ? 'Turn learning on' : 'Turn learning off'}
+                </button>
+              )}
+            </div>
+          )}
+          {ok && (of === 'decisions' ? groups.length === 0 : rows.length === 0) && <p>{empty}</p>}
+          {of === 'memory' && rows.length > 0 && (
+            <Table
+              head={['Note', 'Type', 'Description', 'Actions']}
+              keys={rows.map((r, i) => (named(r.name) ? r.name : `#${i}`))}
+              rows={rows.map((r) => [
+                <Name value={r.name} />,
+                r.type === null ? '—' : <span className="brain-word"><Text value={r.type} what="Type" /></span>,
+                <Text value={r.description} what="Description" />,
+                named(r.name) && (
+                  <span className="actions">
+                    <button type="button" aria-label={`Open ${r.name}`} disabled={!can} onClick={() => run('memory_open', { name: r.name })}>
+                      Open
+                    </button>
+                    <button type="button" aria-label={`Forget ${r.name}`} disabled={!can} onClick={() => ask('memory_forget', { name: r.name })}>
+                      Forget
+                    </button>
+                  </span>
+                ),
+              ])}
+            />
+          )}
+          {of === 'decisions' &&
+            groups.map((group, g) => (
+              <div key={g} className="brain-part-body">
+                <h3>
+                  <Name value={group.repo} />
+                </h3>
+                <ul className="brain-held">
+                  {group.rows.map((r) => (
+                    <li key={r.id}>
+                      {`${r.id} · ${when(r.at)} · `}
+                      {r.ticket != null && (
+                        <>
+                          <Name value={r.ticket} />
+                          {' · '}
+                        </>
+                      )}
+                      <Text value={r.kind} what="Kind" />
+                      {r.asked != null && (
+                        <>
+                          {' · for '}
+                          <Text value={r.asked} what="Id" />
+                        </>
+                      )}
+                      {' — '}
+                      <Text value={r.chosen} what="Decision" />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          {of === 'learned' && rows.length > 0 && (
+            <Table
+              head={['Entry', 'State', 'Kind', 'Text', 'Actions']}
+              keys={rows.map((r) => r.id)}
+              rows={rows.map((r) => [
+                r.id,
+                r.unused == null ? (
+                  <span className="brain-word">{r.state}</span>
+                ) : (
+                  <>
+                    {`${r.state}, not used: rule `}
+                    <Text value={r.unused} what="Rule" />
+                  </>
+                ),
+                <span className="brain-word">
+                  <Text value={r.kind} what="Kind" />
+                </span>,
+                <Text value={r.text} what="Text" />,
+                <span className="actions">
+                  {r.state === 'proposed' && (
+                    <>
+                      <button type="button" aria-label={`Accept ${r.id}`} disabled={!can} onClick={() => ask('learned_accept', { id: r.id })}>
+                        Accept
+                      </button>
+                      <button type="button" aria-label={`Reject ${r.id}`} disabled={!can} onClick={() => ask('learned_reject', { id: r.id })}>
+                        Reject
+                      </button>
+                    </>
+                  )}
+                  <button type="button" aria-label={`Forget ${r.id}`} disabled={!can} onClick={() => ask('learned_forget', { id: r.id })}>
+                    Forget
+                  </button>
+                </span>,
+              ])}
+            />
+          )}
+          {errors.map((line, i) => (
+            <p key={i} className="muted">
+              {line?.hidden ? 'A line of easy-brain hidden: it looks like it holds a secret' : line}
+            </p>
+          ))}
+          {unread > 0 && <p className="footnote">{`${unread} ${unread === 1 ? 'line' : 'lines'} of easy-brain ${command} list could not be read.`}</p>}
+          {cut && <p className="footnote">{`easy-brain ${command} list printed more than is shown.`}</p>}
+          {ok && (
+            <div className="actions">
+              <button type="button" disabled={busy} onClick={() => read.current()}>
+                Read again
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** *Brain records* (T185, FR-161): the brain's memory notes, its decisions by repo and what it learned, each part read by easy-brain when opened. */
+function Records({ data }) {
+  return (
+    <section className="card brain-records" aria-labelledby="brain-records">
+      <h2 id="brain-records" tabIndex={-1}>
+        Brain records
+      </h2>
+      <p className="muted">Each part runs its easy-brain list when you open it.</p>
+      {Object.keys(PARTS).map((of) => (
+        <RecordPart key={of} of={of} off={!data.program} />
+      ))}
+    </section>
+  )
+}
+
 const STATE_CHIP = { running: 'chip chip-ok', lost: 'chip chip-attention' }
 const HOW = { resume: 'session resumed', fresh: 'new session', replace: 'window replaced' }
 
@@ -1591,6 +1800,7 @@ function Page({ data, head, reread, onOpenSession }) {
         <Report {...checkpoint} repos={repos} />
       </Card>
       <Windows data={data} reread={reread} />
+      <Records data={data} />
       <Card id="brain-restarts" title="Last 10 restarts" part={restarts} file="restarts.jsonl" className="brain-restarts">
         <Restarts {...restarts} />
       </Card>
