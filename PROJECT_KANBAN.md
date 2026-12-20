@@ -13,6 +13,7 @@
 - [ ] **T182** — The flaky page test `WorkspacesView.test.jsx` "AC4: the Confirm/Cancel plan comes after the form action buttons and gets focus" | Supervisor | C1 | Risk: Low | P3 | guide none yet; Depends on none; found by T181's reviewer in 20 full `npx vitest run` runs (failed once at `web/src/WorkspacesView.test.jsx:654-655`, `expect(plan).toHaveFocus()`; 0 of the T181 Supervisor's 10 runs); T163's class, proven by the reviewer's forced probe (a MutationObserver wait in place of `findByRole('group', { name: 'Changes' })` fails it): the focus comes from `PlanBlock`'s effect (`web/src/WorkspacesView.jsx:140`) after a fetch-driven render; likely fix a `waitFor` on the focus; see `tasks/TASK_REVIEW_T181.md` "Later ticket" and review 1 P2 1; added by the T181 Supervisor on the owner's word 2026-12-12
 
 ### In Progress
+- [ ] **T189** — Release 0.4.0 docs and site (six-page dashboard, release `.deb`) | Supervisor | C1 | Risk: Low | P1 | guide `tasks/TASK_GUIDE_T189.md` (2026-12-20); Depends on T188; owner request 2026-12-20 ("update the document, the site relate for new version") | In Progress 2026-12-20: worktree `../wt-T189` (`T189`) from `main` (`9c16d60a`), agent-ws
 
 ### Ready for Review
 
