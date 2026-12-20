@@ -6,12 +6,13 @@ import App from './App.jsx'
 import { act } from '@testing-library/react'
 import { readToken } from './api.js'
 import { startOfToday } from './UsageNow.jsx'
-import { nav, open, pageButton, tabs, viewIs } from './test/pages.js'
+import { labsOn, nav, open, pageButton, tabs, viewIs } from './test/pages.js'
 import { agentRunOff, agentRunOn, fakeFetch, firstRun, workflow, workspaceOverrides } from './test/fixtures.js'
 
 beforeEach(() => {
   window.location.hash = '#secret-token'
   window.localStorage.clear()
+  labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
   vi.stubGlobal('fetch', fakeFetch())
 })
 afterEach(() => {

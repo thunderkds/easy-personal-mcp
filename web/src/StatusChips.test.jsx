@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
+import { labsOn } from './test/pages.js'
 import { LiveContext } from './LiveView.jsx'
 import StatusChips from './StatusChips.jsx'
 import { accountsStatus, fakeFetch, firstRun } from './test/fixtures.js'
@@ -238,6 +239,7 @@ describe('one live stream', () => {
     FakeEventSource.instances = []
     window.location.hash = '#secret-token'
     window.localStorage.clear()
+    labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
     vi.stubGlobal('EventSource', FakeEventSource)
     vi.stubGlobal('fetch', fakeFetch({ accounts: accountsStatus }))
   })

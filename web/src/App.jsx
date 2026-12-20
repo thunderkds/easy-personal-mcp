@@ -23,12 +23,14 @@ import WarningsPlanView from './WarningsPlanView.jsx'
 import WorkflowView from './WorkflowView.jsx'
 import WorkspacesView from './WorkspacesView.jsx'
 
+// T193: a page or tab marked `labs` is drawn in the rail and the tab bar only when Labs is on (Settings > Show Labs pages). Nothing else looks at the flag:
+// a link, an alert or the start address that names a hidden page still opens it.
 // T188: six pages, as in the approved prototype (docs/design/redesign-v2). A page with `tabs` shows them under its title; `scoped` tabs filter
 // by the global Workspace/Account scope, the others ignore it. Each tab draws a view that existed before as a page of its own.
 const PAGES = [
   { id: 'today', label: 'Today', title: 'Today' },
-  { id: 'sessions', label: 'Sessions', title: 'Sessions' },
-  { id: 'brain', label: 'Brain', title: 'Brain' },
+  { id: 'sessions', label: 'Sessions', title: 'Sessions', labs: true },
+  { id: 'brain', label: 'Brain', title: 'Brain', labs: true },
   {
     id: 'usage',
     label: 'Usage',
@@ -44,6 +46,7 @@ const PAGES = [
     id: 'kit',
     label: 'Kit',
     title: 'Kit',
+    labs: true,
     tabs: [
       { id: 'board', label: 'Board', scoped: true },
       { id: 'workflow', label: 'Workflow', scoped: true },
@@ -60,7 +63,7 @@ const PAGES = [
       { id: 'start', label: 'Get started' },
       { id: 'workspaces', label: 'Workspaces' },
       { id: 'accounts', label: 'Accounts' },
-      { id: 'jobs', label: 'Scheduled jobs' },
+      { id: 'jobs', label: 'Scheduled jobs', labs: true },
       { id: 'settings', label: 'Settings' },
     ],
   },
@@ -94,6 +97,7 @@ const FAMILY = [
 ]
 
 const STORAGE_KEY = 'easy-personal-scope'
+export const LABS_KEY = 'easy-personal.labs'
 const WANT_MS = 10_000 // a session asked for by the address is looked for this long after the first snapshot
 const SESSION_ID = /^[0-9a-f-]{1,64}$/i
 const FOCUSABLE = 'a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), textarea:not([disabled])'
@@ -117,6 +121,23 @@ function readScope() {
     return { workspace: typeof workspace === 'string' ? workspace : '', account: typeof account === 'string' ? account : '' }
   } catch {
     return NO_SCOPE
+  }
+}
+
+/** Labs is off unless the owner turned it on: storage may be missing, blocked or hold junk. */
+function readLabs() {
+  try {
+    return window.localStorage.getItem(LABS_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeLabs(on) {
+  try {
+    window.localStorage.setItem(LABS_KEY, on ? '1' : '0')
+  } catch {
+    // remembering is optional
   }
 }
 
@@ -176,6 +197,7 @@ function Shell() {
   const [changesTarget, setChangesTarget] = useState(null) // the session whose folder Changes opens on, asked from a session panel (T137)
   const [settingsAt, setSettingsAt] = useState(null) // the Settings block to bring into view, asked from a session panel (T157): 'answer-bridge' or null
   const [chosen, setChosen] = useState(readScope)
+  const [labs, setLabs] = useState(readLabs) // T193: show the Labs pages and tabs; the choice is remembered in localStorage
   const [period, setPeriod] = useState('7') // Usage period id, app-wide (FR-064); not remembered across reloads
   const [options, setOptions] = useState(undefined)
   const [firstRun, setFirstRun] = useState(undefined) // checklist steps; null when the request failed
@@ -335,6 +357,10 @@ function Shell() {
   )
   const resumeInApp = useCallback((resume) => openApp({ resume }), [openApp])
   const continueInApp = useCallback((workspace, repo) => openApp({ continueIn: { workspace, repo } }), [openApp])
+  const changeLabs = (on) => {
+    setLabs(on)
+    writeLabs(on)
+  }
   const scope = options ? validScope(chosen, options) : NO_SCOPE
   const choose = (next) => {
     setChosen(next)
@@ -359,6 +385,8 @@ function Shell() {
       setHeadingAsk((n) => n + 1)
     },
     onOpenSettings: openSettings,
+    labs,
+    onLabsChange: changeLabs,
     settingsAt,
     onOpenUsage: () => openTab('usage'),
     onNewSession: newAppSession,
@@ -420,7 +448,7 @@ function Shell() {
           <span>Easy Personal</span>
         </div>
         <nav aria-label="Views">
-          {PAGES.map((p) => {
+          {PAGES.filter((p) => labs || !p.labs).map((p) => {
             const badge = badges[p.id]
             return (
               <button key={p.id} type="button" aria-current={p.id === page ? 'page' : undefined} onClick={() => show(p.id)}>
@@ -480,7 +508,7 @@ function Shell() {
               <div className="page-head">
                 <h1>{current.title}</h1>
                 <div className="page-tabs" role="group" aria-label={`${current.label} view`}>
-                  {current.tabs.map((t) => (
+                  {current.tabs.filter((t) => labs || !t.labs).map((t) => (
                     <button key={t.id} type="button" aria-pressed={t.id === tab.id} onClick={() => show(page, t.id)}>
                       {t.label}
                     </button>

@@ -6,7 +6,7 @@ import App from './App.jsx'
 import { abstainedText, costText, readAtText } from './format.js'
 import { projectHealth } from './KitView.jsx'
 import { fakeFetch } from './test/fixtures.js'
-import { open, pageButton } from './test/pages.js'
+import { labsOn, open, pageButton } from './test/pages.js'
 
 // T177: labels and wording of the UX scan (UX-02, 04, 05, 06, 20, 25, 35). jsdom applies no CSS, so UX-02 pins the rule itself.
 const app = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
@@ -14,6 +14,7 @@ const app = readFileSync(resolve(process.cwd(), 'src/app.css'), 'utf8')
 beforeEach(() => {
   window.location.hash = '#secret-token'
   window.localStorage.clear()
+  labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
   vi.stubGlobal('fetch', fakeFetch())
 })
 afterEach(() => {

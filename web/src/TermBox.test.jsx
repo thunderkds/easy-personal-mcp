@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.jsx'
+import { labsOn } from './test/pages.js'
 import LiveView from './LiveView.jsx'
 import { IDLE_LINE, OFF_LINE, QUEUED_NOTE, RESTART_LINE, WORKS_LINE } from './Composer.jsx'
 import { agentRunOn, fakeFetch } from './test/fixtures.js'
@@ -55,6 +56,7 @@ const show = (over) => act(() => stream().emit('snapshot', snapshot([liveRow(SID
 beforeEach(() => {
   window.location.hash = '#secret-token'
   window.localStorage.clear()
+  labsOn() // these tests click Sessions, Brain, Kit or Scheduled jobs in the rail (T193)
   FakeEventSource.instances = []
   vi.stubGlobal('EventSource', FakeEventSource)
 })
