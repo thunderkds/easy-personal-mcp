@@ -225,6 +225,14 @@ fn time(value: &Value) -> Option<Timestamp> {
     value.as_str()?.parse().ok()
 }
 
+/// A time easy-brain may write later (T187): the time, or null when the field is null, missing (an older easy-brain) or not a time. It never makes
+/// its file unreadable.
+fn later_time(data: &Map<String, Value>, key: &str) -> Value {
+    data.get(key)
+        .and_then(time)
+        .map_or(Value::Null, |at| json!(at.to_string()))
+}
+
 fn config(data: &Map<String, Value>) -> Read1<Value> {
     let state = match data.get("state") {
         None => "on",
@@ -457,6 +465,8 @@ fn request(data: &Map<String, Value>, id: &str) -> Read1<Value> {
         "state": field(data, "state", state)?,
         "text": field(data, "text", request_text)?,
         "answer": field(data, "answer", nullable(request_text))?,
+        "taken_at": later_time(data, "taken_at"),
+        "done_at": later_time(data, "done_at"),
     }))
 }
 
@@ -528,6 +538,8 @@ struct Question {
     command: Option<String>,
     hash: String,
     since: Timestamp,
+    /// When it was answered (T187): a time as text, or null.
+    answered_at: Value,
     standing: Standing,
     /// The number the owner chose, or the owner's own text.
     option: Option<u64>,
@@ -615,6 +627,7 @@ fn question(data: &Map<String, Value>, id: &str) -> Read1<Question> {
         command: text_or_null("command")?,
         hash: text("hash")?,
         since: field(data, "since", time)?,
+        answered_at: later_time(data, "answered_at"),
         standing: field(data, "state", standing)?,
         option: number_or_null("option")?,
         answer: text_or_null("answer")?,
@@ -701,6 +714,7 @@ impl Question {
             "repo": self.repo,
             "ticket": self.ticket,
             "since": since,
+            "answered_at": self.answered_at,
             "state": if self.standing == Standing::Open { "open" } else { "answered" },
             "hidden": false,
             "owner_only": self.owner_only,
@@ -1466,7 +1480,8 @@ mod tests {
                     "windows_total": 1},
                 "restarts": {"status": "ok", "lines": [{"at": "2026-11-30T04:01:00Z", "window": "r/T1", "how": "resume"}]},
                 "requests": {"status": "ok", "total": 1, "list": [{"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z",
-                    "state": "done", "text": "text 1\n\tmore", "answer": "answer 1"}]},
+                    "state": "done", "text": "text 1\n\tmore", "answer": "answer 1",
+                    "taken_at": "2026-11-30T04:50:00Z", "done_at": "2026-11-30T04:51:00Z"}]},
                 "questions": {"status": "missing"},
             })
         );
@@ -1947,7 +1962,8 @@ mod tests {
             home.request(1, data.clone());
             assert_eq!(
                 home.read()["requests"]["list"][0],
-                json!({"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z", "state": state, "text": "é".repeat(8_000), "answer": null})
+                json!({"id": "R1", "status": "ok", "at": "2026-11-30T04:01:00Z", "state": state, "text": "é".repeat(8_000), "answer": null,
+                       "taken_at": "2026-11-30T04:50:00Z", "done_at": "2026-11-30T04:51:00Z"})
             );
         }
         assert_eq!(statuses(&home.read()), ["ok"; 4]);
@@ -2115,7 +2131,7 @@ mod tests {
         assert_eq!(
             home.card(&data),
             json!({"id": "Q1", "hash": data["hash"], "repo": "easy-kit", "ticket": "T400", "since": "2026-12-03T05:01:00Z",
-                   "state": "open", "hidden": false, "owner_only": false, "permission": true,
+                   "answered_at": null, "state": "open", "hidden": false, "owner_only": false, "permission": true,
                    "question": "Build the simpler rule, or drop T400?",
                    "options": [{"n": 1, "text": "Build the simpler rule"}, {"n": 2, "text": "Drop T400"}],
                    "recommended": 1, "command": null, "exact": false, "answer": null})
@@ -3039,5 +3055,55 @@ r  2026-12-19
                 && !is_profile("a\nb")
                 && !is_profile(&"c".repeat(256))
         );
+    }
+
+    // ---- T187: the times of the chat's timeline ----
+
+    #[test]
+    fn a_request_and_a_question_give_the_times_easy_brain_wrote_and_null_for_none_or_a_bad_one() {
+        let read = |data: &Value| request(data.as_object().unwrap(), "R1").unwrap();
+        let done = read(&request_data(1));
+        assert_eq!(
+            (&done["taken_at"], &done["done_at"]),
+            (
+                &json!("2026-11-30T04:50:00Z"),
+                &json!("2026-11-30T04:51:00Z")
+            )
+        );
+        let mut sent = request_data(1);
+        sent["state"] = json!("sent");
+        sent["answer"] = Value::Null;
+        sent["taken_at"] = Value::Null;
+        sent["done_at"] = Value::Null;
+        let sent = read(&sent);
+        assert_eq!(
+            (&sent["taken_at"], &sent["done_at"]),
+            (&Value::Null, &Value::Null)
+        );
+        let mut odd = request_data(1);
+        odd["taken_at"] = json!("yesterday");
+        odd.as_object_mut().unwrap().remove("done_at"); // an older easy-brain: no such field
+        let odd = read(&odd);
+        assert_eq!(
+            odd["status"], "ok",
+            "a bad or missing time never makes the request unreadable"
+        );
+        assert_eq!(
+            (&odd["taken_at"], &odd["done_at"]),
+            (&Value::Null, &Value::Null)
+        );
+
+        let home = Home::good();
+        let open = home.card(&question_data(1));
+        assert_eq!(open["answered_at"], Value::Null);
+        let answered = with(
+            1,
+            &[
+                ("state", json!("answered")),
+                ("option", json!(1)),
+                ("answered_at", json!("2026-12-03T05:09:00Z")),
+            ],
+        );
+        assert_eq!(home.card(&answered)["answered_at"], "2026-12-03T05:09:00Z");
     }
 }
