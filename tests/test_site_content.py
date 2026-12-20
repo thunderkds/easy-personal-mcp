@@ -3,7 +3,7 @@
 Every fact on the page is asserted against its source of truth at test time: the README
 (pitch line, install commands), the tools the MCP server registers and the packaged
 connector catalog. The stat strip and the header version come from the same sources (server
-registration, catalog, dashboard views in web/src/App.jsx, pyproject.toml). Nothing here is a
+registration, catalog, dashboard pages in web/src/App.jsx, pyproject.toml). Nothing here is a
 hard-coded copy of those lists.
 """
 
@@ -198,9 +198,11 @@ def check_install(parser: _Parser, readme: str) -> None:
         assert command in shown, f"command missing from #install: {command!r}"
 
 
-def dashboard_views() -> list[str]:
-    """The dashboard's views: one `{ id, label, View }` entry per view in web/src/App.jsx."""
-    return re.findall(r"\{ id: '(\w+)', label: '[^']+', View:", APP_JSX.read_text(encoding="utf-8"))
+def dashboard_pages() -> list[str]:
+    """The dashboard's pages (T188): one `{ id, label, title }` entry per page in `PAGES` of web/src/App.jsx."""
+    block = re.search(r"const PAGES = \[(.*?)\n\]", APP_JSX.read_text(encoding="utf-8"), re.DOTALL)
+    assert block, "no PAGES list in web/src/App.jsx"
+    return re.findall(r"id: '(\w+)',\s*label: '[^']+',\s*title:", block.group(1))
 
 
 def family_links() -> dict[str, str]:
@@ -229,8 +231,8 @@ def stat_values(parser: _Parser) -> dict[str, int]:
     }
 
 
-def check_stats(parser: _Parser, tools: int, connectors: int, views: int) -> None:
-    assert stat_values(parser) == {"tools": tools, "connectors": connectors, "views": views}
+def check_stats(parser: _Parser, tools: int, connectors: int, pages: int) -> None:
+    assert stat_values(parser) == {"tools": tools, "connectors": connectors, "pages": pages}
 
 
 def check_version_pill(parser: _Parser, version: str) -> None:
@@ -328,12 +330,11 @@ def test_hero_has_eyebrow_h1_and_primary_github_button():
 
 
 def test_stat_strip_numbers_come_from_real_sources():
-    check_stats(_page(), len(registered_tools()), len(catalog.ids()), len(dashboard_views()))
+    check_stats(_page(), len(registered_tools()), len(catalog.ids()), len(dashboard_pages()))
 
 
-def test_dashboard_view_count_is_read_from_the_app():
-    views = dashboard_views()
-    assert len(views) >= 5 and {"usage", "workspaces", "agents"} <= set(views)
+def test_dashboard_page_count_is_read_from_the_app():
+    assert dashboard_pages() == ["today", "sessions", "brain", "usage", "kit", "setup"]
 
 
 def test_install_box_commands_are_readme_lines_and_copy_button_works():
@@ -356,13 +357,13 @@ def test_install_box_commands_are_readme_lines_and_copy_button_works():
 
 
 def test_drifted_stat_numbers_fail():
-    n_tools, n_conn, n_views = len(registered_tools()), len(catalog.ids()), len(dashboard_views())
+    n_tools, n_conn, n_pages = len(registered_tools()), len(catalog.ids()), len(dashboard_pages())
     with pytest.raises(AssertionError):
-        check_stats(_page(), n_tools + 1, n_conn, n_views)
+        check_stats(_page(), n_tools + 1, n_conn, n_pages)
     with pytest.raises(AssertionError):
-        check_stats(_page(), n_tools, n_conn - 1, n_views)
+        check_stats(_page(), n_tools, n_conn - 1, n_pages)
     with pytest.raises(AssertionError):
-        check_stats(_page(), n_tools, n_conn, n_views + 1)
+        check_stats(_page(), n_tools, n_conn, n_pages + 1)
 
 
 def test_wrong_version_fails():
@@ -561,7 +562,7 @@ def test_dashboard_screenshots():
 
 # ---- HUN-249: what the dashboard does (one item per change since 0.4.0) ----
 
-DASHBOARD_CHANGES = ["live", "kit-workspace", "report-folders", "scratch", "saved-reports"]
+DASHBOARD_CHANGES = ["pages", "live", "kit-workspace", "report-folders", "scratch", "saved-reports"]
 # README and page use the same four terms for the same things.
 DASHBOARD_TERMS = ("session row", "kit stage", "Kit by workspace", "report folder")
 # Not built (HUN-244, HUN-245): the list must never describe them.

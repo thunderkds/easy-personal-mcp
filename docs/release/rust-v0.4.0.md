@@ -1,17 +1,19 @@
-# Release plan — `rust-v0.4.0` (the Rust app: app sessions, Live like Claude, Terminal, one `.deb` for Ubuntu 22.04, 24.04, 26.04)
+# Release plan — `rust-v0.4.0` (the Rust app: six-page dashboard, Brain page, app sessions, Live like Claude, Terminal, one `.deb` for Ubuntu 22.04, 24.04, 26.04)
 
 > **This is a plan and a recommendation. The operator executes it.** The owner asked for it on 2026-11-24 ("build the app for ubuntu version 22, 24 and 26 [admin]", then "let run"). Nothing here was run except the package build and install proof in section 3. No version was bumped, no tag made, nothing pushed or published.
+>
+> **Update 2026-12-20 (T189).** The owner asked to bump to 0.4.0 after T188 ("let bump for 0.4.0 and push to main"): `9c16d60a` bumps the three fields. The scope below now runs to T188. The owner tags, publishes the GitHub release and uploads the `.deb`; the README and the site link to the release `rust-v0.4.0` and its file `easy-personal-rs_0.4.0_amd64.deb`.
 
-**Proposed tag:** `rust-v0.4.0` (the Python app keeps its own `v0.x` tags). **Crate version:** `0.4.0` (`rust/Cargo.toml`, `rust/crates/app/tauri.conf.json`, `rust/Cargo.lock`). All three read `0.3.0` today. **Commit to tag:** the commit that bumps them, named in the Release Log row once it exists and is approved.
+**Proposed tag:** `rust-v0.4.0` (the Python app keeps its own `v0.x` tags). **Crate version:** `0.4.0` (`rust/Cargo.toml`, `rust/crates/app/tauri.conf.json`, `rust/Cargo.lock`). All three read `0.4.0` since `9c16d60a`. **Commit to tag:** the `main` commit that merges T189 (same code as `9c16d60a`, plus the docs that point to the release), named in the Release Log row once approved.
 **Deployment target** (`rust/PROJECT_SPEC.md`): local machine only, Ubuntu. Install by the cutover `cargo install` (A) or the `.deb` (B), as `docs/release/rust-v0.3.0.md` section 4 says.
 
-**Why 0.4.0 and not a rebuild of 0.3.0:** `rust-v0.3.0` is tagged on `277ee55`. HEAD is 455 commits (no merges) past it. A `.deb` built now is labelled `0.3.0` but is not the tagged code. A new minor version keeps the label true.
+**Why 0.4.0 and not a rebuild of 0.3.0:** `rust-v0.3.0` is tagged on `277ee55`. `9c16d60a` is 1,070 commits (no merges) past it (455 when this plan was first written). A `.deb` built now is labelled `0.3.0` but is not the tagged code. A new minor version keeps the label true.
 
 ---
 
 ## 1. Release scope summary
 
-Since `rust-v0.3.0` (`277ee55`): 455 commits, cards T077–T135 (T077 is the Watch view; the rest is new). Titles are from `PROJECT_KANBAN.md` and `rust/PROJECT_KANBAN.md`.
+Since `rust-v0.3.0` (`277ee55`): 1,070 commits, cards T077–T188 (T077 is the Watch view; the rest is new). Titles are from `PROJECT_KANBAN.md` and `rust/PROJECT_KANBAN.md`.
 
 | Tasks | What it delivers |
 |---|---|
@@ -26,6 +28,16 @@ Since `rust-v0.3.0` (`277ee55`): 455 commits, cards T077–T135 (T077 is the Wat
 | T120, T121, T123 | UI: Inter and Plex Mono, larger text, UX audit and fix pass |
 | T131, T132 | Board Run (one click starts an app session in the workspace repo); create and remove an Agents account |
 | T130, T133–T135 | **Terminal in the app**: PTY sessions and WebSocket (`/api/term/{id}`), xterm.js panel, Expand and Pop out |
+| T188 | **Dashboard rebuild**: six pages (Today, Sessions, Brain, Usage, Kit, Setup) with tabs, the *usage now* box with the account picker, the Today page, Usage periods with Last 24 hours |
+| T143–T150, T165, T170, T171, T184–T187 | **Brain page** over easy-brain: chat with the brain, requests and answers, questions as cards, on/off, chat and window Start/Stop, windows and ready tickets, brain records, settings, one timeline |
+| T136, T137 | Changes tab: read-only git diff of a workspace repo, and *Changes* from a Live session |
+| T151–T157, T161 | Live chat look: bubbles, steps in plain words, full-height frame, brain chat on top, folded automatic messages |
+| T138, T139, T166–T169, T180, T183 | Workflow: own flows on the live service, flow editor with known names, guided New flow and Copy, readable drawing |
+| T172, T173 | Scheduled jobs: create, edit, pause, delete, run now |
+| T141, T142 | `Stop` hook held only for a marked or attended session |
+| T160, T164, T175 | Readable warnings and reports; *Note* button (easy-note); per-repo add-ons (easy-ui, easy-memory MCP) |
+| T176–T179 | UX fixes: phone width, wording, empty states, one look for actions |
+| T140, T158, T159, T162, T163, T181 | Test and verify fixes (kit test, throwaway `HOME`, flaky page tests) |
 
 Not in this release: T063 (remove the Python app), the 2026-11-14 handoff leftovers (T050/T060), anything not Done on the boards.
 
@@ -34,6 +46,9 @@ Not in this release: T063 (remove the Python app), the 2026-11-14 handoff leftov
 **`easy-personal-rs` 0.4.0. Linux (Ubuntu 22.04, 24.04, 26.04).**
 
 **Features**
+- A new dashboard: six pages (Today, Sessions, Brain, Usage, Kit, Setup) with tabs, a *usage now* box with the account picker, and a Today page that shows what waits for you first (T188).
+- Brain page: chat with easy-brain, answer its questions, send requests, start and stop the brain chat and its windows, ready tickets, records and settings (T143–T150, T165, T170–T171, T184–T187).
+- Changes tab (git diff, read-only), Scheduled jobs you can make in the app, a Note button, per-repo add-ons, own workflows on live sessions (T136–T139, T164, T166–T169, T172–T175).
 - Terminal in the app: the real `claude` in a terminal panel beside Chat; sessions end when the tray ends. Expand it, or Pop out to its own window (T130, T133–T135).
 - App sessions you can work with: start, talk, stop, answer permission prompts, resume, fork, steer model, mode and effort, allow always, plan cards (T102–T107, T126–T128).
 - Reply to a waiting session from the app, and a "your turn" state in Live (T094, T110–T112).
@@ -67,7 +82,7 @@ EP_INSTALL_IMAGES="ubuntu:22.04 ubuntu:24.04 ubuntu:26.04" rust/packaging/test_d
 ## 4. Deployment plan (operator)
 
 **Pre-deploy checks**
-1. A commit on `main` bumps the three version fields to `0.4.0`, and `cargo build --locked` shows no `Cargo.lock` drift. Confirm `KNOWN_MIGRATION` (`rust/crates/core/src/store.rs`) is still 11, or that any new migration is in this plan.
+1. A commit on `main` bumps the three version fields to `0.4.0` (done: `9c16d60a`), and `cargo build --locked` shows no `Cargo.lock` drift. Confirm `KNOWN_MIGRATION` (`rust/crates/core/src/store.rs`) is still 11, or that any new migration is in this plan.
 2. Every in-scope card is Done with its `tasks/TASK_REVIEW_Txxx.md`; `PROJECT_KANBAN.md` and `rust/PROJECT_KANBAN.md` are committed and pushed.
 3. The smoke test in section 3 passes in full, and a real-desktop check is done on 26.04.
 4. `easy-personal-rs store-check --full` is healthy, then back up the store (`rust/docs/CUTOVER.md` Step 0.3) to `~/.easy-personal/store.sqlite.before-0.4.0`.
@@ -111,9 +126,9 @@ EP_INSTALL_IMAGES="ubuntu:22.04 ubuntu:24.04 ubuntu:26.04" rust/packaging/test_d
 | Rollback plan with triggers and exact reverse steps | Yes (section 5) |
 | Post-deploy health check with a concrete pass condition | Yes (section 4) |
 | Deploy command known | Yes: cutover install and the package |
-| Production approval recorded for the version and commit | **No.** No commit carries `0.4.0` yet, so there is nothing to approve |
+| Production approval recorded for the version and commit | **Pending.** `9c16d60a` carries `0.4.0`; the owner approves the tag commit (the T189 merge) |
 
-**Verdict: NO-GO for now.** The blocking item is the missing version bump and the approval of that exact `0.4.0 @ <commit>`. The package itself built and installed on all three Ubuntu versions. Also open: the full test run, and a real-desktop check of window, tray and Terminal. **This is a recommendation; the operator executes.**
+**Verdict: GO once the owner approves `0.4.0 @ <T189 merge>` and the open items below pass** (the bump is done, 2026-12-20). The package itself built and installed on all three Ubuntu versions. Also open: the full test run, and a real-desktop check of window, tray and Terminal. **This is a recommendation; the operator executes.**
 
 ## 7. Risks to watch
 
