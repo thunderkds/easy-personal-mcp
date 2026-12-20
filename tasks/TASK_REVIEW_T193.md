@@ -11,7 +11,7 @@
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | ☑ pass | `web/src/Labs.test.jsx` (AC1-AC5, junk/empty/blocked storage, turn-off-on-a-Labs-tab); helper `labsOn` in `web/src/test/pages.js`. AC6 has no test (see P3-2) |
 | Verification command run | ☑ pass | `cd web && npx vitest run` -> `Test Files 71 passed (71)`, `Tests 2558 passed (2558)`; `npm run build` -> `✓ built in 1.07s` (only the pre-existing chunk-size warning) |
 | Negative cases hold | ☑ pass | Mutation: `PAGES.filter((p) => labs \|\| !p.labs).map` -> `PAGES.map` in `web/src/App.jsx` (`git diff --stat`: 1 file, 1 insertion, 1 deletion). `Labs.test.jsx`: `Failed Tests 7` (AC1, turn-off, both AC4 rail assertions, junk, empty, blocked storage). Reverted with `git checkout`; tree clean |
-| verify | ☐ pass / ☐ fail / ☐ N/A | left for the auto verify hook |
+| verify | ☑ pass | auto-run by hook, session cc93c22b-5321-402c-a297-9f077eab1965, commit 0d05bb1def825d3967e21fedd6aa7b4fe6a92c37, log .claude/verify-runs/T193-0d05bb1def82.log — pass |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | ☑ pass | Read the full diff (13 files), `App.jsx` navigation paths (`show`, `go`, `openSession`, `openTab`, initial `page`), `TodayView.jsx` tiles, `SettingsView.jsx`. Not read: the hidden pages' own views (frozen, untouched: diff has none) |
 | Full smoke suite still green (no regression) | ☑ pass | same run as above, 2558/2558 |
 | **Companion score (easy-verifier)** | ☑ N/A | not run in this review |
@@ -85,3 +85,25 @@ Checked, no finding: storage read/write wrapped in try/catch (`App.jsx:127-142`)
 **P3-2 — Today still fetches `/api/brain` with Labs off (`web/src/TodayView.jsx:74`).** `useLoad(() => getJson('/api/brain'))` runs regardless; only the use of the result is gated. Harmless (read only, ignored), and `onBrain(null)` clears the sidebar badge, but an unused read of the brain folder happens on every Today load. Optional: skip the load when `labs` is false.
 
 Checked, no finding: with Labs off and two or more waiting sessions, "N more need you →" still shows and opens Sessions (`:138-142`), which keeps the "waiting row opens Sessions" rule and names no page; untested but the same `go('sessions')` path. Review 1's P3-2 (rail tab order) is now pinned by `Labs.test.jsx` AC1 (`getAllByRole('button')` length 3 plus the names). P3-4 (stale wording) is fixed at all three places. P2-1 is resolved.
+
+---
+
+## Review 3 — commit `60d3c583`, diff `0d05bb1d..60d3c583` (delta: site "pages" item back to two sentences)
+
+### Verdict: PASS (no P0-P3 findings)
+
+### Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| Nothing else changed | pass | `git diff --stat 0d05bb1d 60d3c583`: `site/index.html | 2 +-` (1 insertion, 1 deletion), no other file |
+| Same meaning | pass | Only change: `... one tile per page. Labs, a switch in Settings, hides ...` -> `... one tile per page, and Labs, a switch in Settings, hides ...`. Every fact kept (six pages, tabs, usage-now box, Today first-card and tiles, Labs switch in Settings, the four hidden items, "by default"); no word dropped or added beyond "and" and the joined comma |
+| True to the app | pass | `web/src/App.jsx:32-33` Sessions and Brain `labs: true`, `:49` Kit `labs: true`, `:66` Scheduled jobs tab `labs: true`; `:451` and `:511` hide them when Labs is off; Labs off is the default (`readLabs`, `:128`). The "Six pages" lead still holds because `PAGES` has six entries (test `dashboard_pages() == ["today", "sessions", "brain", "usage", "kit", "setup"]`, `tests/test_site_content.py:337`) |
+| Verification command | pass | `uv run pytest -q tests/test_site_content.py` -> `54 passed in 0.64s` (includes `test_dashboard_lists_what_it_does_one_item_per_change`, rule 1-2 sentences, `:586-587`) |
+| Negative cases | pass | The failing state is the guide of this delta: the `0d05bb1d` item had 3 sentences and that test failed; the guard test `test_a_dashboard_item_of_three_sentences_or_a_release_promise_fails` (`:640`) still pins the rule. No mutation run (one-sentence HTML change; no code) |
+| verify | left for the auto verify hook | |
+| Review scope | pass | Full delta (one line), the item's facts against `App.jsx`, the site test. Not re-run: vitest/build (no web file in the delta; Review 2 results stand); no cargo run (memory limit) |
+| Full smoke suite | pass | site test file green (54/54); the web suite is unaffected by an HTML-only change |
+| UI | N/A | static site text; no layout change |
+
+Note: the working tree held an uncommitted hook-written `verify` row (pass on `0d05bb1d`) in this file when the review started; it is committed together with this section, unchanged.
