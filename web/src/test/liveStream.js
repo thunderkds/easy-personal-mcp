@@ -1,8 +1,13 @@
 // T118: a hand-driven EventSource for the Live view tests, and the snapshot rows around it.
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 
-/** Open Details of the open panel (T153): the facts, rename, Context, Resume / Fork, Close and the sub-agents list are there. */
-export const openDetails = () => fireEvent.click(screen.getByRole('button', { name: 'Details' }))
+/** Open Details of an open past session's panel (T153). The live panel has no Details since T188: its facts, Rename, Context and the controls are always shown, and the sub-agents list has a tab (`openAgents`). */
+export const openDetails = () => {
+  const details = screen.queryByRole('button', { name: 'Details' })
+  if (details) fireEvent.click(details)
+}
+/** The Sub-agents tab of the live panel (T188). */
+export const openAgents = () => fireEvent.click(within(document.getElementById('live-panel')).getByRole('button', { name: 'Sub-agents' }))
 
 export class FakeEventSource {
   static instances = []

@@ -7,6 +7,7 @@ import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
 import { useNotify } from './Toast.jsx'
 import SavedReports from './SavedReports.jsx'
+import { Title } from './Hosted.jsx'
 
 const load = (scope) => getJson(scopedPath('/api/warnings', scope))
 
@@ -148,12 +149,12 @@ function InvestigateHint() {
   )
 }
 
-export default function WarningsPlanView({ scope = NO_SCOPE, onOpenAgents, onOpenSettings }) {
+export default function WarningsPlanView({ nested = false, scope = NO_SCOPE, onOpenAgents, onOpenSettings }) {
   const state = useLoad(() => load(scope), [scope.workspace, scope.account])
   const [savedVersion, setSavedVersion] = useState(0) // a run saved a report: Saved reports asks again
   return (
     <main className="warnings">
-      <h1>Warnings and plan</h1>
+      <Title nested={nested}>Warnings and plan</Title>
       {state.status === 'loading' && <Loading label="Loading warnings" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

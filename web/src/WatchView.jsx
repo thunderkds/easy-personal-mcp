@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getJson } from './api.js'
 import { compact, NO_LIMITS } from './format.js'
 import Empty from './Empty.jsx'
+import { Title } from './Hosted.jsx'
 
 const REFRESH_MS = 60_000 // the sampler interval
 const DAY_S = 86400
@@ -58,9 +59,10 @@ function Chart({ label, tall, children }) {
  * Read `path` now and every 60 s while the view is open. A tick is skipped while the earlier read is in flight.
  * A failed read keeps the last good `data` next to the error: {status: 'loading'|'ready'|'error', data, message}.
  */
-function useWatched(path) {
-  const [state, setState] = useState({ status: 'loading' })
+export function useWatched(path) {
+  const [state, setState] = useState({ status: path === null ? 'idle' : 'loading' })
   useEffect(() => {
+    if (path === null) return undefined // a section that is not shown reads nothing
     let current = true
     let busy = false
     const read = () => {
@@ -86,13 +88,14 @@ function useWatched(path) {
 }
 
 /** The newest sample time of all the graphs (`null` when there is no sample): every graph ends there. */
-function newestSample(machine, limits) {
+export function newestSample(machine, limits) {
   const times = [machine?.samples.at(-1)?.t, ...(limits?.accounts ?? []).map((a) => a.samples.at(-1)?.t)].filter((t) => t !== undefined)
   return times.length ? Math.max(...times) : null
 }
 
 /** One part of the page: its heading, an error line (the last good data stays below it), a loading line or `children(data)`. */
 function Part({ id, title, label, read, children }) {
+  if (read.status === 'idle') return null
   return (
     <section className="card" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
@@ -142,7 +145,7 @@ const TILES = [
   { name: 'Claude processes', of: (s) => s.claude_procs, max: null, show: (s) => (s.claude_procs === null ? 'no data' : String(s.claude_procs)) },
 ]
 
-function Machine({ data, now }) {
+export function Machine({ data, now }) {
   if (data.samples.length === 0) return <p className="muted">No samples yet. The first one comes within a minute.</p>
   const latest = data.latest ?? data.samples.at(-1)
   const gapS = 2 * data.interval_s
@@ -169,7 +172,7 @@ function Machine({ data, now }) {
 
 const limitClass = (v) => (v !== null && v !== undefined && v >= 90 ? 'limit-red' : undefined)
 
-function Limits({ data, now }) {
+export function Limits({ data, now }) {
   if (data.accounts.length === 0) return <Empty>{NO_LIMITS}</Empty> // the next step is at the top of the page
   const gapS = 2 * data.interval_s
   return (
@@ -271,16 +274,20 @@ function Effectiveness({ data }) {
   )
 }
 
-/** The Watch view (FR-100): 24 h machine status, 24 h plan limits per account and effectiveness per task. Read-only. */
-export default function WatchView({ onOpenAgents, onOpenFirstRun }) {
-  const machine = useWatched('/api/machine')
-  const limits = useWatched('/api/limits/history')
-  const effectiveness = useWatched('/api/effectiveness')
+/**
+ * The Watch view (FR-100): 24 h machine status, 24 h plan limits per account and effectiveness per task. Read-only.
+ * `section` shows one part of it and reads only what that part needs: 'machine' | 'limits' | 'effectiveness' (default 'all').
+ */
+export default function WatchView({ nested = false, section = 'all', onOpenAgents, onOpenFirstRun }) {
+  const all = section === 'all'
+  const machine = useWatched(all || section === 'machine' ? '/api/machine' : null)
+  const limits = useWatched(all || section === 'limits' ? '/api/limits/history' : null)
+  const effectiveness = useWatched(all || section === 'effectiveness' ? '/api/effectiveness' : null)
   const now = newestSample(machine.data, limits.data)
   return (
-    <main className="watch">
-      <h1>Watch</h1>
-      <p className="muted">Last 24 h, one sample a minute. Kept in memory: the graphs start empty after a restart.</p>
+    <main className={all ? 'watch' : 'watch hosted-part'} role={all ? undefined : 'region'} aria-label={all ? undefined : 'Watch'}>
+      <Title nested={nested}>Watch</Title>
+      {all && <p className="muted">Last 24 h, one sample a minute. Kept in memory: the graphs start empty after a restart.</p>}
       {/* T178 (review P1-1): the next steps of the empty parts sit here, above the fold; the parts below keep one short line */}
       {limits.status === 'ready' && limits.data.accounts.length === 0 && (
         <Empty action="Open Agents" onAction={onOpenAgents}>
@@ -292,7 +299,7 @@ export default function WatchView({ onOpenAgents, onOpenFirstRun }) {
           No tasks yet. A task shows once a session runs on a branch whose name holds a task id (like T123) and the ingest has read it.
         </Empty>
       )}
-      <Part id="watch-machine" title="Machine" label="machine status" read={machine}>
+      <Part id="watch-machine" title={all ? 'Machine' : 'This machine, last 24 h'} label="machine status" read={machine}>
         {(data) => <Machine data={data} now={now} />}
       </Part>
       <Part id="watch-limits" title="Plan limits" label="plan limits" read={limits}>

@@ -4,6 +4,8 @@ import { ago, compact, fmt, percent } from './format.js'
 import { useLoad } from './useLoad.js'
 import Loading from './Loading.jsx'
 import Empty from './Empty.jsx'
+import { useTopN } from './Widgets.jsx'
+import { Title } from './Hosted.jsx'
 
 export const MAX_DRAWN = 300 // more nodes than this are counted, not drawn
 const SIZE = 640
@@ -146,6 +148,32 @@ function Panel({ node }) {
   )
 }
 
+/** The notes as a list (T188): the same selection as the graph, with the "changed since the newest note" and "file gone" marks. */
+function NoteList({ nodes, selectedId, onSelect }) {
+  const notes = nodes.filter((n) => n.kind !== 'dangling')
+  const { shown, toggle } = useTopN(notes)
+  return (
+    <section className="memory-notes card" aria-labelledby="h-memory-notes">
+      <h2 id="h-memory-notes">{`Memory notes (${fmt(notes.length)})`}</h2>
+      <ul>
+        {shown.map((n) => (
+          <li key={n.id}>
+            <button type="button" className="memory-note" aria-pressed={n.id === selectedId} onClick={() => onSelect(n.id)}>
+              <span className="memory-note-name">{n.name}</span>
+              {isMarked(n) && (
+                <span className="memory-note-mark" role="img" aria-label={STALE[n.stale]} title={STALE[n.stale]}>
+                  {MARKS[n.stale]}
+                </span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {toggle}
+    </section>
+  )
+}
+
 /** 30 bars, oldest first; a day with no note is a 1-unit tick, so an empty window is a flat line. */
 function Sparkline({ days, total }) {
   const window = days.reduce((sum, d) => sum + d.count, 0)
@@ -258,6 +286,7 @@ function ProjectGraph({ project }) {
           <RingsGraph nodes={shown} edges={edges} selectedId={selectedId} onSelect={setSelectedId} title={`Memory graph of ${name}`} />
         </GraphCard>
         <div className="memory-side">
+          <NoteList nodes={shown} selectedId={selectedId} onSelect={setSelectedId} />
           <Panel node={selected} />
           {easy && <EasyMemoryPanel data={easy} />}
         </div>
@@ -294,14 +323,14 @@ export function busiest(projects) {
 }
 
 /** `// work` › Memory: one project's memory notes as rings. Names and links only; no note body is ever sent. */
-export default function MemoryView({ onOpenFirstRun }) {
+export default function MemoryView({ nested = false, onOpenFirstRun }) {
   const [chosen, setChosen] = useState(null)
   const list = useLoad(() => getJson('/api/memory-graph'), [])
   const projects = list.status === 'ready' ? list.data.projects : []
   const project = projects.some((p) => p.project === chosen) ? chosen : busiest(projects)
   return (
     <main className="memory">
-      <h1>Memory</h1>
+      <Title nested={nested}>Memory</Title>
       {list.status === 'loading' && <Loading label="Loading" />}
       {list.status === 'error' && (
         <p role="alert" className="error">

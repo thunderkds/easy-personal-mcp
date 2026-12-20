@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { answerAppPrompt, closeAppSession, getAppContext, interruptAppSession, setAppEffort, setAppMode, setAppModel, stopAppSession, stopSession } from './api.js'
-import ChatFrame, { ChatLog } from './ChatFrame.jsx'
+import { ChatLog } from './ChatFrame.jsx'
 import Composer, { why } from './Composer.jsx'
-import { ago } from './format.js'
+import { ago, compact, fmt } from './format.js'
 import { kindOf } from './LiveFilters.jsx'
 import { BYPASS, BYPASS_NOTE, EFFORTS, FORK_NOTE, MODELS, MODES } from './NewSession.jsx'
 import { PendingAnswer } from './PendingAnswer.jsx'
@@ -11,8 +11,9 @@ import SessionName, { titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
 import { Message, StepWords, Working } from './Transcript.jsx'
 
-// The one panel of the Live view (T118, FR-128; its frame T153, FR-153): a short header with Details, the conversation, the cards right above the composer, and the composer,
-// for an app session and for a terminal session alike. The text is React text, never HTML; it is held in React state only: nothing is written to
+// The one panel of the Sessions page (T118, FR-128; T188: the prototype's layout). Top to bottom: name and Rename, the status line, the facts (account, branch, folder,
+// tokens · tools · cost), the context meter, the controls (steer, Interrupt, Stop), the prompt cards, then the detail tabs: Conversation (the log, the box, Hand back),
+// Sub-agents and Changed files. A tab is drawn only when its content exists for the session; every pane stays mounted, so a typed text and a read log survive a tab change. The text is React text, never HTML; it is held in React state only: nothing is written to
 // `localStorage`, a URL or the console, and an app session's text is dropped on the server when an ended session is closed (FR-115, FR-116).
 export const STATES = {
   working: 'Working',
@@ -270,7 +271,7 @@ function Steer({ app, onChange }) {
   )
 }
 
-/** The CLI's context use on request (FR-131): numbers only. */
+/** The CLI's context use on request (FR-131): the numbers and a bar of the share used. */
 function ContextUse({ app }) {
   const [shown, setShown] = useState(null)
   const [error, setError] = useState('')
@@ -287,6 +288,7 @@ function ContextUse({ app }) {
       setBusy(false)
     }
   }
+  const percent = shown && typeof shown.percent === 'number' ? Math.min(100, Math.max(0, shown.percent)) : null
   return (
     <>
       <button type="button" disabled={busy} aria-expanded={shown !== null} onClick={() => (shown ? setShown(null) : load())}>
@@ -298,10 +300,15 @@ function ContextUse({ app }) {
         </p>
       )}
       {shown && (
-        <section aria-label="Context use" className="context-use">
+        <section aria-label="Context use" className="context-use sess-context">
           <p>
             {n(shown.used)} of {n(shown.limit)} tokens ({n(shown.percent)}%)
           </p>
+          {percent !== null && (
+            <span className="sess-meter" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} data-high={percent >= 90 || undefined}>
+              <span style={{ width: `${percent}%` }} />
+            </span>
+          )}
           <ul>
             {(shown.categories ?? []).map((c) => (
               <li key={c.id}>
@@ -414,85 +421,67 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
   ) : (
     id && <StopTerminal s={s} />
   )
-  const details = (
-    <>
-      <dl className="session-facts">
-        <dt>Project</dt>
-        <dd>{project}</dd>
-        <dt>Kind</dt>
-        <dd>{kindOf(s, app)}</dd>
-        <dt>Session</dt>
-        <dd className="mono">{id ?? 'starting'}</dd>
-        <dt>Account</dt>
-        <dd>{app ? (app.account?.label ?? 'Default Claude Code account') : s.account}</dd>
-        {branch !== null && (
-          <>
-            <dt>Branch</dt>
-            <dd className="mono">{branch}</dd>
-          </>
-        )}
-        {app && (
-          <>
-            {!steerable && (
-              <>
-                <dt>Model</dt>
-                <dd>{app.model}</dd>
-                <dt>Mode</dt>
-                <dd>{app.mode}</dd>
-                <dt>Effort</dt>
-                <dd>{app.effort ?? 'default'}</dd>
-              </>
-            )}
-            <dt>Folder</dt>
-            <dd className="mono">{app.folder}</dd>
-            {app.worktree && (
-              <>
-                <dt>Changed files</dt>
-                <dd>
-                  {Array.isArray(app.changed_files) && app.changed_files.length > 0 ? (
-                    <ul className="changed-files">
-                      {app.changed_files.map((name) => (
-                        <li key={name} className="mono">
-                          {name}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    'none yet'
-                  )}
-                </dd>
-              </>
-            )}
-          </>
-        )}
-        {!s.appOnly && (
-          <>
-            <dt>Last record</dt>
-            <dd>{ago(s.last_ts, now)}</dd>
-          </>
-        )}
-      </dl>
-      <div className="actions">
-        <SessionName id={id} name={s.name} title={title} onSaved={(name) => id && onRenamed?.(id, name)} />
-        {steerable && <ContextUse app={app} />}
-        {app && ended && !gone && (
-          <button type="button" disabled={controls.busy} onClick={() => controls.act('close', () => closeAppSession(app.id), () => onClosed(app.id))}>
-            Close
-          </button>
-        )}
-        {!app && id && onResume && (
-          <button type="button" onClick={() => onResume({ id, project: s.project, account: s.account, fork })}>
-            {fork ? 'Fork in app' : 'Resume in app'}
-          </button>
-        )}
-      </div>
-      {!app && id && onResume && fork && <p className="muted live-fork-note">{FORK_NOTE}</p>}
-    </>
+  const cost = () => (s.unpriced && s.cost === 0 ? 'unknown price' : `$${s.cost.toFixed(2)}${s.unpriced ? ' + unknown price' : ''}`)
+  const changed = app && Array.isArray(app.changed_files) ? app.changed_files : []
+  const canChanges = Boolean(id && onOpenChanges && !gone)
+  const tabs = [
+    ['conversation', 'Conversation'],
+    ...(id ? [['agents', 'Sub-agents']] : []),
+    ...(canChanges || changed.length > 0 || app?.worktree ? [['files', 'Changed files']] : []),
+  ]
+  const [picked, setPicked] = useState('conversation')
+  const tab = tabs.some(([k]) => k === picked) ? picked : 'conversation'
+  const [agentsIn, setAgentsIn] = useState(null) // the Sub-agents pane: the list of Conversation is drawn into it
+  const facts = (
+    <dl className="session-facts sess-facts">
+      <dt>Account</dt>
+      <dd>{app ? (app.account?.label ?? 'Default Claude Code account') : s.account}</dd>
+      {branch !== null && (
+        <>
+          <dt>Branch</dt>
+          <dd className="mono">{branch}</dd>
+        </>
+      )}
+      {app && (
+        <>
+          <dt>Folder</dt>
+          <dd className="mono">{app.folder}</dd>
+        </>
+      )}
+      {!s.appOnly && (
+        <>
+          <dt>Tokens · tools · cost</dt>
+          <dd className="mono">{`${compact(s.tokens_in + s.tokens_out)} · ${fmt(s.tool_calls)} · ${cost()}`}</dd>
+        </>
+      )}
+      <dt>Project</dt>
+      <dd>{project}</dd>
+      <dt>Kind</dt>
+      <dd>{kindOf(s, app)}</dd>
+      <dt>Session</dt>
+      <dd className="mono">{id ?? 'starting'}</dd>
+      {app && !steerable && (
+        <>
+          <dt>Model</dt>
+          <dd>{app.model}</dd>
+          <dt>Mode</dt>
+          <dd>{app.mode}</dd>
+          <dt>Effort</dt>
+          <dd>{app.effort ?? 'default'}</dd>
+        </>
+      )}
+      {!s.appOnly && (
+        <>
+          <dt>Last record</dt>
+          <dd>{ago(s.last_ts, now)}</dd>
+        </>
+      )}
+    </dl>
   )
   return (
     <section
       id="live-panel"
-      className="card session-panel chat-panel"
+      className="card session-panel chat-panel sess-panel"
       aria-label={`Session in ${project}`}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
@@ -500,74 +489,111 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
         onBack()
       }}
     >
-      <ChatFrame
-        title={title}
-        headingRef={heading}
-        where={[project, branch].filter(Boolean).join(' · ')}
-        state={state}
-        onBack={onBack}
-        onChanges={id && onOpenChanges && !gone ? () => onOpenChanges({ session: id, title }) : undefined}
-        actions={!gone && stop}
-        details={details}
-      >
-        {(listIn) => (
-          <>
-            <ChatLog>
-              {id ? (
-                <Conversation key={id} sessionId={id} working={working} live={!gone && !ended} brain={brain} listIn={listIn}>
-                  <Shown onShown={setUnread}>{fallback}</Shown>
-                </Conversation>
-              ) : (
-                <ol role="log" aria-label="Conversation" className="session-log" tabIndex={0}>
-                  {(app?.items ?? []).length === 0 && <li className="muted">The conversation shows when Claude starts the session.</li>}
-                  {(app?.items ?? []).map((item, i) => (
-                    <Turn key={item.kind === 'prompt' && item.prompt_id ? `p-${item.prompt_id}` : i} item={item} working={working} />
-                  ))}
-                  {working && <Working />}
-                </ol>
-              )}
-            </ChatLog>
-            <div className="session-prompts">
-              {lead}
-              {!gone && s.pending && <PendingAnswer key={s.pending.id} sessionId={s.session_id} prompt={s.pending} onEnd={onEnd} />}
-              {!gone &&
-                pending.map((item, i) => (
-                  <PendingPrompt key={item.prompt_id ?? `x-${i}`} item={item} sessionId={app.id} onChange={onChange} />
-                ))}
-              {!gone && notice && (
-                <p role="status" className="live-notice">
-                  {notice}
-                </p>
-              )}
-            </div>
-            {gone && (
-              <p role="status" className="chat-line session-gone">
-                This session is no longer active: it left the live list. Go back to sessions to close this panel.
-              </p>
-            )}
-            {!gone && ended && <p className="chat-line">{`The session has ended${app.reason ? `: ${app.reason}` : ''}. Close it in Details to drop its text from this page.`}</p>}
-            {!gone && ended && controls.alertAt('close')}
-            {!gone && (
-              <Composer
-                s={s}
-                app={app}
-                tools={
-                  app && (
-                    <>
-                      {steerable && <Steer app={app} onChange={onChange} />}
-                      <Interrupt app={app} controls={controls} onChange={onChange} />
-                    </>
-                  )
-                }
-                onChange={onChange}
-                onOpenSettings={onOpenSettings}
-                showLast={!id || unread}
-                brain={brain}
-              />
-            )}
-          </>
+      <header className="sess-head">
+        <button type="button" className="session-back" aria-label="Back to sessions" onClick={onBack}>
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+            <path d="M12 4l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <h2 ref={heading} tabIndex={-1} className="session-title sess-title" title={title}>
+          {title}
+        </h2>
+        <SessionName id={id} name={s.name} title={title} onSaved={(name) => id && onRenamed?.(id, name)} />
+      </header>
+      <p className="sess-status">
+        <span role={state.live ? 'status' : undefined} className="session-state" data-state={state.data} title={state.text}>
+          {state.text}
+        </span>
+        <span className="muted">{` · ${project}${branch ? ` · ${branch}` : ''}`}</span>
+      </p>
+      {facts}
+      {steerable && <ContextUse app={app} />}
+      {!gone && (
+        <div className="sess-controls actions">
+          {steerable && <Steer app={app} onChange={onChange} />}
+          {app && <Interrupt app={app} controls={controls} onChange={onChange} />}
+          {stop}
+          {app && ended && (
+            <button type="button" disabled={controls.busy} onClick={() => controls.act('close', () => closeAppSession(app.id), () => onClosed(app.id))}>
+              Close
+            </button>
+          )}
+          {!app && id && onResume && (
+            <button type="button" onClick={() => onResume({ id, project: s.project, account: s.account, fork })}>
+              {fork ? 'Fork in app' : 'Resume in app'}
+            </button>
+          )}
+        </div>
+      )}
+      {!gone && !app && id && onResume && fork && <p className="muted live-fork-note">{FORK_NOTE}</p>}
+      <div className="session-prompts">
+        {lead}
+        {!gone && s.pending && <PendingAnswer key={s.pending.id} sessionId={s.session_id} prompt={s.pending} onEnd={onEnd} />}
+        {!gone &&
+          pending.map((item, i) => (
+            <PendingPrompt key={item.prompt_id ?? `x-${i}`} item={item} sessionId={app.id} onChange={onChange} />
+          ))}
+        {!gone && notice && (
+          <p role="status" className="live-notice">
+            {notice}
+          </p>
         )}
-      </ChatFrame>
+      </div>
+      {gone && (
+        <p role="status" className="chat-line session-gone">
+          This session is no longer active: it left the live list. Go back to sessions to close this panel.
+        </p>
+      )}
+      {!gone && ended && <p className="chat-line">{`The session has ended${app.reason ? `: ${app.reason}` : ''}. Close it to drop its text from this page.`}</p>}
+      {!gone && ended && controls.alertAt('close')}
+      {tabs.length > 1 && (
+        <div className="periods sess-tabs" role="group" aria-label="Session detail">
+          {tabs.map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => setPicked(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="sess-pane" hidden={tab !== 'conversation'}>
+        <ChatLog>
+          {id ? (
+            <Conversation key={id} sessionId={id} working={working} live={!gone && !ended} brain={brain} listIn={agentsIn} onListOpen={() => setPicked('conversation')}>
+              <Shown onShown={setUnread}>{fallback}</Shown>
+            </Conversation>
+          ) : (
+            <ol role="log" aria-label="Conversation" className="session-log" tabIndex={0}>
+              {(app?.items ?? []).length === 0 && <li className="muted">The conversation shows when Claude starts the session.</li>}
+              {(app?.items ?? []).map((item, i) => (
+                <Turn key={item.kind === 'prompt' && item.prompt_id ? `p-${item.prompt_id}` : i} item={item} working={working} />
+              ))}
+              {working && <Working />}
+            </ol>
+          )}
+        </ChatLog>
+        {!gone && <Composer s={s} app={app} onChange={onChange} onOpenSettings={onOpenSettings} showLast={!id || unread} brain={brain} />}
+      </div>
+      {id && <div ref={setAgentsIn} className="sess-pane" hidden={tab !== 'agents'} />}
+      {tabs.some(([k]) => k === 'files') && (
+        <div className="sess-pane" hidden={tab !== 'files'}>
+          {changed.length > 0 ? (
+            <ul className="changed-files">
+              {changed.map((name) => (
+                <li key={name} className="mono">
+                  {name}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{app?.worktree ? 'No changed files yet.' : 'The files this session changed are shown in Changes.'}</p>
+          )}
+          {canChanges && (
+            <button type="button" className="chat-changes" onClick={() => onOpenChanges({ session: id, title })}>
+              Open in Changes
+            </button>
+          )}
+        </div>
+      )}
     </section>
   )
 }

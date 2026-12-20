@@ -8,6 +8,7 @@ import Loading from './Loading.jsx'
 import Empty, { NoProjects } from './Empty.jsx'
 import { Sparkline } from './Widgets.jsx'
 import WorkspaceKit, { workspaceKitPath } from './WorkspaceKit.jsx'
+import { Title } from './Hosted.jsx'
 
 const load = (scope) => getJson(scopedPath('/api/kit', scope))
 const COLUMNS = [
@@ -357,7 +358,7 @@ function Ui({ ui, onOpenWorkspaces }) {
   )
 }
 
-export default function KitView({ scope = NO_SCOPE, period = '7', onOpenWorkspaces, onOpenFirstRun, onClearScope }) {
+export default function KitView({ nested = false, scope = NO_SCOPE, period = '7', onOpenWorkspaces, onOpenFirstRun, onClearScope }) {
   const state = useLoad(() => load(scope), [scope.workspace, scope.account])
   // The by-workspace block (FR-087/088) reads in parallel with the page and never holds it up; the page's period and account, not its workspace filter.
   const byWorkspace = useLoad(() => getJson(workspaceKitPath(period, scope.account)), [period, scope.account])
@@ -365,7 +366,7 @@ export default function KitView({ scope = NO_SCOPE, period = '7', onOpenWorkspac
   const reports = useLoad(() => getJson('/api/kit/reports'), [])
   return (
     <main>
-      <h1>Kit</h1>
+      <Title nested={nested}>Kit</Title>
       {state.status === 'loading' && <Loading label="Loading kit" />}
       {state.status === 'error' && (
         <p role="alert" className="error">

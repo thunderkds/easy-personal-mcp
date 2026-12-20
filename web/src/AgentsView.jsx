@@ -7,6 +7,7 @@ import Loading from './Loading.jsx'
 import { useNotify } from './Toast.jsx'
 import { CopyLine, SignInCommand } from './CopyCommand.jsx'
 import Empty from './Empty.jsx'
+import { Title } from './Hosted.jsx'
 
 // T178 (UX-31): the status-line line that writes the plan-limit snapshot, as in README.md "Plan limits on the Agents page".
 const LIMITS_LINE =
@@ -417,7 +418,7 @@ function NewAccount({ onCreated }) {
   )
 }
 
-export default function AgentsView({ onAccountsChanged }) {
+export default function AgentsView({ nested = false, onAccountsChanged }) {
   const [by, setBy] = useState('account')
   const [version, setVersion] = useState(0)
   const [confirmedIds, setConfirmedIds] = useState([]) // accounts the owner chose in this visit: the reload keeps the ingest hint
@@ -425,7 +426,7 @@ export default function AgentsView({ onAccountsChanged }) {
   const workspaces = ws.status === 'ready' ? ws.data.workspaces : []
   return (
     <main>
-      <h1>Agents</h1>
+      <Title nested={nested}>Agents</Title>
       <p className="muted">Agent accounts found on this machine. Every change to Claude Code is shown before it is written.</p>
       <div className="periods" role="group" aria-label="Group by">
         {[

@@ -6,6 +6,7 @@ import Loading from './Loading.jsx'
 import RepoAddons from './RepoAddons.jsx'
 import { useNotify } from './Toast.jsx'
 import UnassignedRepos, { useUnassigned } from './UnassignedRepos.jsx'
+import { Title } from './Hosted.jsx'
 
 const optional = (promise, fallback) => promise.catch(() => fallback)
 const emptyToNull = (text) => (text.trim() === '' ? null : text.trim())
@@ -677,7 +678,7 @@ function LegacyBanner({ legacy, act }) {
   )
 }
 
-export default function WorkspacesView({ onNewSession, onContinueInApp }) {
+export default function WorkspacesView({ nested = false, onNewSession, onContinueInApp }) {
   const unassigned = useUnassigned() // its own read, started with the page's reads; the page never waits for it
   const [state, reload] = useWorkspaceData()
   const [mode, setMode] = useState(null) // null = cards; 'new'; or { id }
@@ -689,7 +690,7 @@ export default function WorkspacesView({ onNewSession, onContinueInApp }) {
 
   const header = (
     <>
-      <h1>Workspaces</h1>
+      <Title nested={nested}>Workspaces</Title>
       <p className="muted">
         A workspace groups repos and connectors. Secrets go to your OS keychain and are never shown again. Every change is shown before
         it is written.

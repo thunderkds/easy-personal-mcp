@@ -296,8 +296,8 @@ describe('Turn on in Settings over the app (criterion 7)', () => {
     Element.prototype.scrollIntoView = scrolled
     vi.stubGlobal('fetch', vi.fn(fn))
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Live' }))
-    await screen.findByRole('heading', { name: 'Live' })
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Sessions' }))
+    await screen.findByRole('heading', { name: 'Sessions' })
     await waitFor(() => expect(FakeEventSource.instances.length).toBeGreaterThan(0))
     stream().emit('snapshot', snapshot([liveRow(SID, { proc: { busy: true } })]))
     fireEvent.click(document.getElementById(`live-row-${SID}`))
@@ -313,7 +313,8 @@ describe('Turn on in Settings over the app (criterion 7)', () => {
     const fn = fakeFetch({ agentRun: agentRunOn() })
     vi.stubGlobal('fetch', async (url, init = {}) => (new URL(String(url), 'http://127.0.0.1').pathname === '/api/hooks' ? { ok: true, status: 200, json: async () => ({ accounts: [] }) } : fn(url, init)))
     render(<App />)
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Settings' }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Setup' })) // T188: Settings is a tab of Setup
+    fireEvent.click(within(screen.getByRole('group', { name: 'Setup view' })).getByRole('button', { name: 'Settings' }))
     const heading = await screen.findByRole('heading', { name: 'Answer terminal sessions from the app' })
     expect(document.activeElement).not.toBe(heading)
   })

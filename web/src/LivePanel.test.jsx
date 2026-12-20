@@ -96,21 +96,25 @@ describe('Changes (T137, FR-141)', () => {
   it('asks for the session folder\'s changes, named by the panel title', async () => {
     const onOpenChanges = vi.fn()
     await open(withApps(liveServer()), { name: 'the owner name' }, { appSessions: true, onOpenChanges })
-    fireEvent.click(await within(panel()).findByRole('button', { name: 'Changes' }))
+    fireEvent.click(await within(panel()).findByRole('button', { name: 'Changed files' })) // T188: the Changed files tab
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Open in Changes' }))
     expect(onOpenChanges).toHaveBeenCalledWith({ session: SID, title: 'the owner name' })
   })
 
   it('drops the button once the session leaves the list', async () => {
     await open(withApps(liveServer()), {}, { appSessions: true, onOpenChanges: vi.fn() })
-    await within(panel()).findByRole('button', { name: 'Changes' })
+    fireEvent.click(await within(panel()).findByRole('button', { name: 'Changed files' }))
+    await within(panel()).findByRole('button', { name: 'Open in Changes' })
     act(() => stream().emit('snapshot', snapshot([])))
     expect(within(panel()).getByText(/no longer active/)).toBeInTheDocument()
-    expect(within(panel()).queryByRole('button', { name: 'Changes' })).toBeNull()
+    expect(within(panel()).queryByRole('button', { name: 'Open in Changes' })).toBeNull()
+    expect(within(panel()).queryByRole('button', { name: 'Changed files' })).toBeNull()
   })
 
   it('has no button on a server without app sessions', async () => {
     await open(liveServer(), {}, { onOpenChanges: vi.fn() })
-    expect(within(panel()).queryByRole('button', { name: 'Changes' })).toBeNull()
+    expect(within(panel()).queryByRole('button', { name: 'Changed files' })).toBeNull()
+    expect(within(panel()).queryByRole('button', { name: 'Open in Changes' })).toBeNull()
   })
 })
 
@@ -545,14 +549,14 @@ describe('the conversation (AC 2)', () => {
 describe('cards (AC 3)', () => {
   const question = { id: 'p1', kind: 'question', questions: [{ question: 'Which database?', header: 'DB', multi_select: false, options: [{ label: 'Postgres', description: '' }, { label: 'SQLite', description: '' }] }] }
 
-  it('a terminal session\'s card is pinned above the composer, outside the scroll box of the conversation', async () => {
+  it('a terminal session\'s card stands above the detail tabs and the composer, outside the scroll box of the conversation', async () => {
     await open(liveServer({ pages: [page([entryUser('x')])] }), { pending_answer: question, reply_bridge: true, proc: { busy: true } })
     await within(log()).findByText('x')
     const card = within(panel()).getByRole('region', { name: 'Question from a terminal session' })
     expect(log().contains(card)).toBe(false)
     const composer = screen.getByRole('textbox', { name: 'Message to Claude' })
     expect(card.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy() // the card comes first
-    expect(log().compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(card.compareDocumentPosition(log()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy() // T188: the cards stand above the detail tabs, so above the conversation
   })
 
   it('the row of a session with a card says "answer needed" even before it is opened', () => {

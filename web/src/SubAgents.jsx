@@ -156,10 +156,11 @@ function Node({ a, kids, onOpen }) {
  * The conversation of one session: the breadcrumb `main › type › type`, the sub-agents list and the log that is open. `children` is the main thread's fallback
  * (Transcript's). Give it `key={sessionId}`: a new session starts at main (FR-130). The path is `[{id, type}]` from the main thread down.
  * `listIn` (T153, FR-153): the element of Details the sub-agents list is drawn in, null while Details is closed; left out, the list stands above the log.
+ * `onListOpen` (T188): the owner opened a log from the list, which sits in its own tab: the panel shows the log's tab.
  * `working` (FR-152): the session works now. `live`: it is still there, so its sub-agents can run, also while it waits. A past session gives neither.
  * `brain` (T161, FR-157): the session is the live brain chat; only its main log folds Claude's answers to automatic messages.
  */
-export default function Conversation({ sessionId, working = false, live = false, brain = false, listIn, children }) {
+export default function Conversation({ sessionId, working = false, live = false, brain = false, listIn, onListOpen, children }) {
   const [path, setPath] = useState([])
   const list = useAgents(sessionId)
   const owners = useOwners(sessionId, list.agents)
@@ -178,6 +179,7 @@ export default function Conversation({ sessionId, working = false, live = false,
     const chain = [id]
     while (owners.has(chain[0]) && byId.has(owners.get(chain[0])) && !chain.includes(owners.get(chain[0]))) chain.unshift(owners.get(chain[0]))
     setPath(chain.map(entry))
+    onListOpen?.()
   }
   const showTrail = list.status === 'ready' || path.length > 0
   const count = list.total
@@ -187,6 +189,7 @@ export default function Conversation({ sessionId, working = false, live = false,
       {list.status === 'ready' && (
         <section aria-label="Sub-agents" className="agent-list">
           <h3 className="agent-head">{`Sub-agents (${count})`}</h3>
+          {listIn && <p className="muted">{`Log shown: ${['main', ...path.map((p) => p.type)].join(' › ')}`}</p>}
           {list.agents.length === 0 ? (
             <p className="muted">No sub-agents in this session.</p>
           ) : (

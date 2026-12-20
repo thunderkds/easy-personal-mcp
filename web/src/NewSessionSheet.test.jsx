@@ -153,3 +153,22 @@ describe('the Terminal choice (T134)', () => {
     expect(screen.queryByLabelText('First prompt')).toBeNull()
   })
 })
+
+describe('Past\'s Continue folder (T188)', () => {
+  it('{continueProject} opens the Continue form for the stored repo with that folder name', async () => {
+    install()
+    await open({ form: { continueProject: 'company-web' } })
+    expect(screen.getByRole('heading', { name: 'Continue session' })).toBeInTheDocument()
+    expect(screen.getByText('/work/company-web')).toBeInTheDocument()
+  })
+
+  it('a folder name no workspace holds says so and offers Close, not a form', async () => {
+    install()
+    const onCancel = vi.fn()
+    await open({ form: { continueProject: 'nowhere' }, onCancel })
+    expect(screen.getByText(/No stored repo has the folder name nowhere/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('First prompt')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onCancel).toHaveBeenCalled()
+  })
+})

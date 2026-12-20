@@ -11,9 +11,20 @@ export const NO_CLAUDE = 'Claude Code was not found on this machine, so no sessi
 
 const load = () => Promise.all([getAppSessions(), getAgentRun(), getJson('/api/workspaces'), getJson('/api/accounts?by=account'), getTermSessions().catch(() => null)]) // a failing terminal list hides Terminal; Chat still starts (AC 1)
 
+const lastPart = (path) => String(path).split('/').filter(Boolean).pop()
+/** `{workspace, repo}` of the first stored repo whose folder is named `project`, else null. */
+function continueOf(workspaces, project) {
+  for (const w of [...workspaces].sort((x, y) => Number(x.is_orphan) - Number(y.is_orphan))) { // a named workspace before the one of unassigned repos
+    const repo = (w.repos ?? []).find((r) => lastPart(r) === project)
+    if (repo) return { workspace: w.name, repo }
+  }
+  return null
+}
+
 /**
  * `form`: `{workspace}` opens the form on that workspace's first repo (or the first repo), `{resume: {id, project, account, fork}}` opens it for a stored
- * Claude session, `{continueIn: {workspace, repo}}` opens it to continue a repo. `onStarted(id)`, `onCancel()`, `onOpenSettings()`.
+ * Claude session, `{continueIn: {workspace, repo}}` opens it to continue a repo, `{continueProject}` (T188, Past's *Continue folder*) to continue the stored repo
+ * whose folder has that name. `onStarted(id)`, `onCancel()`, `onOpenSettings()`.
  * Give it a `key` that changes for each opening: the form's fields are read once.
  */
 export default function NewSessionSheet({ form, onStarted, onCancel, onOpenSettings }) {
@@ -81,6 +92,13 @@ export default function NewSessionSheet({ form, onStarted, onCancel, onOpenSetti
           {close}
         </>
       )
+    else if (form.continueProject && !continueOf(workspaces.workspaces, form.continueProject))
+      body = (
+        <>
+          <p className="muted">{`No stored repo has the folder name ${form.continueProject}. Add it to a workspace in Workspaces first.`}</p>
+          {close}
+        </>
+      )
     else
       body = (
         <NewSession
@@ -89,7 +107,7 @@ export default function NewSessionSheet({ form, onStarted, onCancel, onOpenSetti
           defaultAccount={agentRun.account ? String(agentRun.account.id) : ''}
           initialWorkspace={form.workspace}
           resume={form.resume}
-          continueIn={form.continueIn}
+          continueIn={form.continueIn ?? (form.continueProject ? continueOf(workspaces.workspaces, form.continueProject) : null)}
           terminal={terms !== null}
           onStarted={onStarted}
           onCancel={onCancel}

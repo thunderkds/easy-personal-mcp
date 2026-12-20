@@ -52,7 +52,8 @@ describe('Changes of a terminal session (T137, FR-141)', () => {
   it('asks for the changes of the session folder, named by the panel title', async () => {
     const onOpenChanges = vi.fn()
     const panel = await openTerm({ session_id: 'abcdef12-3456' }, { onOpenChanges })
-    fireEvent.click(await panel.findByRole('button', { name: 'Changes' }))
+    fireEvent.click(await panel.findByRole('button', { name: 'Changed files' })) // T188: the Changed files tab holds Open in Changes
+    fireEvent.click(panel.getByRole('button', { name: 'Open in Changes' }))
     expect(onOpenChanges).toHaveBeenCalledWith({ session: 'abcdef12-3456', title: 'company · t1' })
   })
 
@@ -70,7 +71,7 @@ describe('Changes of a terminal session (T137, FR-141)', () => {
 
   it('has no button before the session has its Claude id', async () => {
     const panel = await openTerm({ session_id: null }, { onOpenChanges: vi.fn() })
-    expect(panel.queryByRole('button', { name: 'Changes' })).toBeNull()
+    expect(panel.queryByRole('button', { name: 'Changed files' })).toBeNull()
   })
 })
 

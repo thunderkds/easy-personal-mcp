@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AgentsView from './AgentsView.jsx'
 import BoardView from './BoardView.jsx'
@@ -137,6 +137,7 @@ describe('Loading pill (AC7)', () => {
   it('shows the pill while App waits for the scope options (scoped view)', () => {
     hang()
     render(<App />)
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: /^Usage/ })) // T188: the app opens on Today, which is not scoped
     const pills = document.querySelectorAll('.loading-pill')
     expect(pills.length).toBeGreaterThan(0)
     expect(document.querySelector('p[role="status"]:not(.muted)')).toBeNull()

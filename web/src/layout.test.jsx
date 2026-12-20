@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { nav, open, viewIs } from './test/pages.js'
 
 // T176: layout fixes of the UX scan (UX-01, 03, 15, 16, 17, 19). jsdom applies no CSS, so these pin the rules themselves.
 const read = (file) => readFileSync(resolve(process.cwd(), `src/${file}`), 'utf8')

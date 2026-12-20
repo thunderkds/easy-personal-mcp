@@ -88,16 +88,16 @@ describe('the panel header (AC 4)', () => {
     const files = ['src/a.rs', 'README.md']
     install({ sessions: [appSession({ worktree: true, branch: 'easy/20261117-1210-ab12', changed_files: files, folder: '/data/worktrees/x' })] })
     await open()
-    openDetails()
     expect(within(panel()).getByText('Branch', { selector: 'dt' }).nextSibling).toHaveTextContent('easy/20261117-1210-ab12')
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Changed files' })) // T188: the names are in the Changed files tab
     expect(within(panel()).getAllByRole('listitem').map((li) => li.textContent)).toEqual(expect.arrayContaining(files))
   })
 
   it('a worktree with no change shows "none yet"', async () => {
     install({ sessions: [appSession({ worktree: true, branch: 'easy/b', changed_files: [] })] })
     await open()
-    openDetails()
-    expect(within(panel()).getByText('Changed files', { selector: 'dt' }).nextSibling).toHaveTextContent('none yet')
+    fireEvent.click(within(panel()).getByRole('button', { name: 'Changed files' }))
+    expect(within(panel()).getByText('No changed files yet.')).toBeInTheDocument()
   })
 
   it('the state word is a polite status; an ended session gives its reason', async () => {
@@ -618,5 +618,40 @@ describe('what the page never does (FR-115, FR-116)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Interrupt' }))
     await waitFor(() => expect(server.posts('/interrupt')).toHaveLength(1))
     expect(Object.keys(server.posts('/interrupt')[0].body)).toEqual(['confirmed'])
+  })
+})
+
+describe('the detail tabs of the app session panel (T188)', () => {
+  const tabs = () => within(panel()).queryByRole('group', { name: 'Session detail' })
+  const names = () => within(tabs()).getAllByRole('button').map((b) => b.textContent)
+
+  it('a session with no Claude id and no worktree has one tab only, so no tab group; the conversation shows', async () => {
+    install({ sessions: [appSession({})] })
+    await open()
+    expect(tabs()).toBeNull()
+    expect(log()).toBeInTheDocument()
+  })
+
+  it('a session with its Claude id has Conversation and Sub-agents; a worktree adds Changed files with its list', async () => {
+    install({ sessions: [appSession({ session_id: 'abcdef12-3456', worktree: true, branch: 'easy/x', changed_files: ['src/a.rs'] })] })
+    await open()
+    expect(names()).toEqual(['Conversation', 'Sub-agents', 'Changed files'])
+    expect(within(tabs()).getByRole('button', { name: 'Conversation' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(tabs()).getByRole('button', { name: 'Changed files' }))
+    expect(within(panel()).getByText('src/a.rs')).toBeInTheDocument()
+    expect(within(tabs()).getByRole('button', { name: 'Changed files' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('log', { name: 'Conversation' })).toBeNull() // hidden, still mounted
+  })
+
+  it('the facts show account, folder, branch and tokens, tools and cost from the live row', async () => {
+    install({ sessions: [appSession({ session_id: 'abcdef12-3456', worktree: true, branch: 'easy/x', folder: '/data/wt/x' })] })
+    mount()
+    stream().emit('snapshot', snapshot([{ session_id: 'abcdef12-3456', account: 'Claude work', project: 'x', last_ts: new Date().toISOString(), tool_calls: 12, tokens_in: 1500, tokens_out: 500, cost_usd: 1.5 }]))
+    await waitFor(() => expect(document.getElementById('live-row-app:a1')).not.toBeNull())
+    fireEvent.click(document.getElementById('live-row-app:a1'))
+    const dd = (name) => within(panel()).getByText(name, { selector: 'dt' }).nextSibling
+    expect(dd('Folder')).toHaveTextContent('/data/wt/x')
+    expect(dd('Branch')).toHaveTextContent('easy/x')
+    expect(dd('Tokens · tools · cost')).toHaveTextContent('· 12 · $1.50')
   })
 })

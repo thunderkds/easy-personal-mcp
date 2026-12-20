@@ -4,7 +4,7 @@ import SessionPanel from './SessionPanel.jsx'
 import { EFFORTS, MODELS } from './NewSession.jsx'
 import { openDetails } from './test/liveStream.js'
 
-// T126 (FR-131), T153: Model / Mode / Effort pickers in a going app session's message box, and Context in Details. Each change waits for the server, which waits for
+// T126 (FR-131), T153, T188: Model / Mode / Effort pickers in a going app session's controls row, and Context with its facts. Each change waits for the server, which waits for
 // the CLI's answer: on success the box takes the server's view, on a refusal the picker goes back and the CLI's line is shown.
 const view = (over = {}) => ({
   id: 'a1',
@@ -158,5 +158,16 @@ describe('Context (AC 5)', () => {
     expect(box).toHaveTextContent('27,501 of 1,000,000 tokens (3%)')
     expect(box).toHaveTextContent('system prompt')
     expect(box).toHaveTextContent('3,543')
+  })
+
+  it('T188: the numbers come with a meter of the share used, named Context used', async () => {
+    vi.stubGlobal('fetch', server())
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Context' }))
+    const meter = await screen.findByRole('meter', { name: 'Context used' })
+    expect(meter).toHaveAttribute('aria-valuenow', '3')
+    expect(meter).toHaveAttribute('aria-valuemax', '100')
+    expect(meter.firstChild).toHaveStyle({ width: '3%' })
+    expect(meter).not.toHaveAttribute('data-high')
   })
 })

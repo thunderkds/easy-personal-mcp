@@ -387,3 +387,38 @@ describe('Expand (T135, owner 2026-11-23)', () => {
     expect(screen.queryByRole('button', { name: 'Expand' })).toBeNull()
   })
 })
+
+describe('the facts and the tabs (T188)', () => {
+  const live = { name: 'Fix cart', branch: 'fix/cart', tool_calls: 12, tokens_in: 1500, tokens_out: 500, cost: 1.5, unpriced: false }
+  it('names the account, folder, branch and tokens · tools · cost with labels, and shows no tab group without a Claude id', () => {
+    mount({}, { s: live })
+    const meta = document.querySelector('.term-meta')
+    expect(within(meta).getByText('Account')).toBeInTheDocument()
+    expect(within(meta).getByText('Folder')).toBeInTheDocument()
+    expect(within(meta).getByText('Branch').nextSibling).toHaveTextContent('fix/cart')
+    expect(within(meta).getByText('Tokens · tools · cost').nextSibling).toHaveTextContent('· 12 · $1.50')
+    expect(screen.queryByRole('group', { name: 'Session detail' })).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Fix cart' })).toBeInTheDocument()
+  })
+
+  it('a session with its Claude id has Rename and the tabs Terminal and Changed files; Open in Changes calls the handler', () => {
+    const onOpenChanges = vi.fn()
+    mount({ session_id: 'abcdef12-3456' }, { s: live, onOpenChanges, onRenamed: vi.fn() })
+    expect(screen.getByRole('button', { name: 'Rename' })).toBeInTheDocument()
+    const tabs = screen.getByRole('group', { name: 'Session detail' })
+    expect(within(tabs).getAllByRole('button').map((b) => b.textContent)).toEqual(['Terminal', 'Changed files'])
+    expect(within(tabs).getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Changed files' }))
+    expect(screen.queryByRole('group', { name: 'Terminal' })).toBeNull() // hidden, the terminal keeps running
+    expect(document.querySelector('.term-box')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Changes' }))
+    expect(onOpenChanges).toHaveBeenCalledWith({ session: 'abcdef12-3456', title: 'Fix cart' })
+    fireEvent.click(within(tabs).getByRole('button', { name: 'Terminal' }))
+    expect(screen.getByRole('group', { name: 'Terminal' })).toBeInTheDocument()
+  })
+
+  it('the popped window has no Rename', () => {
+    mount({ session_id: 'abcdef12-3456' }, { s: live, onOpenChanges: vi.fn(), onRenamed: vi.fn(), popped: true, onBack: undefined })
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull()
+  })
+})

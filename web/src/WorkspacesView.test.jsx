@@ -106,11 +106,12 @@ describe('cards (AC1)', () => {
     expect(fn.mock.calls.filter(([url]) => String(url).startsWith('/api/repos/addons'))).toEqual([])
   })
 
-  it('replaces the Connectors tab with a Workspaces tab', async () => {
+  it('replaces the Connectors tab with a Workspaces tab under Setup', async () => {
     stub()
     render(<App />)
     expect(screen.queryByRole('button', { name: 'Connectors' })).toBeNull()
-    click(screen.getByRole('button', { name: 'Workspaces' }))
+    click(within(screen.getByRole('navigation', { name: 'Views' })).getByRole('button', { name: 'Setup' }))
+    click(await screen.findByRole('button', { name: 'Workspaces' }))
     expect(await screen.findByRole('heading', { name: 'Workspaces' })).toBeInTheDocument()
     expect(window.location.hash).toBe('#secret-token')
   })

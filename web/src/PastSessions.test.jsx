@@ -416,3 +416,38 @@ describe('a filter change with a past session open (Stage 4 review)', () => {
     expect(box).toHaveFocus()
   })
 })
+
+describe('Account and Model filters, and Continue folder (T188)', () => {
+  it('Account and Model narrow the loaded list; Clear filters resets them; the options are the ones listed', async () => {
+    const server = pastServer({
+      past: () => answer([past(A, { account: 'Claude work', model: 'sonnet' }), past(B, { account: 'Claude home', model: 'opus' }), past('cccccccc-5', { account: 'Claude work', model: 'opus' })]),
+    })
+    await openPast(server)
+    const group = screen.getByRole('group', { name: 'Past filters' })
+    const account = within(group).getByRole('combobox', { name: 'Account' })
+    const model = within(group).getByRole('combobox', { name: 'Model' })
+    expect([...account.options].map((o) => o.value)).toEqual(['', 'Claude home', 'Claude work'])
+    expect([...model.options].map((o) => o.value)).toEqual(['', 'opus', 'sonnet'])
+    fireEvent.change(account, { target: { value: 'Claude work' } })
+    expect(shown()).toEqual(['aaaaaaaa', 'cccccccc'])
+    fireEvent.change(model, { target: { value: 'opus' } })
+    expect(shown()).toEqual(['cccccccc'])
+    expect(server.pasts()).toHaveLength(1) // the route has no such query: nothing more was asked
+    fireEvent.click(within(group).getByRole('button', { name: 'Clear filters' }))
+    expect(shown()).toEqual(['aaaaaaaa', 'bbbbbbbb', 'cccccccc'])
+  })
+
+  it('Continue folder is in the open session\'s panel next to Resume and Fork, and hands the project to Live', async () => {
+    const server = appServer({ sessions: [] })
+    const inner = pastServer({ past: () => answer([past(A, { project: 'company-web' })]) })
+    vi.stubGlobal('fetch', Object.assign(async (url, init) => (String(url).startsWith('/api/app-sessions') || String(url).startsWith('/api/agent-run') || String(url).startsWith('/api/workspaces') || String(url).startsWith('/api/accounts') || String(url).startsWith('/api/term-sessions') ? server(url, init) : inner(url, init)), inner))
+    render(<LiveView appSessions onResumeInApp={vi.fn()} />)
+    stream().emit('snapshot', snapshot([]))
+    fireEvent.click(screen.getByRole('button', { name: 'Past' }))
+    await waitFor(() => expect(rowEl(A)).not.toBeNull())
+    fireEvent.click(rowEl(A))
+    fireEvent.click(await within(panel()).findByRole('button', { name: 'Continue folder' }))
+    expect(await screen.findByRole('heading', { name: 'Continue session' })).toBeInTheDocument()
+    expect(screen.getByText('/work/company-web')).toBeInTheDocument()
+  })
+})

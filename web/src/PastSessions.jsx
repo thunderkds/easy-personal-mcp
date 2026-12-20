@@ -95,7 +95,7 @@ function PastRow({ s, open, onToggle }) {
 }
 
 /** The read-only panel of one past session: facts, Resume / Fork, and its conversation. Esc and Back close it. */
-function PastPanel({ s, onBack, onResume, onRenamed, autoFocus }) {
+function PastPanel({ s, onBack, onResume, onContinue, onRenamed, autoFocus }) {
   const heading = useRef(null)
   useEffect(() => {
     if (autoFocus) heading.current?.focus()
@@ -166,6 +166,11 @@ function PastPanel({ s, onBack, onResume, onRenamed, autoFocus }) {
                 <button type="button" onClick={() => start(true)}>
                   Fork in app
                 </button>
+                {onContinue && s.project && (
+                  <button type="button" onClick={() => onContinue(s.project)}>
+                    Continue folder
+                  </button>
+                )}
               </div>
             )}
           </>
@@ -178,13 +183,17 @@ function PastPanel({ s, onBack, onResume, onRenamed, autoFocus }) {
 /**
  * `filters`: the Live view's `{state, project, kind}`; the project and kind of it apply here (a state is a live thing). `onFilters(patch)` changes them.
  * `onResume({id, project, account, fork})`: start an app session in the app's own flow; none when the server has no app sessions.
- * `framed` (T153): an open session may take the window; not while the New session form needs the page.
+ * `framed` (T153): an open session may take the window; not while the New session form needs the page. The Sessions page leaves it off (T188).
+ * `onContinue(project)` (T188): *Continue folder*, the New session sheet opened to continue the folder of that project.
+ * Account and Model (T188) filter the pages already loaded: the server's route has no such query.
  */
-export default function PastSessions({ filters, onFilters, onResume, framed = true }) {
+export default function PastSessions({ filters, onFilters, onResume, onContinue, framed = true }) {
   const [typed, setTyped] = useState(filters.project)
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [older, setOlder] = useState(false)
+  const [account, setAccount] = useState('')
+  const [model, setModel] = useState('')
   const [openId, setOpenId] = useState(null)
   const [focusPanel, setFocusPanel] = useState(false)
   const [backTo, setBackTo] = useState(null)
@@ -198,6 +207,9 @@ export default function PastSessions({ filters, onFilters, onResume, framed = tr
   const backwards = isDay(from) && isDay(to) && from > to
   const query = { project: filters.project, kind, from: isDay(from) ? from : older ? ALL_TIME_FROM : '', to: isDay(to) ? nextDay(to) : '' }
   const [list, loadMore, rename] = usePast(backwards ? null : query)
+  const accounts = [...new Set(list.sessions.map((x) => x.account).filter(Boolean))].sort()
+  const models = [...new Set(list.sessions.map((x) => x.model).filter(Boolean))].sort()
+  const shown = list.sessions.filter((x) => (account === '' || x.account === account) && (model === '' || x.model === model))
   const listed = openId === null ? null : (list.sessions.find((x) => x.id === openId) ?? null)
   const held = useRef(null) // the open session as last listed: the panel stays up while the next list loads or fails
   if (listed) held.current = listed
@@ -225,12 +237,14 @@ export default function PastSessions({ filters, onFilters, onResume, framed = tr
   }, [])
   const chat = selected !== null && framed
   const [unfolded, setUnfolded] = useState(false) // the filters beside an open chat are folded until asked for
-  const filtered = filters.project !== '' || filters.kind !== '' || from !== '' || to !== '' || older
+  const filtered = filters.project !== '' || filters.kind !== '' || from !== '' || to !== '' || older || account !== '' || model !== ''
   const clear = () => {
     setTyped('')
     setFrom('')
     setTo('')
     setOlder(false)
+    setAccount('')
+    setModel('')
     onFilters({ project: '', kind: '' })
   }
   return (
@@ -251,6 +265,30 @@ export default function PastSessions({ filters, onFilters, onResume, framed = tr
                 {PAST_KINDS.map((k) => (
                   <option key={k} value={k}>
                     {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="board-filter">
+              Account
+              <select value={account} onChange={(e) => setAccount(e.target.value)}>
+                <option value="">All accounts</option>
+                {account !== '' && !accounts.includes(account) && <option value={account}>{account}</option>}
+                {accounts.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="board-filter">
+              Model
+              <select value={model} onChange={(e) => setModel(e.target.value)}>
+                <option value="">All models</option>
+                {model !== '' && !models.includes(model) && <option value={model}>{model}</option>}
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
                   </option>
                 ))}
               </select>
@@ -300,10 +338,10 @@ export default function PastSessions({ filters, onFilters, onResume, framed = tr
               {list.error}
             </p>
           )}
-          {!backwards && list.status === 'ready' && list.sessions.length === 0 && <p className="muted">No past sessions match.</p>}
-          {list.sessions.length > 0 && (
+          {!backwards && list.status === 'ready' && shown.length === 0 && <p className="muted">No past sessions match.</p>}
+          {shown.length > 0 && (
             <ul className="live-list" aria-label="Past sessions, newest first">
-              {list.sessions.map((s) => (
+              {shown.map((s) => (
                 <PastRow key={s.id} s={s} open={s.id === selected?.id} onToggle={onToggle} />
               ))}
             </ul>
@@ -321,7 +359,7 @@ export default function PastSessions({ filters, onFilters, onResume, framed = tr
         </div>
         {selected && (
           <div className="live-panel-col">
-            <PastPanel key={selected.id} s={selected} onBack={() => onToggle(selected.id)} onResume={onResume} onRenamed={rename} autoFocus={focusPanel} />
+            <PastPanel key={selected.id} s={selected} onBack={() => onToggle(selected.id)} onResume={onResume} onContinue={onContinue} onRenamed={rename} autoFocus={focusPanel} />
           </div>
         )}
       </div>

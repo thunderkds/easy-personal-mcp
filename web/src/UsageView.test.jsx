@@ -849,6 +849,21 @@ describe('each part renders when its data arrives (HUN-228, NFR-013)', () => {
     expect(within(region('Messages')).getByText('20')).toBeInTheDocument()
   })
 
+  it('T188: Last 24 hours (the prototype\'s Today) asks the same routes from one day back, against the day before', async () => {
+    const f = fakeFetch()
+    vi.stubGlobal('fetch', f)
+    render(<WithPeriod scope={NONE} />)
+    const group = await screen.findByRole('group', { name: 'Period' })
+    fireEvent.click(within(group).getByRole('button', { name: 'Last 24 hours' }))
+    expect(within(group).getByRole('button', { name: 'Last 24 hours' })).toHaveAttribute('aria-pressed', 'true')
+    const day = Date.now() - 86400000
+    await waitFor(() => {
+      const summaryCall = usageCalls(f).map((c) => new URL(c.url, 'http://x')).find((u) => u.pathname === '/api/usage/summary' && Math.abs(Date.parse(u.searchParams.get('since')) - day) < 120000)
+      expect(summaryCall).toBeTruthy()
+    })
+    expect(await screen.findByText(/Change is against the previous 24 hours\./)).toBeInTheDocument()
+  })
+
   it('AC5: sinceOf rounds down to the whole minute (seconds 00, ms 000)', () => {
     expect(sinceOf(7, Date.parse('2026-11-05T10:20:33.456Z'))).toBe('2026-10-29T10:20:00.000Z')
     expect(sinceOf(30, Date.parse('2026-11-05T10:20:59.999Z'))).toBe('2026-10-06T10:20:00.000Z')
