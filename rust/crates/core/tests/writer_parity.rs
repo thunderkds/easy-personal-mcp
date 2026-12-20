@@ -376,7 +376,7 @@ fn s06_the_synthetic_set_stores_like_python() {
         1000,
         &mut inodes,
     );
-    assert_eq!((added, new_events(run)), (147, 147));
+    assert_eq!((added, new_events(run)), (148, 148));
     assert_eq!(rows(&run["tables_after"], "tool_signals").len(), 9);
     assert_tables(&dir, &inodes, run, "S06");
 }

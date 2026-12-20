@@ -46,6 +46,8 @@ METADATA_TYPES = {
     "mode",
     "permission-mode",
     "bridge-session",
+    # New Claude Code record type (Dec 2026, T190).
+    "call-started",
 }
 TOKEN_FIELDS = (
     "input_tokens",

@@ -21,7 +21,7 @@ use crate::writer::{Event, Line};
 use std::io::{self, BufRead};
 
 /// `METADATA_TYPES`: known lines without `version`/`cwd`; only type, version, time and session are kept.
-const METADATA_TYPES: [&str; 19] = [
+const METADATA_TYPES: [&str; 20] = [
     "agent-name",
     "custom-title",
     "last-prompt",
@@ -41,6 +41,8 @@ const METADATA_TYPES: [&str; 19] = [
     "mode",
     "permission-mode",
     "bridge-session",
+    // New Claude Code record type (Dec 2026, T190).
+    "call-started",
 ];
 /// `VERSIONED_TYPES`.
 const VERSIONED_TYPES: [&str; 4] = ["user", "assistant", "attachment", "system"];
