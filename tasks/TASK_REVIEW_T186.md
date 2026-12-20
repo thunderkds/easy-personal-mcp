@@ -68,8 +68,24 @@ Not done: merge (yours); <auto verify: running (T182) | auto verify: <result> | 
 > **before any implementation commit exists**; if it does not (docs, templates, skill-instruction
 > text), BEFORE is the **verbatim prior content** of what changed — a quoted excerpt, not a command.
 
-**BEFORE**: [pasted timestamped command output showing the thing absent/failing, captured before the
-first implementation commit] OR [verbatim excerpt of the prior content, for non-executable changes]
+**BEFORE**: captured on the T185 base (`05bd484e`, branch `T186`) before the first T186 commit, by the implementer:
+
+```
+2026-12-20T03:11:55Z
+$ git rev-parse --short HEAD
+05bd484e
+$ grep -n "brain/settings\|repo_add\|mcp_install\|\"timer\"\|Loop runs as code\|Set up the brain folder" rust/crates/app/src/api.rs rust/crates/app/src/brain_routes.rs rust/crates/core/src/brain.rs web/src/BrainView.jsx web/src/api.js
+exit 1   (no match: no settings route, no settings acts, no timer switch, no set-up button)
+
+2026-12-20T03:12:00Z
+$ cd rust && cargo test -p easy-personal-app brain_routes          (the guide's Verification Command, as written)
+error: package ID specification `easy-personal-app` did not match any packages
+help: a package with a similar name exists: `easy-personal-rs`
+
+2026-12-20T03:12:01Z
+$ cd rust && cargo test -p easy-personal-rs brain_routes           (the app package's real name)
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 549 filtered out; finished in 6.04s
+```
 
 **AFTER**: [same command, post-change] OR [verbatim excerpt of the new content]
 
