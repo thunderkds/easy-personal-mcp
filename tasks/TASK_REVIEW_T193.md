@@ -69,12 +69,12 @@ Checked, no finding: storage read/write wrapped in try/catch (`App.jsx:127-142`)
 
 | Check | Verdict | Evidence |
 |-------|---------|----------|
-| Labs off, Today names no hidden page: tiles | pass | tiles gated `TodayView.jsx:148-170`; test asserts the tile list is exactly Usage, Setup |
-| status line | pass | `brain` is null with Labs off (`:75`), so no "brain on" in the line (`:92`) |
+| Labs off, Today names no hidden page: tiles | pass | tiles gated `TodayView.jsx:148-171`; test asserts the tile list is exactly Usage, Setup |
+| status line | pass | `brain` is null with Labs off (`:75`), so no "brain on" in the line (`:90-96`) |
 | brain block and "Answer the brain" | pass | `brainAsks` is 0, so neither the brain block nor `need` counts it |
 | scope note | pass | `App.jsx:469` "Filters Usage." |
-| First card text and Setup tile text | pass | `TodayView.jsx:113`, `:168` |
-| Waiting-session row stays and opens Sessions | pass | `onOpenSession(top.session_id)` unchanged (`:127`); test clicks "Open session →" and expects `onOpenSession('w1')` |
+| First card text and Setup tile text | pass | `TodayView.jsx:113`, `:173` |
+| Waiting-session row stays and opens Sessions | pass | `onOpenSession(top.session_id)` unchanged (`:122`); test clicks "Open session →" and expects `onOpenSession('w1')` |
 | Labs on unchanged | pass | Old text and tiles restored verbatim in the `labs` branches; old Today tests (default `labs=true`) pass untouched |
 | Default `labs = true` right? | pass | Only caller (`App.jsx:413`) passes the real value, so the default never applies in the app; true keeps every pre-T193 test and any bare caller showing the full page (the safe failure mode: extra links, not a missing one). Comment at `TodayView.jsx:64` states it |
 
@@ -84,4 +84,4 @@ Checked, no finding: storage read/write wrapped in try/catch (`App.jsx:127-142`)
 
 **P3-2 — Today still fetches `/api/brain` with Labs off (`web/src/TodayView.jsx:74`).** `useLoad(() => getJson('/api/brain'))` runs regardless; only the use of the result is gated. Harmless (read only, ignored), and `onBrain(null)` clears the sidebar badge, but an unused read of the brain folder happens on every Today load. Optional: skip the load when `labs` is false.
 
-Checked, no finding: with Labs off and two or more waiting sessions, "N more need you →" still shows and opens Sessions (`:121-125`), which keeps the "waiting row opens Sessions" rule and names no page; untested but the same `go('sessions')` path. Review 1's P3-2 (rail tab order) is now pinned by `Labs.test.jsx` AC1 (`getAllByRole('button')` length 3 plus the names). P3-4 (stale wording) is fixed at all three places. P2-1 is resolved.
+Checked, no finding: with Labs off and two or more waiting sessions, "N more need you →" still shows and opens Sessions (`:138-142`), which keeps the "waiting row opens Sessions" rule and names no page; untested but the same `go('sessions')` path. Review 1's P3-2 (rail tab order) is now pinned by `Labs.test.jsx` AC1 (`getAllByRole('button')` length 3 plus the names). P3-4 (stale wording) is fixed at all three places. P2-1 is resolved.
