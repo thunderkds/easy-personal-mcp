@@ -146,7 +146,7 @@ impl Claude for SystemClaude {
 }
 
 /// Reads stdout (capped) and stderr (dropped) on two threads, waits up to `timeout`, kills on timeout.
-fn finish(mut child: Child, timeout: Duration) -> Ran {
+pub(crate) fn finish(mut child: Child, timeout: Duration) -> Ran {
     let (tx, rx) = mpsc::channel();
     if let Some(mut out) = child.stdout.take() {
         std::thread::spawn(move || {
