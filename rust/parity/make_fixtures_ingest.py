@@ -33,12 +33,12 @@ VERSION = "2.1.400"
 ABSENT = "/nonexistent-ingest-oracle/app"  # an absolute cwd that exists on no machine: no git call
 OMIT = object()  # a key left out of the record
 
-# Copied from `src/easy_personal/sources/claude_code.py` METADATA_TYPES (2026-11-11); gen_ingest.py checks it still matches.
+# Copied from `src/easy_personal/sources/claude_code.py` METADATA_TYPES (2026-12-20); gen_ingest.py checks it still matches.
 METADATA_TYPES = (
     "agent-name", "custom-title", "last-prompt", "atis-latch", "queue-operation", "cost-state",
     "file-history-snapshot", "file-history-delta", "artifact-comment-monitor", "artifact-autoreact-ledger",
     "frame-link", "api-request", "api-request-blob", "api-request-shape", "tools-used", "ai-title", "mode",
-    "permission-mode", "bridge-session",
+    "permission-mode", "bridge-session", "call-started",
 )  # fmt: skip
 
 

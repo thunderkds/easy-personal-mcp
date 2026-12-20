@@ -1034,45 +1034,51 @@
     },
     {
       "byte_offset": 2579,
-      "case": "versioned type system",
+      "case": "metadata type call-started",
       "file": "synthetic/types/all.jsonl",
       "line": 20
     },
     {
-      "byte_offset": 2847,
-      "case": "versioned type attachment",
+      "byte_offset": 2713,
+      "case": "versioned type system",
       "file": "synthetic/types/all.jsonl",
       "line": 21
     },
     {
-      "byte_offset": 3131,
-      "case": "unknown type",
+      "byte_offset": 2981,
+      "case": "versioned type attachment",
       "file": "synthetic/types/all.jsonl",
       "line": 22
     },
     {
-      "byte_offset": 3386,
-      "case": "type missing",
+      "byte_offset": 3265,
+      "case": "unknown type",
       "file": "synthetic/types/all.jsonl",
       "line": 23
     },
     {
-      "byte_offset": 3617,
-      "case": "type a number",
+      "byte_offset": 3520,
+      "case": "type missing",
       "file": "synthetic/types/all.jsonl",
       "line": 24
     },
     {
-      "byte_offset": 3857,
-      "case": "type empty string",
+      "byte_offset": 3751,
+      "case": "type a number",
       "file": "synthetic/types/all.jsonl",
       "line": 25
     },
     {
-      "byte_offset": 4098,
-      "case": "metadata type without sessionId or timestamp",
+      "byte_offset": 3991,
+      "case": "type empty string",
       "file": "synthetic/types/all.jsonl",
       "line": 26
+    },
+    {
+      "byte_offset": 4232,
+      "case": "metadata type without sessionId or timestamp",
+      "file": "synthetic/types/all.jsonl",
+      "line": 27
     },
     {
       "byte_offset": 0,

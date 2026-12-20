@@ -297,6 +297,22 @@ fn bash_word_never_panics_on_any_bytes() {
     assert_eq!(bash_word(b"   "), None);
 }
 
+/// T190: `call-started` (Claude Code, Dec 2026) is a known metadata line: not abstained, only type, version, time and
+/// session kept. A type that is not on the list stays abstained.
+#[test]
+fn call_started_is_metadata_and_unknown_type_abstains() {
+    let line = r#"{"type":"call-started","sessionId":"s1","timestamp":"2026-12-20T00:00:00.000Z","uuid":"u1"}"#;
+    let e = event(line);
+    assert!(!e.abstained);
+    assert_eq!(e.record_type.as_deref(), Some("call-started"));
+    assert_eq!(e.session_id.as_deref(), Some("s1"));
+    assert_eq!(e.ts_utc.as_deref(), Some("2026-12-20T00:00:00.000000Z"));
+    assert!(e.version.is_none() && e.project_path.is_none() && e.message_id.is_none());
+    assert!(e.signals.is_empty() && e.tool_names.is_none() && e.model.is_none());
+    let unknown = event(&line.replace("call-started", "made-up-type"));
+    assert!(unknown.abstained);
+}
+
 // ---- criterion 10: privacy ----
 
 /// Compile-level guard: adding a field to `Event` breaks this destructuring, which forces a look at what the new

@@ -206,6 +206,24 @@ def test_unknown_type_beside_2_1_316_types_still_abstained(conn, tmp_path, fixtu
     assert metrics.usage_summary(conn)["abstained"] == {"total": 1, "by_version": {"2.1.316": 1}}
 
 
+def test_call_started_is_metadata_and_unknown_type_still_abstains(conn, tmp_path):
+    root = tmp_path / "projects"
+    root.mkdir()
+    known = {"type": "call-started", "sessionId": "s1", "timestamp": "2026-12-20T00:00:00.000Z", "uuid": "u1"}
+    unknown = {**known, "type": "made-up-type"}
+    (root / "s.jsonl").write_text(json.dumps(known) + "\n" + json.dumps(unknown) + "\n")
+    claude_code.ingest(conn, root)
+    assert _types(conn, 0) == {"call-started"}
+    assert _types(conn, 1) == {"made-up-type"}
+    cols = [c for c in store.EVENT_COLUMNS if c != "abstained"]
+    row = conn.execute(
+        f"SELECT {', '.join(cols)} FROM events WHERE record_type = 'call-started'"
+    ).fetchone()
+    filled = {c for c, v in zip(cols, row) if v is not None}
+    assert filled <= {"record_type", "session_id", "ts_utc", "version"}
+    assert "u1" not in "\n".join(conn.iterdump())
+
+
 def test_unknown_types_abstained_per_version(conn, fixtures_root):
     claude_code.ingest(conn, fixtures_root)
     assert _types(conn, 1) == {"future-record-type-xyz", "another-unknown-type"}

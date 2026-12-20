@@ -35,11 +35,11 @@
     "S03_line_appended.json": "fd0bcfb404c22b63e21d4549cb2da8d339117a413d9010000f21a2e823e75f11",
     "S04_offsets_reset_backfill.json": "103209cee25a6b54a30ed06be127c6eeed9b1fa102d5de3159fa44a3c589dcb3",
     "S05_truncated_then_completed.json": "da8c8e2a5f8e3856158bf0eb1bad271990d141f8d6bf8b23cda98c3327614140",
-    "S06_cold_synthetic.json": "c20946ea7f89023d5b426f8f1222e3bbc1e7cdf41cd53247e03146c6812ae666",
+    "S06_cold_synthetic.json": "744e0c41ebd4dc21756d126cdcbccfcba0e91858b0e3dde03e00870b6d74592f",
     "S06a_crash_deep_nesting.json": "a06f1e6970ed4205a36ec673974d5930e8a589c0af26972d225b596d94c52c91",
-    "S06b_crash_int_beyond_int64.json": "76eb07714a96ad0aff4cd55ead9078b3471c27f276d219d3ef07d9dbee2b117e",
-    "S06c_crash_directory_named_jsonl.json": "6027a2175a5f4641fd86313bbec7e8916e141677b62da1b72a30118d59db3838",
-    "S06d_crash_unhashable_type.json": "af5847a6b0547392173bd221483ecff253476a61aedaf4103258c94fc352fc89",
+    "S06b_crash_int_beyond_int64.json": "056e038ad0f4f65f081ee2bdc51807fed64d73bdfdea5a1ddd486a37430ae2fa",
+    "S06c_crash_directory_named_jsonl.json": "c65f543170b4e7fbd705a721fd6106298b05b077ba2a969d831a643ace9fd953",
+    "S06d_crash_unhashable_type.json": "01312d488894372a854ab2c7edeaaecae67186a7a7c90951b7d4c01309b177de",
     "S07_two_accounts.json": "1f3d78dd97110f280bc5a806ecd4d866412f46c34152ed58f7ee6f5dc24b1394",
     "S08a_retention_36500.json": "5d1174dd006b95c547f3118baea953f8d9a23e6cd4e0304fcaf064712ab17873",
     "S08b_retention_1.json": "f4cd98a505e628b6e5975fe3aa0b1fe7ed6dd4356ce0c789d47335b8925a9fd6",
@@ -47,7 +47,7 @@
     "S09_lock_busy.json": "73c37d5aa11518af452130cb327f26c8a920e6a4b0b51102826e29f71f0a76ac",
     "S10a_source_override_default_account.json": "96dc1f1e5d45cca9f060e662114900af00df29667d78f3d80ad0a4d326012660",
     "S10b_source_override_no_account.json": "56fc3be33a66a4fd9d8bf79547ed6d1325241c102ba0a8428b6f6bb4779da496",
-    "S11_store_newer_v12.json": "2f83d0bb163ea1c627cb54673379570a6763ab4c29bf15c8789ddd6dbc7883fe",
+    "S11_store_newer_v12.json": "1a6ed1f4f6dec7a4b2ec3d375586e3c6a36d1a17f7eaaaa305f28729968a1191",
     "S12_store_older_v10.json": "5baf9d32955440d38d9160a0946543bf8f3bb67d930bacb2be73b2158c3b189c",
     "S13_file_replaced_new_inode.json": "e89bdf9b92e0fa4fc29df165c754387852abeb0c061070ec3455ef8089dafdf8",
     "S14_file_deleted.json": "f95e23b5390ab0afa8b2a8e053f7a88c2f9b07be249a88d826514be97c5b207c",
@@ -55,7 +55,7 @@
     "schema-v11.sql": "93a0ada27b0ae14b241ea0dd242306dd03cfbbde9ca32fd660e0bb8939d35448"
   },
   "fixtures_sha256": {
-    "rust/parity/ingest/fixtures": "6b5fbf6f984b097b234a61e13cd3c9039a6d27d3ee835fc73bc0daa50d10e5c3",
+    "rust/parity/ingest/fixtures": "7cb2a381865185d0502e871d4d666807d47be630a7a1f1b4bab2d8c240a5afe5",
     "tests/fixtures/claude_code": "17db3883b36ea9f0c7ae0fb4088b422e5a08d482ef711f9ecd74d16dab584f4a"
   },
   "generator": "rust/parity/gen_ingest.py",
