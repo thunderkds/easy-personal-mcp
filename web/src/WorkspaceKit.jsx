@@ -276,7 +276,7 @@ export default function WorkspaceKit({ state, selected = '', period = '7', repor
         Kit by workspace {count !== null && <span className="count">{`(${count})`}</span>}
       </h2>
       <p className="muted">
-        {`Newest verifier score per repo, and easy-ui use ${days === null ? 'over all time' : `in the last ${days} days`} (the period is set on Usage).`}
+        {`Newest verifier score per repo, and easy-ui use ${days === null ? 'over all time' : (days === 1 ? 'in the last 24 hours' : `in the last ${days} days`)} (the period is set on Usage).`}
       </p>
       <Body state={state} selected={selected} reports={reports} onOpenWorkspaces={onOpenWorkspaces} />
     </section>

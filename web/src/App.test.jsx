@@ -54,6 +54,16 @@ it('the Usage period is app-wide: the other Usage tabs follow it, and it survive
   expect(periods().getByRole('button', { name: 'Last 7 days' })).toHaveAttribute('aria-pressed', 'false')
 })
 
+it('Usage › Overview with no plan limits gives the next step and opens Setup › Accounts (T178 P1-1, kept by T188 review P2-1)', async () => {
+  vi.stubGlobal('fetch', fakeFetch({ accounts: { by: 'account', accounts: [] } }))
+  render(<App />)
+  open('Usage')
+  const card = (await screen.findByRole('heading', { name: 'Plan limits' })).closest('section')
+  const line = await within(card).findByText(/Add the status-line line on Agents\./)
+  fireEvent.click(within(line).getByRole('button', { name: 'Open Agents' }))
+  viewIs('Agents')
+})
+
 it('lists the six pages in the sidebar and marks only the active one (T188)', () => {
   vi.stubGlobal('fetch', fakeFetch({ firstRun: { steps: firstRun.steps.map((s) => ({ ...s, done: true })) } }))
   render(<App />)

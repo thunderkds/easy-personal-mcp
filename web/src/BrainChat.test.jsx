@@ -323,7 +323,7 @@ describe('T187: the chat is one timeline by time', () => {
 
   it('an open question stands in the timeline and its card with the options stands in Asks you', async () => {
     await show(brain({ questions: asked(question({ since: minutesAgo(1) })) }))
-    expect(item('question Q7')).toHaveTextContent('Answer it below')
+    expect(item('question Q7')).toHaveTextContent('Answer it in Asks you')
     expect(within(item('question Q7')).queryAllByRole('button')).toEqual([])
     expect(within(document.querySelector('.brain-right')).getByRole('listitem', { name: /^Q7 / })).toBeInTheDocument()
   })

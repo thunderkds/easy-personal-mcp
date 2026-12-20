@@ -408,7 +408,7 @@ function QuestionTurn({ q }) {
           <Message kind="assistant" label={`Question ${q.id}:`} text={q.question} />
         </ol>
       )}
-      {!q.hidden && q.state === 'open' && <p className="brain-request-wait">Answer it below.</p>}
+      {!q.hidden && q.state === 'open' && <p className="brain-request-wait">Answer it in Asks you.</p>}
     </li>
   )
 }

@@ -108,7 +108,9 @@ cd web && npx vitest run && npm run build
 ## Demonstration
 
 BEFORE: 15 views in five collapsible groups, a right rail; opens on Usage. Real app (T187 build = main at `18f14cb1`, temp HOME, made-up transcripts and brain files, fake `easy-brain`, `PATH=/usr/bin:/bin`): `docs/design/redesign-v2/shots/before-{usage,live,brain,kit}-{375,1280}.png`; no horizontal scroll at either width.
-AFTER / DELTA / WITNESS: filled at Stage 4 with the screenshot paths.
+AFTER: six pages in the sidebar (Today, Sessions, Brain, Usage, Kit, Setup) with tabs, the *usage now* box with the account picker, no rail; opens on Today. Same rig, T188 build: `docs/design/redesign-v2/shots/after-<page>[-<tab>]-{375,1280}.png`, 19 screens per width (every page and tab, Sessions › Past, the Brain `/` list, the first-open prompt), scrollWidth = clientWidth on every shot.
+DELTA: 15 views + rail → 6 pages + tabs + sidebar widget; every Coverage row in its named home; periods gain Last 24 hours; no server or API change (`git diff main -- src rust` empty but the built static folder).
+WITNESS: the fresh-context Reviewer: T188 read 16 of the shots and traced 48 of 64 Coverage rows to code (`tasks/TASK_REVIEW_T188.md`); full suite 70 files / 2549 tests.
 
 ---
 

@@ -319,14 +319,22 @@ function Outliers({ data }) {
 }
 
 /** Plan limits (T188): every confirmed account's 5 h and 7 d bars, and the 24 h history of the same accounts beneath them. */
-function PlanLimitsCard({ refresh, history, now }) {
+function PlanLimitsCard({ refresh, history, now, onOpenAgents }) {
   const { state, accounts } = usePlanAccounts(refresh)
   return (
     <section className="card" aria-labelledby="h-plan-limits">
       <h2 id="h-plan-limits">Plan limits</h2>
       {state.status === 'loading' && <p role="status" className="muted">Loading</p>}
       {state.status === 'error' && <p className="muted">no data</p>}
-      {state.status === 'ready' && (accounts.length === 0 ? <p className="muted">{NO_LIMITS}</p> : <LimitList accounts={accounts} />)}
+      {state.status === 'ready' &&
+        (accounts.length === 0 ? (
+          // T178 P1-1, kept by T188 (review P2-1): with no limits, the next step and its button, as Watch had them
+          <Empty action="Open Agents" onAction={onOpenAgents}>
+            {NO_LIMITS} Add the status-line line on Agents.
+          </Empty>
+        ) : (
+          <LimitList accounts={accounts} />
+        ))}
       <p className="muted">Bars turn amber at 70%, red at 90%.</p>
       {history.status === 'error' && <p className="muted">The 24 h history could not be read.</p>}
       {history.status === 'ready' && history.data.accounts.length > 0 && (
@@ -354,7 +362,7 @@ function MachineCard({ machine, now }) {
 }
 
 /** Usage › Overview: key figures, plan limits, this machine, tokens by day, totals. */
-function Overview({ summary, day, previous, period, refresh }) {
+function Overview({ summary, day, previous, period, refresh, onOpenAgents }) {
   const machine = useWatched('/api/machine')
   const history = useWatched('/api/limits/history')
   const now = newestSample(machine.data, history.data)
@@ -363,7 +371,7 @@ function Overview({ summary, day, previous, period, refresh }) {
       <Part label="key figures" reads={[summary, day]}>
         {(s, d) => <Widgets summary={s} day={d} previousRead={previous} period={period} />}
       </Part>
-      <PlanLimitsCard refresh={refresh} history={history} now={now} />
+      <PlanLimitsCard refresh={refresh} history={history} now={now} onOpenAgents={onOpenAgents} />
       <MachineCard machine={machine} now={now} />
       <Part label="tokens by day" reads={[day]}>{(d) => <Breakdown by="day" data={d} title="Tokens by day" />}</Part>
       <Part label="totals" reads={[summary, day]}>{(s, d) => <Totals summary={s} total={d.total} />}</Part>
@@ -452,7 +460,7 @@ export default function UsageView({ nested = false, section = 'all', scope = NO_
       {nothingYet ? (
         <Loading label="Loading usage" />
       ) : section === 'overview' ? (
-        <Overview summary={summary} day={day} previous={previous} period={chosen} refresh={options} />
+        <Overview summary={summary} day={day} previous={previous} period={chosen} refresh={options} onOpenAgents={onOpenAgents} />
       ) : section === 'breakdown' ? (
         <Breakdowns day={day} model={model} project={project} tool={tool} />
       ) : section === 'sessions' ? (
