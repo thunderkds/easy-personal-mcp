@@ -376,6 +376,124 @@ pub enum AccountAction {
 
 // ---- ping, usage, outliers, kit-findings ----
 
+/// `adoption` (T194, FR-165): sessions per week (weeks start Monday, UTC) and how many of them called an
+/// easy-personal MCP tool, newest week first, so the owner can see whether the findings reach Claude. Opens the store
+/// read-only and writes nothing.
+pub fn adoption(weeks: u32, json: bool) -> ExitCode {
+    let run = open_read().and_then(|conn| {
+        adoption_weeks(&conn, now_micros() / 1_000_000, weeks)
+            .map_err(|e| Stop::failed(1, format!("cannot read the store: {e}")))
+    });
+    finish(run.and_then(|weeks| {
+        if json {
+            put_json(&serde_json::json!({ "weeks": weeks.iter().map(AdoptionWeek::json).collect::<Vec<_>>() }))
+        } else {
+            put_lines(&weeks.iter().map(AdoptionWeek::line).collect::<Vec<_>>())
+        }
+    }))
+}
+
+/// The tool prefix of the easy-personal MCP server (not `mcp__easy-personal-app__`, the app session's own server).
+const EASY_PERSONAL_TOOL: &str = "mcp__easy-personal__";
+
+/// One week of [`adoption_weeks`].
+#[derive(Debug, PartialEq)]
+pub(crate) struct AdoptionWeek {
+    /// The Monday, `YYYY-MM-DD`.
+    pub week: String,
+    pub sessions: usize,
+    pub used: usize,
+    /// Calls per easy-personal tool (the name after the prefix).
+    pub tools: std::collections::BTreeMap<String, i64>,
+}
+
+impl AdoptionWeek {
+    fn share(&self) -> f64 {
+        if self.sessions == 0 {
+            0.0
+        } else {
+            self.used as f64 * 100.0 / self.sessions as f64
+        }
+    }
+    fn line(&self) -> String {
+        format!(
+            "{}  {} sessions  {} used easy-personal ({:.1} %)",
+            self.week,
+            self.sessions,
+            self.used,
+            self.share()
+        )
+    }
+    fn json(&self) -> Value {
+        serde_json::json!({ "week": self.week, "sessions": self.sessions, "used": self.used,
+                            "share": (self.share() * 10.0).round() / 10.0, "tools": self.tools })
+    }
+}
+
+/// The last `weeks` weeks up to `now` (seconds since the epoch), newest first; a week with no session is listed with 0.
+pub(crate) fn adoption_weeks(
+    conn: &Connection,
+    now: i64,
+    weeks: u32,
+) -> rusqlite::Result<Vec<AdoptionWeek>> {
+    use std::collections::{BTreeMap, HashMap};
+    let monday = |back: u32| -> rusqlite::Result<String> {
+        conn.query_row(
+            "SELECT date(?1, 'unixepoch', 'weekday 0', '-6 days', ?2)",
+            rusqlite::params![now, format!("-{} days", 7 * back)],
+            |r| r.get(0),
+        )
+    };
+    let mut out: Vec<AdoptionWeek> = Vec::new();
+    for back in 0..weeks {
+        out.push(AdoptionWeek {
+            week: monday(back)?,
+            sessions: 0,
+            used: 0,
+            tools: BTreeMap::new(),
+        });
+    }
+    let first = monday(weeks - 1)?;
+    let mut stmt = conn.prepare(
+        "SELECT date(substr(ts_utc, 1, 19), 'weekday 0', '-6 days'), session_id, tool_names FROM events \
+         WHERE ts_utc >= ?1 AND ts_utc < datetime(?2, 'unixepoch', '+1 day') AND session_id IS NOT NULL",
+    )?;
+    let mut seen: HashMap<String, (HashSet<String>, HashSet<String>)> = HashMap::new();
+    let mut calls: HashMap<String, BTreeMap<String, i64>> = HashMap::new();
+    let rows = stmt.query_map(rusqlite::params![first, now], |r| {
+        Ok((
+            r.get::<_, Option<String>>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    })?;
+    for row in rows {
+        let (Some(week), session, tools) = row? else {
+            continue;
+        };
+        let (all, used) = seen.entry(week.clone()).or_default();
+        all.insert(session.clone());
+        for tool in tools.as_deref().unwrap_or("").split(',') {
+            if let Some(name) = tool.strip_prefix(EASY_PERSONAL_TOOL) {
+                used.insert(session.clone());
+                *calls
+                    .entry(week.clone())
+                    .or_default()
+                    .entry(name.to_string())
+                    .or_default() += 1;
+            }
+        }
+    }
+    for w in &mut out {
+        if let Some((all, used)) = seen.get(&w.week) {
+            w.sessions = all.len();
+            w.used = used.len();
+        }
+        w.tools = calls.remove(&w.week).unwrap_or_default();
+    }
+    Ok(out)
+}
+
 pub fn ping() -> ExitCode {
     finish(put(&format!("{}\n", mcp::PING_TEXT)))
 }
@@ -1065,6 +1183,93 @@ fn py_float(x: f64) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// T194: a store with the three columns `adoption` reads.
+    fn adoption_store(rows: &[(&str, &str, Option<&str>)]) -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE events (ts_utc TEXT, session_id TEXT, tool_names TEXT)")
+            .unwrap();
+        for (ts, s, tools) in rows {
+            conn.execute(
+                "INSERT INTO events VALUES (?1, ?2, ?3)",
+                rusqlite::params![ts, s, tools],
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    /// 2026-12-20T13:00:00Z, a Sunday: this week starts Monday 2026-12-14.
+    const SUNDAY: i64 = 1_797_771_600;
+
+    /// T194 AC 1, 2: three sessions this week, one of them calling easy-personal twice; the app session's own server and
+    /// a tool that only contains the name do not count; an empty week before it is listed with 0.
+    #[test]
+    fn adoption_counts_sessions_per_week() {
+        let conn = adoption_store(&[
+            (
+                "2026-12-14T00:00:01.000000Z",
+                "a",
+                Some("Bash,mcp__easy-personal__warnings"),
+            ),
+            (
+                "2026-12-15T10:00:00.000000Z",
+                "a",
+                Some("mcp__easy-personal__warnings"),
+            ),
+            (
+                "2026-12-16T10:00:00.000000Z",
+                "b",
+                Some("mcp__easy-personal-app__permission_prompt"),
+            ),
+            (
+                "2026-12-20T12:59:00.000000Z",
+                "c",
+                Some("Read,x_mcp__easy-personal__ping"),
+            ),
+            ("2026-12-20T12:59:30.000000Z", "c", None),
+            (
+                "2026-12-01T10:00:00.000000Z",
+                "old",
+                Some("mcp__easy-personal__plan"),
+            ),
+        ]);
+        let weeks = adoption_weeks(&conn, SUNDAY, 2).unwrap();
+        assert_eq!(weeks.len(), 2);
+        assert_eq!(
+            weeks[0].line(),
+            "2026-12-14  3 sessions  1 used easy-personal (33.3 %)"
+        );
+        assert_eq!(
+            weeks[1].line(),
+            "2026-12-07  0 sessions  0 used easy-personal (0.0 %)"
+        );
+        assert_eq!(
+            weeks[0].json(),
+            json!({"week": "2026-12-14", "sessions": 3, "used": 1, "share": 33.3, "tools": {"warnings": 2}})
+        );
+        let four = adoption_weeks(&conn, SUNDAY, 4).unwrap();
+        assert_eq!(four[2].week, "2026-11-30");
+        assert_eq!(
+            (four[2].sessions, four[2].used),
+            (1, 1),
+            "the week of 2026-12-01"
+        );
+    }
+
+    /// T194: a row with no time or no session is skipped, not counted.
+    #[test]
+    fn adoption_skips_rows_without_time_or_session() {
+        let conn = adoption_store(&[("2026-12-15T10:00:00Z", "a", None)]);
+        conn.execute("INSERT INTO events VALUES (NULL, 'b', NULL)", [])
+            .unwrap();
+        conn.execute(
+            "INSERT INTO events VALUES ('2026-12-15T10:00:00Z', NULL, NULL)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(adoption_weeks(&conn, SUNDAY, 1).unwrap()[0].sessions, 1);
+    }
 
     /// Expected texts are `json.dumps(value, indent=2, sort_keys=True)` of Python 3.13 for the same value.
     #[test]

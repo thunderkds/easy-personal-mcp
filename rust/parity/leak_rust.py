@@ -2803,6 +2803,8 @@ CLI_CALLS: list[tuple[int, list[str]]] = [
     # starts nothing. `now` with the setting on would start a real Claude Code run: never listed here.
     (0, ["agent-run", "status"]), (0, ["agent-run", "on"]), (0, ["agent-run", "status"]), (0, ["agent-run", "off"]),
     (1, ["agent-run", "now", "--workspace", "{key}"]), (2, ["agent-run", "nope"]),  # clap echoes an unknown subcommand's name
+    # T194: read-only weekly counts; a bad --weeks gets `0`, not the key, because clap echoes a refused value
+    (0, ["adoption"]), (0, ["adoption", "--json"]), (0, ["adoption", "--weeks", "520"]), (2, ["adoption", "--weeks", "0"]),
 ]
 # Subcommands that are not in CLI_CALLS and are driven elsewhere in this file (or by their own task's check).
 CLI_ELSEWHERE = {"ingest", "schedule", "store-info", "store-check", "serve", "mcp", "app", "tray", "help", "connector", "doctor", "hook", "hooks"}  # T106: `bridge` drives `hook` and `hooks`; T060: `connector_cli`; T076: `tray` is window-only like `app`

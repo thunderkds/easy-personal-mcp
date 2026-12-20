@@ -74,6 +74,8 @@ rows = [["$ep_burn"]]
 
 Keep your own rows and add the `$ep_…` names to them. The app never changes herdr's config. To turn the herdr part off, start the app with `EASY_PERSONAL_HERDR=off`.
 
+To see whether Claude actually reads the app's findings, run `easy-personal-rs adoption` (add `--weeks 8` or `--json`). It prints, per week, how many sessions there were and how many of them called an easy-personal MCP tool.
+
 To remove the package:
 
 ```bash
