@@ -82,7 +82,7 @@ Owner, 2026-12-19, `[admin]`: "3. Settings: profile, register repo, init / init-
 ### Verification Command (exact, runnable)
 
 ```bash
-cd rust && cargo test -p easy-personal-app brain_routes && cargo clippy --workspace -- -D warnings
+cd rust && cargo test -p easy-personal-rs brain_routes && cargo clippy --workspace -- -D warnings
 cd web && npx vitest run src/BrainView.test.jsx && npm run build
 ```
 
