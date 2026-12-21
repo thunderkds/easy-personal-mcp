@@ -67,3 +67,21 @@ All from `/home/hungnguyenhuu/workspace/pets/hungnguyen111/wt-T195`.
 - `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`: rc 0. `cargo clippy ... -p easy-personal-core -p easy-personal-rs --all-targets`: no warnings.
 - Mutations (restored; `git status --short` afterwards: `?? .cargo/` only): see Evidence, "Negative cases hold".
 - Rig `bash /tmp/t195-review/run.sh` (own server and Chrome, both stopped by the script): output quoted in the rows above.
+
+## Review 2 (delta `2b29a2e7..787000f2`)
+
+Verdict: **pass**. P2-1 is closed. No new finding.
+
+- `git diff --stat 2b29a2e7..787000f2 -- . ':!tasks'`: one file, `rust/crates/core/tests/live_parent.rs | 2 ++`. Product code (`rust/crates/core/src/live.rs`, `web/`) is unchanged. The other change is this review file.
+- The two added fixtures, in `only_a_subprocess_entry_about_the_session_itself_is_a_parent`: `{"id":"x","via":"compact","started":"s"}` and `{"id":"x","via":"clear","started":"s"}`. Both carry `started` equal to the session, so only the `via` check can refuse them.
+- Mutation: deleted the line `&& e.get("via").as_str() == Some(b"subprocess")` in `parent_of` (`live.rs`), ran the test:
+  ```
+  thread 'only_a_subprocess_entry_about_the_session_itself_is_a_parent' panicked at crates/core/tests/live_parent.rs:172:9:
+  assertion `left == right` failed: [{"id":"x","started":"s","type":"claude_code_session","via":"compact"}]
+    left: String("x")
+   right: Null
+  test result: FAILED. 3 passed; 1 failed
+  ```
+- Restore: `git checkout -- rust/crates/core/src/live.rs`; `git status --short` shows `?? .cargo/` only. Rerun: `test result: ok. 4 passed; 0 failed`.
+- Command: `python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -j 4 -p easy-personal-core --test live_parent`. The full suites were not rerun, as asked.
+- P3-1 to P3-5 from review 1 stay open as written.
