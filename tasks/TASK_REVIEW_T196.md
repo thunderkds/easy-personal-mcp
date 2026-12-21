@@ -13,7 +13,7 @@ All 11 Acceptance Criteria hold. Rust (core 714, app 1026 = 1740 passed, 0 faile
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | pass | `rust/crates/core/tests/live_parent.rs` (AC2, AC7), `rust/crates/core/tests/families.rs` (8 tests: AC9, AC10, counts, command), `rust/crates/core/tests/past_sessions.rs` (`a_page_holds_main_sessions_only`, `pages_of_50_with_a_cursor_and_no_session_twice_or_missed`: AC8), `rust/crates/app/src/families.rs` tests (4: AC1, AC8, AC9, route), `web/src/Inside.test.jsx` (AC1, 3-6, 8). Uncovered branch: P2-1. |
 | Verification command run | pass | `python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -j 4 -p easy-personal-core -p easy-personal-rs --no-fail-fast`: exit 0, 1740 passed, 0 failed (core 714, app 1026; `tests/families.rs` 8 passed, `tests/live_parent.rs` 6 passed, `tests/past_sessions.rs` 9 passed 1 ignored, app `families::tests::*` 4 ok). `cd web && npx vitest run --maxWorkers=6`: `Test Files 72 passed (72)`, `Tests 2578 passed (2578)`. `npm run build`: rc 0, `built in 318ms` (chunk-size warning only; output folder is git-ignored). |
 | Negative cases hold | pass (4 survivors) | Mutations, each restored with `git checkout -- <file>`; list in "Mutations" below. |
-| verify | N/A | left for the auto verify hook |
+| verify | ☐ blocked | auto-run by hook, session none, commit 750e64ca8d9b5f082399e97f33ea6503966e884f, log .claude/verify-runs/T196-750e64ca8d9b.log — blocked (claude not found on PATH) |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | pass | Read the full diff (29 files). Traced `Index::scan`, `Families::new` (loop break), `counts/inside/ancestors`, `read_head`, `command` in core `families.rs`; `parent_of`/`turn_ended`/`state_version` in `live.rs`; `past_mains` and the moved cursor in `sessions.rs`; `Cache`, `add_to_snapshot`, `add_to_past`, `processes` in app `families.rs`; `LiveStream` and `SseBody` (BUSY retry) in `live_feed.rs`; the route in `api.rs`; the web consumers `fold`/`insideText`, `group`, `runningCount`, `Inside.jsx`, `PastSessions.jsx`. Skipped: tray, alerts, herdr, usage (out of scope in the guide). |
 | Full smoke suite still green (no regression) | pass | Counts above. `git diff --stat main...b4345e89 -- rust/parity` is only `leak_rust.py` (+21): `rust/parity/golden-live/*` and the store schema are untouched. `cargo fmt --manifest-path rust/Cargo.toml --all -- --check` rc 0. `cargo clippy ... -p easy-personal-core -p easy-personal-rs --all-targets`: rc 0, 0 warnings. |
 | **Companion score (easy-verifier)** | N/A | not run in this review |
@@ -98,3 +98,48 @@ All from `/home/hungnguyenhuu/workspace/pets/hungnguyen111/wt-T196` unless noted
 - `cargo fmt --manifest-path rust/Cargo.toml --all -- --check`: rc 0. `python3 scripts/agent_ws.py run -- cargo clippy --manifest-path rust/Cargo.toml -j 4 -p easy-personal-core -p easy-personal-rs --all-targets`: rc 0, 0 warnings.
 - Mutations: `python3 /tmp/t196-review/mut.py ...` (Rust, one targeted `cargo test` each) and `python3 /tmp/t196-review/wmut.py ...` (web, 5 test files each); table above. Each restores with `git checkout -- <file>`; afterwards `git status --short` printed `?? .cargo/` only.
 - Rig: `/tmp/t196-review/mk.py` (data: 1 main, 3 children, a typed child, an orphan, a 2-cycle, 60+60 past sessions), `/tmp/t196-review/start.sh` (`env -i ... easy-personal-rs serve --no-ingest --static-dir <worktree static>`), `api.py`/`cdp.py`/`run2.py`..`run4.py` (HTTP and Chrome DevTools driven page checks). Server stopped by its pid afterwards; Chrome closed by the scripts. Nothing under `/tmp/t196` or the owner's folders was read or touched.
+
+## Review 2 (750e64ca)
+
+> Reviewer: fresh context, delta `git diff b4345e89..750e64ca`, worktree `wt-T196`, own scratch folder `/tmp/t196-review2` (logs only).
+
+### Verdict: PASS (P2-1 closed; no new P0 to P2 finding; two P3 notes)
+
+### Delta holds no product code
+
+`git diff b4345e89..750e64ca --name-only` lists five files: `rust/crates/core/tests/past_sessions.rs` (+1 test, +28), `web/src/Inside.test.jsx` (+2 tests, +16), `rust/parity/leak_rust.py` (one id, a test-rig script), `tasks/TASK_GUIDE_T196.md` (one checkbox: `Reviewer: T196 run`), `tasks/TASK_REVIEW_T196.md` (record). No file under `rust/crates/*/src` or `web/src` other than the test file. So product code is unchanged since review 1.
+
+### Commands
+
+| Command | Result |
+|---------|--------|
+| `python3 scripts/agent_ws.py run -- cargo test --manifest-path rust/Cargo.toml -j 4 -p easy-personal-core --test past_sessions --test families --test live_parent` | rc 0. `families` 8 passed; `live_parent` 6 passed; `past_sessions` 10 passed, 1 ignored (the 700k timing test), including `a_grandchild_is_inside_when_only_its_grandparent_matches ... ok` (log `/tmp/t196-review2/cargo1.log`) |
+| `cd web && npx vitest run src/Inside.test.jsx` | `Tests 16 passed (16)` (the canvas `getContext` notice is the usual jsdom message) |
+| `python3 scripts/agent_ws.py run -- cargo fmt --manifest-path rust/Cargo.toml --all -- --check` | rc 0, no output |
+| `leak_rust.py` id change | `TRANSCRIPT_CHILD_ID` is now `...0000000000d3`; `grep -c '0000000000d3'` = 1 line; the ids in the file are `c1` (live), `c2` (past), `d3` (child), `c3` (alerts): all four differ. Uses of `TRANSCRIPT_CHILD_ID` (lines 1306-1312, 1760) are by name, so nothing else needs the old value. Gate not run (optional). |
+
+### Mutations (all restored with `git checkout -- <file>`)
+
+| # | File: change | Result |
+|---|--------------|--------|
+| R4b (again) | `core/src/sessions.rs:423` `ancestors(id).iter().any(..)` -> `ancestors(id).first().is_some_and(..)` | **Caught.** `a_grandchild_is_inside_when_only_its_grandparent_matches` FAILED: `left: ["deep", "mum"]`, `right: ["mum"]`; the other 9 passed (rc 101). In review 1 this mutation survived. |
+| W4 | `web/src/Inside.jsx:108` drop `(id === sessionId && !ids.has(p.parent))` | **Caught.** "a sub-process whose parent the answer left out stands at the top of the tree": `expected [] to deeply equal [ Array(1) ]`; 15 passed, 1 failed. Survived in review 1. |
+| W5 | `web/src/LiveView.jsx:855` drop `e.app \|\| e.term \|\|` | **Caught.** "a session the owner runs from the app is never put inside another one": `expected [ 'mum' ] to deeply equal [ 'mine', 'mum' ]`. |
+| W5a | same line, drop only `e.term \|\|` | Caught (1 failed). |
+| W5b | same line, drop only `e.app \|\|` | **Survived** (16 passed): P3-R2-1. |
+
+After the last restore: `git status --short` = ` M tasks/TASK_REVIEW_T196.md` and `?? .cargo/`.
+
+### P2-1: closed
+
+The new Rust test builds the missing chain: `mum` (project `shop`), `kid` (project `wt-1`, parent `mum`), `deep` (project `shop`, parent `kid`), with a `project=shop` filter. `kid` is left out by the filter, `deep` and `mum` match, and the page must be `["mum"]`. It passes on the product code and fails with the nearest-only rule, so the guard "any ancestor in the matched set" is now proven. The test writes the `derived-from` heads itself in a temp `projects` folder and scans through `Index::default().scan`, the same path as the product.
+
+### Findings
+
+**P0 / P1 / P2:** none.
+
+**P3**
+
+- **P3-R2-1. `e.app ||` in `parentOf` is still not proven.** `web/src/LiveView.jsx:855`. The new web test uses a terminal session (`/api/term-sessions`), so it protects `e.term`; dropping only `e.app` leaves all 16 tests green. Same defence-in-depth class as review 1's P3-3; a second row in the stubbed fetch (an app session with a parent) would close it. Not blocking.
+- **P3-R2-2. Review 1 P3-4 is fixed** (`d3` is unique, see above); review 1's other P3 notes (P3-1, 2, 3 for R14b, 5, 6, 7) are unchanged by the delta and stay open as notes. The `verify` row is left as it is (blocked: `claude` not on PATH for the hook; not caused by this delta).
+- Note: the new web test stubs `fetch` with `vi.stubGlobal`; `Inside.test.jsx` line 34 calls `vi.unstubAllGlobals()` in `afterEach`, so the stub does not leak. No finding.
