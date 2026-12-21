@@ -151,6 +151,8 @@ fn only_a_subprocess_entry_about_the_session_itself_is_a_parent() {
     let none = [
         json!([{"type": "claude_code_session", "id": "s", "via": "compact"}]),
         json!([{"type": "claude_code_session", "id": "old", "via": "clear"}]),
+        json!([{"type": "claude_code_session", "id": "x", "via": "compact", "started": "s"}]),
+        json!([{"type": "claude_code_session", "id": "x", "via": "clear", "started": "s"}]),
         json!([{"type": "unknown", "id": null, "via": "subprocess", "started": "s"}]),
         json!([{"type": "unknown", "id": "x", "via": "subprocess", "started": "s"}]),
         json!([by("x", "other")]),
