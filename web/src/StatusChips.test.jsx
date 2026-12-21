@@ -102,6 +102,11 @@ describe('status chips (T068)', () => {
     expect(chip('1 active')).toHaveAttribute('data-on', 'true')
   })
 
+  it('T195: a session that a running session started is part of it; the child of a quiet one counts', () => {
+    show({ context: live([session('mum'), { ...session('kid'), parent: 'mum' }, session('still', [], 6), { ...session('kid2'), parent: 'still' }]) })
+    expect(chip('2 active')).toBeInTheDocument()
+  })
+
   it('keeps the last counts while the stream reconnects', () => {
     show({ context: live([session('a'), session('b')], { link: 'reconnecting' }) })
     expect(chip('2 active')).toBeInTheDocument()

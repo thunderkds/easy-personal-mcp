@@ -141,3 +141,10 @@ it('Labs off, only the brain asks: nothing is drawn to answer, and Today says Al
   expect(screen.getByRole('heading', { name: 'All clear' })).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Answer the brain' })).toBeNull()
 })
+
+it('T195: a session that a running session started is not one more running session; one whose parent is quiet or gone is', async () => {
+  vi.stubGlobal('fetch', withBrain(brainData(0)))
+  const quiet = new Date(NOW - 600_000).toISOString()
+  show(liveOf(session('mum'), session('kid', { parent: 'mum' }), session('still', { last_ts: quiet }), session('kid2', { parent: 'still' }), session('kid3', { parent: 'gone' })))
+  expect(await screen.findByText('3 running · 0 need you · 5h limit 92% · brain on')).toBeInTheDocument()
+})

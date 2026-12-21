@@ -6,6 +6,7 @@ import FilterBar, { kindOf, loadFilters, passes, saveFilters } from './LiveFilte
 import Loading from './Loading.jsx'
 import PastSessions from './PastSessions.jsx'
 import NewSessionSheet from './NewSessionSheet.jsx'
+import { nest } from './parents.js'
 import { useNotices } from './PendingAnswer.jsx'
 import { readPrompt } from './PromptCard.jsx'
 import SessionPanel, { STATES, folderName } from './SessionPanel.jsx'
@@ -29,7 +30,7 @@ const EMPTY = { sessions: {}, lastId: 0, windowS: DEFAULT_WINDOW_S }
 const priced = (cost) => cost !== null && cost !== undefined
 const hasTokens = (tokensIn, tokensOut) => (tokensIn ?? 0) + (tokensOut ?? 0) > 0
 
-const SAME_KEYS = ['account', 'project', 'last_ts', 'tool_calls', 'tokens_in', 'tokens_out', 'cost', 'unpriced', 'stage', 'stage_skill', 'replyMarked', 'replyBridge', 'name', 'branch', 'entrypoint']
+const SAME_KEYS = ['account', 'project', 'last_ts', 'tool_calls', 'tokens_in', 'tokens_out', 'cost', 'unpriced', 'stage', 'stage_skill', 'replyMarked', 'replyBridge', 'name', 'branch', 'entrypoint', 'parent']
 
 const text = (v) => (typeof v === 'string' && v !== '' ? v : null)
 /** The process file's part of a snapshot row (T116, FR-124): `{busy, name}` or null. The server's word, shown as it came. */
@@ -70,6 +71,7 @@ function fromSnapshot(s, old) {
     name: text(s.name), // the owner's own name for the session (T117, FR-127); the page only shows it
     branch: text(s.branch),
     entrypoint: text(s.entrypoint), // Claude Code's entrypoint, when the snapshot carries it: `sdk…` is a headless run
+    parent: text(s.parent_session), // the session that started this one (T195, FR-166): the server's word
     agents: s.agents ?? [], // where the live service put each agent on each flow (T113): the server's, drawn by the Workflow tab
     feed: old?.feed ?? [],
     seen: old?.seen ?? new Map(), // the newest event time of each agent (`whoMade`), from every live event: the Workflow tab's freshness (T113)
@@ -86,6 +88,12 @@ export const statesOf = (s) => STATE_ORDER.flatMap((state) => s.attention.filter
 
 /** A session with no state that wrote nothing for the active window is idle; a session with a state is never idle. */
 export const isIdle = (s, now, windowS) => statesOf(s).length === 0 && now - Date.parse(s.last_ts) > windowS * 1000
+
+/** How many sessions run now, for Today and the top bar: one that a running session started is part of that one (T195). */
+export function runningCount(state, now) {
+  const busy = new Set(Object.values(state.sessions).filter((s) => !isIdle(s, now, state.windowS)).map((s) => s.session_id))
+  return [...busy].filter((id) => !busy.has(state.sessions[id].parent)).length
+}
 
 /** The words of one state. `tool: null` means the server could not name one (mixed or unknown tools). */
 function pillText(a) {
@@ -212,7 +220,7 @@ function keyboardFocus(el) {
 }
 
 /** account -> entries: the ones needing you first, then the newest. Accounts in name order. `held` (T121, F7): row id -> place while the pointer or
- * the focus is on the list; those rows keep their order, rows new to the list come after them. */
+ * the focus is on the list; those rows keep their order, rows new to the list come after them. A session another one started stands under it (T195). */
 function group(entries, held = null) {
   const accounts = {}
   for (const e of entries) (accounts[e.s.account] ??= []).push(e)
@@ -222,7 +230,7 @@ function group(entries, held = null) {
     .sort(before)
     .map((account) => ({
       account,
-      entries: accounts[account].sort((a, b) => (held ? place(a) - place(b) || 0 : 0) || fresh(a, b)),
+      rows: nest(accounts[account].sort((a, b) => (held ? place(a) - place(b) || 0 : 0) || fresh(a, b)), (e) => e.s.session_id, (e) => e.s.parent, held !== null),
     }))
 }
 
@@ -320,9 +328,12 @@ function Bar({ label, text, ratio }) {
   )
 }
 
+/** The name a session's row shows. */
+const nameOf = (s, brain) => s.name ?? (brain ? BRAIN_CHAT : (s.proc?.name ?? s.project))
+
 /** One session: a button (id, project, states, time) with its three bars. Selecting it opens its panel (FR-128); the row stays in the list.
  * Memoized: it draws again only when its own figures (or its open state) change. */
-const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, card, popped = false, brain = false, onToggle, tokensPct, costPct, callsPct }) {
+const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, card, popped = false, brain = false, nested = false, startedBy = null, onToggle, tokensPct, costPct, callsPct }) {
   const states = statesOf(s)
   const idle = isIdle(s, now, windowS)
   const tokens = s.tokens_in + s.tokens_out
@@ -340,6 +351,7 @@ const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, 
       data-idle={idle || undefined}
       data-state={states[0]?.state}
       data-open={open || undefined}
+      data-nested={nested || undefined}
       onClick={(e) => {
         if (String(window.getSelection?.() ?? '') !== '') return // the owner selected text on the card: that is not a click to open
         if (!e.target.closest('button, a, input, textarea, select, summary')) onToggle(k) // T121 (F20): the whole card opens the row; the button keeps the keyboard
@@ -353,8 +365,13 @@ const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, 
           {(s.session_id ?? 'starting').slice(0, ID_CHARS)}
         </span>
         <span className="live-name" title={s.project}>
-          {s.name ?? (brain ? BRAIN_CHAT : (s.proc?.name ?? s.project))}
+          {nameOf(s, brain)}
         </span>
+        {startedBy !== null && (
+          <span className="live-from" title={s.parent}>
+            {`started by ${startedBy}`}
+          </span>
+        )}
         {s.stage !== null && (
           <span className="live-stage">{s.stage_skill ? `Stage ${s.stage} · ${s.stage_skill}` : `Stage ${s.stage}`}</span>
         )}
@@ -835,20 +852,26 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
     const held = holding ? new Map(shownIds.current.map((id, i) => [id, i])) : null
     return group(others.filter((e, i) => e.key === openKey || held?.has(rowId(e)) || passes(facts[i], filters)), held) // the open session's row stays listed, whatever the filters say
   }, [others, facts, filters, openKey, holding])
-  shownIds.current = groups.flatMap((g) => g.entries.map(rowId))
+  shownIds.current = groups.flatMap((g) => g.rows.map((r) => rowId(r.e)))
   const rowsBox = useRef(null)
   useEffect(() => {
     // A focused row that left the page sends no blur: let go of the hold once the focus is no longer on the rows (T121 round 2).
     if (hold.focus && !rowsBox.current?.contains(document.activeElement)) setHold((h) => ({ ...h, focus: false }))
   }, [groups, hold.focus])
-  const shown = groups.reduce((n, g) => n + g.entries.length, 0)
+  const shown = groups.reduce((n, g) => n + g.rows.length, 0)
   const [notices, endPrompt] = useNotices(sessions)
   const needing = entries.filter(asksYou).length // the rule of the *Needs me* filter: a state, a prompt in the panel, or a prompt card
   const all = entries.map((e) => e.s)
   const maxTokens = Math.max(0, ...all.map((s) => s.tokens_in + s.tokens_out))
   const maxCost = Math.max(0, ...all.map((s) => s.cost))
   const maxCalls = Math.max(0, ...all.map((s) => s.tool_calls))
-  const rowOf = (e) => (
+  const byId = new Map(entries.map((e) => [e.s.session_id, e]))
+  /** Who started it, in the words of that session's row; its short id when it is not listed. */
+  const starter = (id) => {
+    const up = byId.get(id)
+    return up ? nameOf(up.s, up === brain) : id.slice(0, ID_CHARS)
+  }
+  const rowOf = (e, nested = false) => (
     <SessionRow
       key={rowId(e)}
       s={e.s}
@@ -860,6 +883,8 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       card={e.card}
       popped={e.term ? popped.has(e.term.id) : false}
       brain={e === brain}
+      nested={nested}
+      startedBy={e.s.parent ? starter(e.s.parent) : null}
       onToggle={onToggle}
       tokensPct={share(e.s.tokens_in + e.s.tokens_out, maxTokens)}
       costPct={share(e.s.cost, maxCost)}
@@ -985,7 +1010,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
               <section key={a.account} aria-labelledby={`live-acc-${i}`}>
                 <h2 id={`live-acc-${i}`}>{a.account}</h2>
                 <ul className="live-list">
-                  {a.entries.map(rowOf)}
+                  {a.rows.map((r) => rowOf(r.e, r.nested))}
                 </ul>
               </section>
             ))}

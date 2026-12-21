@@ -6,6 +6,7 @@ import { ago, localTime } from './format.js'
 import { FilterFold, isProjectFilter } from './LiveFilters.jsx'
 import SessionName, { ID_CHARS, titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
+import { nest } from './parents.js'
 
 // The Past switch of the Live view (T119, FR-126, FR-128): sessions from the store's metadata, newest first, 50 a page, with the filters of the Live list that
 // fit a past session (project, kind), a date range and Load more. Opening one shows its conversation, read-only, from the same route as a live one (FR-123);
@@ -23,7 +24,7 @@ const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`
 
 const text = (v) => (typeof v === 'string' && v !== '' ? v : null)
 /** One session of a page, as far as this page uses it; an entry with no usable id is dropped. */
-const readSession = (x) => (x && typeof x === 'object' && typeof x.id === 'string' && x.id !== '' ? { id: x.id, project: text(x.project) ?? '', branch: text(x.branch), first: text(x.first), last: text(x.last), kind: text(x.kind), account: text(x.account) ?? '', model: text(x.model), name: text(x.name) } : null)
+const readSession = (x) => (x && typeof x === 'object' && typeof x.id === 'string' && x.id !== '' ? { id: x.id, project: text(x.project) ?? '', branch: text(x.branch), first: text(x.first), last: text(x.last), kind: text(x.kind), account: text(x.account) ?? '', model: text(x.model), name: text(x.name), parent: text(x.parent_session) } : null)
 const readPage = (page) =>
   page && typeof page === 'object' && Array.isArray(page.sessions)
     ? { sessions: page.sessions.map(readSession).filter(Boolean), next: text(page.next), window: page.window && typeof page.window === 'object' ? page.window : null }
@@ -76,10 +77,10 @@ function usePast(query) {
   return [state, loadMore, rename]
 }
 
-/** One row: the short id, the name (else the project), the branch, the kind and when it last wrote. */
-function PastRow({ s, open, onToggle }) {
+/** One row: the short id, the name (else the project), who started it (T195), the branch, the kind and when it last wrote. */
+function PastRow({ s, open, nested, startedBy, onToggle }) {
   return (
-    <li className="live-session" data-open={open || undefined}>
+    <li className="live-session" data-open={open || undefined} data-nested={nested || undefined}>
       <button type="button" id={`past-row-${s.id}`} className="live-row" aria-expanded={open} aria-current={open ? 'true' : undefined} aria-controls="past-panel" onClick={() => onToggle(s.id)}>
         <span className="live-id" title={s.id}>
           {s.id.slice(0, ID_CHARS)}
@@ -87,6 +88,11 @@ function PastRow({ s, open, onToggle }) {
         <span className="live-name" title={s.project}>
           {s.name ?? (s.project || 'session')}
         </span>
+        {startedBy !== null && (
+          <span className="live-from" title={s.parent}>
+            {`started by ${startedBy}`}
+          </span>
+        )}
         {s.branch && <span className="live-stage">{s.branch}</span>}
         <span className="count">{`${s.kind ?? 'unknown kind'} · ${s.last ? ago(s.last) : 'no time'}`}</span>
       </button>
@@ -210,6 +216,11 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
   const accounts = [...new Set(list.sessions.map((x) => x.account).filter(Boolean))].sort()
   const models = [...new Set(list.sessions.map((x) => x.model).filter(Boolean))].sort()
   const shown = list.sessions.filter((x) => (account === '' || x.account === account) && (model === '' || x.model === model))
+  /** Who started it, in the words of that session's row; its short id when it is not on the loaded pages. */
+  const starter = (id) => {
+    const up = list.sessions.find((x) => x.id === id)
+    return up ? (up.name ?? (up.project || 'session')) : id.slice(0, ID_CHARS)
+  }
   const listed = openId === null ? null : (list.sessions.find((x) => x.id === openId) ?? null)
   const held = useRef(null) // the open session as last listed: the panel stays up while the next list loads or fails
   if (listed) held.current = listed
@@ -341,8 +352,8 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
           {!backwards && list.status === 'ready' && shown.length === 0 && <p className="muted">No past sessions match.</p>}
           {shown.length > 0 && (
             <ul className="live-list" aria-label="Past sessions, newest first">
-              {shown.map((s) => (
-                <PastRow key={s.id} s={s} open={s.id === selected?.id} onToggle={onToggle} />
+              {nest(shown, (s) => s.id, (s) => s.parent).map(({ e: s, nested }) => (
+                <PastRow key={s.id} s={s} open={s.id === selected?.id} nested={nested} startedBy={s.parent ? starter(s.parent) : null} onToggle={onToggle} />
               ))}
             </ul>
           )}
