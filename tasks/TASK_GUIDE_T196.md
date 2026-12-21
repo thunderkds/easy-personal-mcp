@@ -141,4 +141,4 @@ Tests first in each layer, then the verification command, then a look at the bui
 - [x] Lint passes (`cargo clippy`, `cargo fmt --check`)
 - [x] Tests written and pass
 - [x] UI looked at in 375 px and 1280 px
-- [ ] `Reviewer: T196` run
+- [x] `Reviewer: T196` run

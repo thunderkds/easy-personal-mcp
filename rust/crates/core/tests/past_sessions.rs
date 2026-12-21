@@ -625,3 +625,31 @@ fn a_page_holds_main_sessions_only() {
         body
     );
 }
+
+/// T196 (FR-167): any main session above counts, not only the nearest: with the one between left out by the filter, the
+/// grandchild is still only in the tree of the main session.
+#[test]
+fn a_grandchild_is_inside_when_only_its_grandparent_matches() {
+    let mut fx = Fx::new("between");
+    let projects = fx.dir.join("projects");
+    std::fs::create_dir_all(projects.join("p")).unwrap();
+    for (ts, id, parent, project) in [
+        (T1, "mum", None, "/w/shop"),
+        (T2, "kid", Some("mum"), "/w/wt-1"),
+        (T3, "deep", Some("kid"), "/w/shop"),
+    ] {
+        fx.add(ts, id, (project, "main"), Some("sdk-cli"), None, None);
+        if let Some(parent) = parent {
+            let head = serde_json::json!({"type": "derived-from", "v": 1, "sessionId": id, "sessions": [
+                {"type": "claude_code_session", "id": parent, "via": "subprocess", "started": id}]});
+            std::fs::write(projects.join(format!("p/{id}.jsonl")), format!("{head}\n")).unwrap();
+        }
+    }
+    let families = Index::default().scan(&[projects]);
+    let shop = PastFilter {
+        project: Some("shop"),
+        ..Default::default()
+    };
+    let body = past_mains(&fx.conn, shop, NOW, &families).unwrap();
+    assert_eq!(ids(&body), ["mum"]);
+}

@@ -167,6 +167,22 @@ describe('the Live list', () => {
     expect(row('far').querySelector('.live-from').textContent).toBe('started by beta')
   })
 
+  it('a sub-process whose parent the answer left out stands at the top of the tree', async () => {
+    serve({ processes: { mum: [proc('cut', 'not-in-the-answer')] } })
+    mount([liveRow('mum', { inside: { agents: 0, agents_running: 0, processes: 2 } })])
+    fireEvent.click(row('mum'))
+    const ul = await tree('alpha')
+    await waitFor(() => expect(lines(ul)).toEqual(['0 wt-T007 /verify | sub-process · done']))
+  })
+
+  it('a session the owner runs from the app is never put inside another one', async () => {
+    const inner = server
+    vi.stubGlobal('fetch', async (url, init) => (String(url).includes('/api/term-sessions') ? reply(200, { sessions: [{ id: 't1', session_id: 'mine', repo: '/work/alpha', state: 'running', account: null }] }) : inner(url, init)))
+    render(<LiveView appSessions />)
+    emit([liveRow('mum', { last_ts: at(9) }), kid('mine', 'mum', { last_ts: at(1) })])
+    await waitFor(() => expect(drawn()).toEqual(['mine', 'mum']))
+  })
+
   it('a session the app was asked to open that is inside another one opens in the panel of its main session', async () => {
     serve({ processes: { mum: [proc('kid', 'mum')] } })
     render(<LiveView wantedId="kid" />)

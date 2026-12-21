@@ -197,7 +197,7 @@ TRANSCRIPT_AGENT_ID = "a1addd7ec56e8f010"
 TRANSCRIPT_AGENT_CALL = "toolu_t124_parent"
 TRANSCRIPT_LIVE_ID = "00000000-0000-4000-8000-0000000000c1"
 TRANSCRIPT_PAST_ID = "00000000-0000-4000-8000-0000000000c2"
-TRANSCRIPT_CHILD_ID = "00000000-0000-4000-8000-0000000000c3"  # T196: a sub-process the live one started with a slash command
+TRANSCRIPT_CHILD_ID = "00000000-0000-4000-8000-0000000000d3"  # T196: a sub-process the live one started with a slash command
 TRANSCRIPT_ALERTS_ID = "00000000-0000-4000-8000-0000000000c3"
 # T106 (FR-114, FR-115, DDR-0006): strings of an answer-bridge conversation (a `hook ask` that waits for the owner). Each may be on
 # `GET /api/live` while its hook waits (the typed ones never are) and on `hook ask`'s stdout when the owner picked or typed it
