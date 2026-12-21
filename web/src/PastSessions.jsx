@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { getPastSessions } from './api.js'
 import ChatFrame, { ChatLog } from './ChatFrame.jsx'
 import { why } from './Composer.jsx'
@@ -6,7 +6,8 @@ import { ago, localTime } from './format.js'
 import { FilterFold, isProjectFilter } from './LiveFilters.jsx'
 import SessionName, { ID_CHARS, titleOf } from './SessionName.jsx'
 import Conversation from './SubAgents.jsx'
-import { nest } from './parents.js'
+import Inside, { InsidePanel } from './Inside.jsx'
+import { insideText } from './parents.js'
 
 // The Past switch of the Live view (T119, FR-126, FR-128): sessions from the store's metadata, newest first, 50 a page, with the filters of the Live list that
 // fit a past session (project, kind), a date range and Load more. Opening one shows its conversation, read-only, from the same route as a live one (FR-123);
@@ -24,7 +25,7 @@ const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`
 
 const text = (v) => (typeof v === 'string' && v !== '' ? v : null)
 /** One session of a page, as far as this page uses it; an entry with no usable id is dropped. */
-const readSession = (x) => (x && typeof x === 'object' && typeof x.id === 'string' && x.id !== '' ? { id: x.id, project: text(x.project) ?? '', branch: text(x.branch), first: text(x.first), last: text(x.last), kind: text(x.kind), account: text(x.account) ?? '', model: text(x.model), name: text(x.name), parent: text(x.parent_session) } : null)
+const readSession = (x) => (x && typeof x === 'object' && typeof x.id === 'string' && x.id !== '' ? { id: x.id, project: text(x.project) ?? '', branch: text(x.branch), first: text(x.first), last: text(x.last), kind: text(x.kind), account: text(x.account) ?? '', model: text(x.model), name: text(x.name), parent: text(x.parent_session), inside: insideText(x.inside && { ...x.inside, agents_running: 0 }) } : null)
 const readPage = (page) =>
   page && typeof page === 'object' && Array.isArray(page.sessions)
     ? { sessions: page.sessions.map(readSession).filter(Boolean), next: text(page.next), window: page.window && typeof page.window === 'object' ? page.window : null }
@@ -77,14 +78,19 @@ function usePast(query) {
   return [state, loadMore, rename]
 }
 
-/** One row: the short id, the name (else the project), who started it (T195), the branch, the kind and when it last wrote. */
-function PastRow({ s, open, nested, startedBy, onToggle }) {
+/** One row: the short id, the name (else the project), how much is inside it (T196), who started it when that one has no row, the branch, the kind and when it last wrote. */
+function PastRow({ s, open, startedBy, onToggle }) {
   return (
-    <li className="live-session" data-open={open || undefined} data-nested={nested || undefined}>
+    <li className="live-session" data-open={open || undefined}>
       <button type="button" id={`past-row-${s.id}`} className="live-row" aria-expanded={open} aria-current={open ? 'true' : undefined} aria-controls="past-panel" onClick={() => onToggle(s.id)}>
         <span className="live-id" title={s.id}>
           {s.id.slice(0, ID_CHARS)}
         </span>
+        {s.inside !== null && (
+          <span className="live-arrow" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>
+        )}
         <span className="live-name" title={s.project}>
           {s.name ?? (s.project || 'session')}
         </span>
@@ -93,6 +99,7 @@ function PastRow({ s, open, nested, startedBy, onToggle }) {
             {`started by ${startedBy}`}
           </span>
         )}
+        {s.inside !== null && <span className="live-inside-count">{s.inside}</span>}
         {s.branch && <span className="live-stage">{s.branch}</span>}
         <span className="count">{`${s.kind ?? 'unknown kind'} · ${s.last ? ago(s.last) : 'no time'}`}</span>
       </button>
@@ -201,6 +208,7 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
   const [account, setAccount] = useState('')
   const [model, setModel] = useState('')
   const [openId, setOpenId] = useState(null)
+  const [pick, setPick] = useState(null) // the sub-agent or sub-process of the open session that the panel shows instead (T196)
   const [focusPanel, setFocusPanel] = useState(false)
   const [backTo, setBackTo] = useState(null)
   useEffect(() => {
@@ -237,6 +245,7 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
     setBackTo(null)
   }, [backTo])
   const onToggle = useCallback((id) => {
+    setPick(null)
     setOpenId((now) => {
       if (now === id) {
         setBackTo(id)
@@ -246,6 +255,8 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
       return id
     })
   }, [])
+  const onRow = (id) => (pick !== null && id === openId ? setPick(null) : onToggle(id)) // the row of the open session leads back from what is inside it
+  const tree = selected && { sessionId: selected.id, name: selected.name ?? (selected.project || 'session'), picked: pick, onPick: setPick }
   const chat = selected !== null && framed
   const [unfolded, setUnfolded] = useState(false) // the filters beside an open chat are folded until asked for
   const filtered = filters.project !== '' || filters.kind !== '' || from !== '' || to !== '' || older || account !== '' || model !== ''
@@ -352,8 +363,15 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
           {!backwards && list.status === 'ready' && shown.length === 0 && <p className="muted">No past sessions match.</p>}
           {shown.length > 0 && (
             <ul className="live-list" aria-label="Past sessions, newest first">
-              {nest(shown, (s) => s.id, (s) => s.parent).map(({ e: s, nested }) => (
-                <PastRow key={s.id} s={s} open={s.id === selected?.id} nested={nested} startedBy={s.parent ? starter(s.parent) : null} onToggle={onToggle} />
+              {shown.map((s) => (
+                <Fragment key={s.id}>
+                  <PastRow s={s} open={s.id === selected?.id} startedBy={s.parent ? starter(s.parent) : null} onToggle={onRow} />
+                  {s.id === selected?.id && s.inside !== null && (
+                    <li className="live-inside">
+                      <Inside {...tree} />
+                    </li>
+                  )}
+                </Fragment>
               ))}
             </ul>
           )}
@@ -369,8 +387,12 @@ export default function PastSessions({ filters, onFilters, onResume, onContinue,
           )}
         </div>
         {selected && (
-          <div className="live-panel-col">
+          <div className="live-panel-col" data-inside={pick !== null || undefined}>
+            {pick ? (
+              <InsidePanel key={`${pick.session}/${pick.agent}`} id="past-panel" pick={pick} mainName={tree.name} onBack={() => setPick(null)} />
+            ) : (
             <PastPanel key={selected.id} s={selected} onBack={() => onToggle(selected.id)} onResume={onResume} onContinue={onContinue} onRenamed={rename} autoFocus={focusPanel} />
+            )}
           </div>
         )}
       </div>

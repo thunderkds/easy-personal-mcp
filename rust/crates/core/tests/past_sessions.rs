@@ -1,7 +1,8 @@
 //! T117 (FR-126): `sessions::past_sessions` over temp copies of the committed parity store. The owner's real data folder
 //! is never opened.
 
-use easy_personal_core::sessions::{PAST_PAGE, PastFilter, past_query, past_sessions};
+use easy_personal_core::families::Index;
+use easy_personal_core::sessions::{PAST_PAGE, PastFilter, past_mains, past_query, past_sessions};
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -535,4 +536,92 @@ fn measure_the_default_window_on_a_700k_event_store() {
         let body = fx.past(f).unwrap();
         println!("{label}: {:?}, {} sessions", t.elapsed(), ids(&body).len());
     }
+}
+
+/// T196 (FR-167): a page is 50 main sessions; what is inside one is on no page, also when it is older or newer than its
+/// main session, and a session whose main session the filters leave out keeps its row.
+#[test]
+fn a_page_holds_main_sessions_only() {
+    let mut fx = Fx::new("mains");
+    let projects = fx.dir.join("projects");
+    std::fs::create_dir_all(projects.join("p")).unwrap();
+    let at = |min: usize| format!("2026-01-12T{:02}:{:02}:00.000000Z", min / 60, min % 60);
+    let write = |id: &str, parent: &str| {
+        let head = serde_json::json!({"type": "derived-from", "v": 1, "sessionId": id, "sessions": [
+            {"type": "claude_code_session", "id": parent, "via": "subprocess", "started": id}]});
+        std::fs::write(projects.join(format!("p/{id}.jsonl")), format!("{head}\n")).unwrap();
+    };
+    for n in 0..120 {
+        fx.add(
+            &at(5 * n + 300),
+            &format!("main-{n:03}"),
+            ("/w/shop", "main"),
+            Some("cli"),
+            None,
+            None,
+        );
+        // one inside, far older than its main session: a later page, were it listed
+        fx.add(
+            &at(5 * n + 1),
+            &format!("kid-{n:03}"),
+            ("/w/wt-1", "t"),
+            Some("sdk-cli"),
+            None,
+            None,
+        );
+        write(&format!("kid-{n:03}"), &format!("main-{n:03}"));
+    }
+    fx.add(
+        &at(3),
+        "deep",
+        ("/w/wt-1", "t"),
+        Some("sdk-cli"),
+        None,
+        None,
+    );
+    write("deep", "kid-007");
+    fx.add(
+        &at(2),
+        "lone",
+        ("/w/wt-1", "t"),
+        Some("sdk-cli"),
+        None,
+        None,
+    );
+    write("lone", "gone");
+    let families = Index::default().scan(&[projects]);
+    let page = |f: PastFilter| past_mains(&fx.conn, f, NOW, &families).unwrap();
+    let mut got: Vec<String> = Vec::new();
+    let mut sizes = Vec::new();
+    let mut next: Option<String> = None;
+    loop {
+        let body = page(PastFilter {
+            before: next.as_deref(),
+            ..Default::default()
+        });
+        let page = ids(&body);
+        sizes.push(page.len());
+        got.extend(page.into_iter().map(str::to_owned));
+        next = body["next"].as_str().map(str::to_owned);
+        if next.is_none() {
+            break;
+        }
+    }
+    let mut want: Vec<String> = (0..120).rev().map(|n| format!("main-{n:03}")).collect();
+    want.push("lone".into());
+    assert_eq!(got, want);
+    assert_eq!(sizes, [PAST_PAGE, PAST_PAGE, 21]);
+    // the main sessions are not in this project: every one inside them has a row, the grandchild sits in its own parent
+    let body = page(PastFilter {
+        project: Some("wt-1"),
+        ..Default::default()
+    });
+    assert_eq!(ids(&body)[..2], ["kid-119", "kid-118"]);
+    assert_eq!(
+        page(PastFilter {
+            kind: Some("headless"),
+            ..Default::default()
+        }),
+        body
+    );
 }

@@ -752,7 +752,21 @@ main.live { max-width: none; }
 .live-list { display: flex; flex-direction: column; gap: var(--space-2); }
 .live-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-cell); font-weight: 500; color: var(--color-link); }
 .live-session { position: relative; container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-raised); }
-.live-session[data-nested] { margin-left: var(--space-4); } /* a session the one above started (T195) */
+/* The tree of a main session (T196): below its row; above the panel (`.inside-fold`) of a terminal, which hides the list */
+.live-inside { min-width: 0; padding-left: var(--space-3); }
+.live-inside-count { font-size: var(--fs-label); color: var(--color-secondary); white-space: nowrap; }
+.inside-list { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; padding: 0 0 0 var(--space-3); list-style: none; border-left: 1px solid var(--color-border); font-size: var(--fs-small); }
+.inside-tree { max-height: 40vh; overflow-y: auto; }
+.inside-node { min-width: 0; }
+main button.inside-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); width: 100%; min-height: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; text-align: left; cursor: pointer; }
+main button.inside-line:hover, main button.inside-line[aria-current] { background: var(--color-selected); }
+.inside-name { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); color: var(--color-text); }
+.inside-state { margin-left: auto; color: var(--color-muted); }
+.inside-state[data-state='running'] { color: var(--color-accent); }
+.inside-state[data-state='waiting'] { color: var(--color-amber); }
+.inside-fold { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); min-width: 0; margin-bottom: var(--space-3); }
+.inside-fold .inside-list { align-self: stretch; }
+@media (max-width: 63.99rem) { main button.inside-line, main .inside-fold > button { min-height: 44px; } }
 .live-from { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: var(--fs-label); color: var(--color-muted); }
 .live-session:hover, .live-session[data-open] { background: var(--color-selected); }
 main button.live-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; }

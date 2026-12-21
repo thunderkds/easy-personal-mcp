@@ -71,7 +71,7 @@ use easy_personal_core::reports::{self, ReportsError};
 use easy_personal_core::rules::{self, RulesError, ScopedRulesError, evaluate_scoped};
 use easy_personal_core::scope::Scope;
 use easy_personal_core::sessions::{
-    PastFilter, past_sessions, session_outliers_scoped, session_timeline_scoped,
+    PastFilter, past_mains, session_outliers_scoped, session_timeline_scoped,
 };
 use easy_personal_core::store::{self, StoreError};
 use easy_personal_core::store_health;
@@ -134,6 +134,8 @@ pub struct Api {
     pub(crate) jobs: Arc<Jobs>,
     /// Where `claude` and easy-memory are and where easy-ui answers, for the repo add-on routes (T175, `addon_routes.rs`).
     pub(crate) addons: Arc<Addons>,
+    /// Which sessions are inside which (T196, `families.rs`).
+    pub(crate) families: Arc<crate::families::Cache>,
 }
 
 impl Api {
@@ -157,6 +159,7 @@ impl Api {
             note: Arc::new(Note::system()),
             jobs: Arc::new(Jobs::system()),
             addons: Arc::new(Addons::system()),
+            families: Arc::default(),
         }
     }
 
@@ -300,6 +303,10 @@ pub fn routes() -> Router<Api> {
         .route(
             "/api/live/sessions/{id}/agents", // T124 (FR-129)
             get(crate::transcript_route::agents),
+        )
+        .route(
+            "/api/live/sessions/{id}/processes", // T196 (FR-167)
+            get(crate::families::processes),
         )
         .route("/api/usage/summary", get(summary))
         .route("/api/usage/breakdown", get(breakdown))
@@ -482,9 +489,14 @@ async fn live(State(api): State<Api>, headers: HeaderMap) -> Response {
         }
     };
     let again = api.clone();
+    let scan = api.clone(); // T196
     let names = session_names::dir_of(&api); // T117
     let body = SseBody::new(resume, api.live, api.stopping, api.clock)
         .with_names(names)
+        .with_families(
+            api.families,
+            Arc::new(move || crate::families::refresh(&scan)),
+        )
         .with_answers(api.answers)
         .with_refresh(Arc::new(move || hooks_cmd::refresh_reply_accounts(&again)));
     (
@@ -529,11 +541,12 @@ async fn sessions(State(api): State<Api>, uri: Uri) -> Response {
     .await
 }
 
-/// `GET /api/sessions/past?project=&branch=&from=&to=&kind=&account=&before=` (T117, FR-126): one page of past sessions from
-/// the store's metadata (`sessions::past_sessions`), each with the owner's name from `session_names.json` (or `null`)
-/// and the session that started it (`parent_session`, T195).
+/// `GET /api/sessions/past?project=&branch=&from=&to=&kind=&account=&before=` (T117, FR-126): one page of past main sessions
+/// (T196) from the store's metadata (`sessions::past_mains`), each with the owner's name from `session_names.json` (or
+/// `null`), what is `inside` it and the session that started it (`parent_session`), for one whose main session is not listed.
 async fn sessions_past(State(api): State<Api>, uri: Uri) -> Response {
     let dir = session_names::dir_of(&api);
+    let families = Arc::clone(&api.families);
     serve(api, uri, move |conn, q, now| {
         let filter = PastFilter {
             project: q.get("project"),
@@ -544,9 +557,10 @@ async fn sessions_past(State(api): State<Api>, uri: Uri) -> Response {
             account: q.get("account"),
             before: q.get("before"),
         };
-        let mut body = past_sessions(conn, filter, now).map_err(metrics_failure)?;
+        let families = families.read(conn, crate::families::FRESH);
+        let mut body = past_mains(conn, filter, now, &families).map_err(metrics_failure)?;
         session_names::attach(&mut body, dir.as_deref());
-        crate::transcript_route::attach_parents(conn, &mut body);
+        crate::families::add_to_past(&mut body, &families);
         Ok(body)
     })
     .await

@@ -18,6 +18,7 @@
 
 use crate::answer_bridge::{Bridge, Subscription};
 use crate::api::Clock;
+use crate::families;
 use crate::session_names;
 use crate::session_procs;
 use axum::body::Bytes;
@@ -47,6 +48,9 @@ use tokio::time::Sleep;
 pub(crate) const LIVE_PATH: &str = "/api/live";
 /// Python's `POLL_SECONDS` (the thread) and `POLL_S` (each stream).
 pub(crate) const POLL: Duration = Duration::from_millis(100);
+/// T196: a stream that finds the tail in use looks again this soon. A whole [`POLL`] later it meets the same streams again,
+/// and with many of them one could lose for seconds.
+const BUSY: Duration = Duration::from_millis(5);
 /// Python's `PING_S`: a `: ping` comment after this long without one.
 pub(crate) const PING: Duration = Duration::from_secs(15);
 /// T112: how often a stream has the accounts' hook status read again.
@@ -59,8 +63,9 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 const THREAD_NAME: &str = "easy-personal-live-tail";
 
 /// Python's `_SESSION_KEYS` (no cache counts), `agents` (Rust only, T113: the step of each agent on each flow)
-/// and `parent_session` (Rust only, T195: the session that started this one, or null).
-const SESSION_KEYS: [&str; 13] = [
+/// `parent_session` (Rust only, T195: the session that started this one, or null) and `finished` (T196: that one's turn
+/// ended; null without a parent).
+const SESSION_KEYS: [&str; 14] = [
     "session_id",
     "account",
     "project",
@@ -74,6 +79,7 @@ const SESSION_KEYS: [&str; 13] = [
     "stage_skill",
     "agents",
     "parent_session",
+    "finished",
 ];
 /// Python's `_EVENT_KEYS` (no cache counts).
 const EVENT_KEYS: [&str; 14] = [
@@ -270,6 +276,9 @@ pub(crate) struct LiveStream {
     /// names version the last snapshot had.
     names_dir: Option<PathBuf>,
     seen_names: session_names::Stamp,
+    /// T196 (FR-167): what is inside each session (`None`: not shown), and the version the last snapshot had.
+    families: Option<Arc<families::Cache>>,
+    seen_families: u64,
 }
 
 impl LiveStream {
@@ -282,6 +291,23 @@ impl LiveStream {
             seen_answers: 0,
             names_dir: None,
             seen_names: None,
+            families: None,
+            seen_families: 0,
+        }
+    }
+
+    /// T196 (FR-167): a snapshot also carries what is inside each session, and is sent again when that changes.
+    pub(crate) fn with_families(mut self, cache: Arc<families::Cache>) -> Self {
+        self.families = Some(cache);
+        self
+    }
+
+    /// T196 (FR-167): adds what is inside each session to a snapshot's rows.
+    fn add_families(&mut self, data: &mut Value) {
+        if let Some(cache) = &self.families {
+            let (version, families) = cache.shown();
+            self.seen_families = version;
+            families::add_to_snapshot(data, &families);
         }
     }
 
@@ -331,7 +357,11 @@ impl LiveStream {
             || self
                 .names_dir
                 .as_deref()
-                .is_some_and(|dir| session_names::stamp(dir) != self.seen_names);
+                .is_some_and(|dir| session_names::stamp(dir) != self.seen_names)
+            || self
+                .families
+                .as_ref()
+                .is_some_and(|f| f.shown().0 != self.seen_families);
         if let (Some(t), Some(c)) = (tail, self.cursor)
             && (c > t.last_id() || t.rolled_past(c))
         {
@@ -346,6 +376,7 @@ impl LiveStream {
                 add_pending(&mut data, &pending, &replies, &marks, &self.bridged(tail));
                 add_names(&mut data, &self.names());
                 self.add_extras(&mut data);
+                self.add_families(&mut data);
                 out.extend(sse("snapshot", &data, None));
             }
             (Some(cursor), Some(t)) if self.seen != Some(t.state_version()) || overlay_moved => {
@@ -364,6 +395,7 @@ impl LiveStream {
                 add_pending(&mut data, &pending, &replies, &marks, &self.bridged(tail));
                 add_names(&mut data, &self.names());
                 self.add_extras(&mut data);
+                self.add_families(&mut data);
                 out.extend(sse("snapshot", &data, None));
             }
             _ => {}
@@ -431,7 +463,7 @@ impl LiveStream {
 /// The body of one `GET /api/live` answer: Python's `live_stream` loop. A first pass at once, then one every [`POLL`]:
 /// the step's messages, and a `: ping` comment when [`PING`] passed since the last one. It ends when the server stops
 /// (`stopping`) and when hyper drops it (the client went away: a write failed). The tail is read with `try_lock`, so a
-/// poll step in progress never blocks a runtime worker (the stream tries again a tick later). Back-pressure: a client
+/// poll step in progress never blocks a runtime worker (the stream tries again [`BUSY`] later). Back-pressure: a client
 /// that does not read is not polled, so nothing piles up here; what one pass can hold is bounded by the tail's buffer.
 pub(crate) struct SseBody {
     stream: LiveStream,
@@ -445,8 +477,12 @@ pub(crate) struct SseBody {
     /// [`PING`]; a test sets a shorter one.
     ping: Duration,
     first: bool,
+    /// The tail was in use at the last pass.
+    busy: bool,
     /// T112: reads which accounts have the bridge on (the work is done off the runtime worker); due every [`REPLY_EVERY`].
     refresh: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// T196: reads what is inside each session, off the runtime worker.
+    scan: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl SseBody {
@@ -460,6 +496,17 @@ impl SseBody {
     /// T117 (FR-127): the data folder whose `session_names.json` the snapshots carry the names of.
     pub(crate) fn with_names(mut self, dir: Option<PathBuf>) -> Self {
         self.stream = self.stream.with_names(dir);
+        self
+    }
+
+    /// T196 (FR-167): the snapshots carry what is inside each session; `scan` reads it again when it is due.
+    pub(crate) fn with_families(
+        mut self,
+        cache: Arc<families::Cache>,
+        scan: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        self.stream = self.stream.with_families(cache);
+        self.scan = Some(scan);
         self
     }
 
@@ -486,7 +533,9 @@ impl SseBody {
             last_ping: Instant::now(),
             ping: PING,
             first: true,
+            busy: false,
             refresh: None,
+            scan: None,
         }
     }
 
@@ -505,13 +554,24 @@ impl SseBody {
             let b = Arc::clone(b);
             drop(runtime.spawn_blocking(move || b.set_procs(session_procs::read_all(&dirs))));
         }
+        if let (Some(scan), Some(cache)) = (&self.scan, &self.stream.families)
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+            && cache.due()
+        {
+            let scan = Arc::clone(scan);
+            drop(runtime.spawn_blocking(move || scan()));
+        }
         let now = (self.clock)();
+        self.busy = false;
         let mut out = match &self.tail {
             None => self.stream.step(None, now),
             Some(tail) => match tail.try_lock() {
                 Ok(guard) => self.stream.step(Some(&guard), now),
                 Err(TryLockError::Poisoned(p)) => self.stream.step(Some(&p.into_inner()), now),
-                Err(TryLockError::WouldBlock) => Vec::new(),
+                Err(TryLockError::WouldBlock) => {
+                    self.busy = true;
+                    Vec::new()
+                }
             },
         };
         if self.last_ping.elapsed() >= self.ping {
@@ -543,6 +603,11 @@ impl Stream for SseBody {
             let out = this.pass();
             if !out.is_empty() {
                 return Poll::Ready(Some(Ok(Bytes::from(out))));
+            }
+            if this.busy {
+                this.sleep
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + BUSY);
             }
         }
     }
@@ -1157,6 +1222,7 @@ mod tests {
                                 let session = session.as_object_mut().unwrap();
                                 session.remove("agents");
                                 assert_eq!(session.remove("parent_session"), Some(Value::Null));
+                                assert_eq!(session.remove("finished"), Some(Value::Null));
                             }
                         }
                         json!([event, id, data])

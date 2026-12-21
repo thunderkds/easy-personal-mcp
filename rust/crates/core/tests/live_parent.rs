@@ -226,3 +226,64 @@ fn the_head_of_a_file_gives_the_parent_of_that_session_only() {
     );
     assert_eq!(parent_in_head(&tmp.file("deep"), "deep"), None);
 }
+
+fn row(live: &LiveTail, id: &str) -> Value {
+    let snap = live.snapshot(NOW);
+    let all = snap["sessions"].as_array().unwrap().clone();
+    all.into_iter()
+        .find(|s| s["session_id"] == id)
+        .expect("listed")
+}
+
+fn turn(id: &str, entrypoint: &str, stop: Value, sec: u8) -> String {
+    let r = json!({"type": "assistant", "sessionId": id, "cwd": "/work/demo", "isSidechain": false,
+                   "entrypoint": entrypoint, "timestamp": format!("2026-01-20T00:00:{sec:02}Z"),
+                   "message": {"id": format!("m-{id}-{sec}"), "model": "x", "stop_reason": stop,
+                               "content": [{"type": "text", "text": "ok"}]}});
+    format!("{r}\n")
+}
+
+/// T196 (FR-167): a session the owner typed in is a main session, also when it was opened from inside another one.
+#[test]
+fn a_typed_session_has_no_parent() {
+    let tmp = Temp::new("typed");
+    let mut live = tail();
+    live.poll_once(&tmp.roots(), NOW, None);
+    for (id, entrypoint) in [("typed", "cli"), ("auto", "sdk-cli")] {
+        let text = derived(id, json!([by("mum", id)])) + &turn(id, entrypoint, Value::Null, 5);
+        tmp.append(id, &text);
+    }
+    live.poll_once(&tmp.roots(), NOW, None);
+    assert_eq!(parent(&live, "typed"), Value::Null);
+    assert_eq!(row(&live, "typed").get("finished"), None);
+    assert_eq!(parent(&live, "auto"), "mum");
+}
+
+/// T196 (FR-167): a sub-process that ended its turn is done, and the page is sent a snapshot that says so.
+#[test]
+fn a_child_says_whether_it_finished() {
+    let tmp = Temp::new("finished");
+    let mut live = tail();
+    live.poll_once(&tmp.roots(), NOW, None);
+    let head = derived("kid", json!([by("mum", "kid")]));
+    tmp.append(
+        "kid",
+        &(head + &turn("kid", "sdk-cli", json!("tool_use"), 3)),
+    );
+    live.poll_once(&tmp.roots(), NOW, None);
+    assert_eq!(row(&live, "kid")["finished"], false);
+    let mut version = live.state_version();
+    let user = json!({"type": "user", "sessionId": "kid", "entrypoint": "sdk-cli", "isSidechain": false,
+                      "timestamp": "2026-01-20T00:00:06Z", "message": {"role": "user", "content": "go on"}});
+    for (text, finished) in [
+        (turn("kid", "sdk-cli", json!("end_turn"), 5), true),
+        (format!("{user}\n"), false),
+        (turn("kid", "sdk-cli", json!("end_turn"), 7), true),
+    ] {
+        tmp.append("kid", &text);
+        live.poll_once(&tmp.roots(), NOW, None);
+        assert_eq!(row(&live, "kid")["finished"], finished, "{text}");
+        assert!(live.state_version() > version, "{text}");
+        version = live.state_version();
+    }
+}

@@ -9,14 +9,14 @@ const NEAR_END = 48 // px: as in Transcript.jsx
  * changes). `actions`: the buttons after Details. `details(slot)`: what Details holds; `slot` is the place of the sub-agents list (see `children`).
  * `children(list)` draws the rest of the panel; `list` is the element the sub-agents list goes into, or null while Details is closed.
  */
-export default function ChatFrame({ title, headingRef, where, state, onBack, onChanges, actions, details, children }) {
+export default function ChatFrame({ title, headingRef, where, state, onBack, backLabel = 'Back to sessions', onChanges, actions, details, children }) {
   const [open, setOpen] = useState(false)
   const [list, setList] = useState(null)
   const id = useId()
   return (
     <>
       <header className="chat-head">
-        <button type="button" className="session-back" aria-label="Back to sessions" onClick={onBack}>
+        <button type="button" className="session-back" aria-label={backLabel} onClick={onBack}>
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
             <path d="M12 4l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>

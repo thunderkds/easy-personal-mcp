@@ -8,6 +8,7 @@
 //!
 //! Strings are ordered by byte, which for UTF-8 is Python's code point order, so session ids sort as Python sorts them.
 
+use crate::families::Families;
 use crate::live::DEFAULT_LABEL;
 use crate::metrics::{
     MetricsError, bounds, folder, format_stored, parse_iso, period, period_json, round_py, text,
@@ -19,7 +20,7 @@ use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Value, json};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 type Result<T> = std::result::Result<T, MetricsError>;
 
@@ -388,6 +389,19 @@ fn past_cursor(value: Option<&str>) -> Result<Option<(String, Option<String>)>> 
 /// `first` / `last` the first / last event inside the window. A session's branch, project and model are the greatest
 /// stored value (`MAX`), its account the account of its events (none = the default account). No text is read.
 pub fn past_sessions(conn: &Connection, filter: PastFilter, now_micros: i64) -> Result<Value> {
+    past_mains(conn, filter, now_micros, &Families::default())
+}
+
+/// [`past_sessions`] with the main sessions only (T196, FR-167): a session that has one of its `families` ancestors among
+/// the sessions the filters let through is left out, on every page, so a page is [`PAST_PAGE`] main sessions. One whose
+/// ancestors the filters leave out stays.
+pub fn past_mains(
+    conn: &Connection,
+    filter: PastFilter,
+    now_micros: i64,
+    families: &Families,
+) -> Result<Value> {
+    let before = past_cursor(filter.before)?;
     let (sql, params, window) = past_query(conn, filter, now_micros)?;
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt
@@ -404,6 +418,22 @@ pub fn past_sessions(conn: &Connection, filter: PastFilter, now_micros: i64) -> 
             ))
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    let inside: HashSet<String> = {
+        let matched: HashSet<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+        let under = |id: &str| families.ancestors(id).iter().any(|up| matched.contains(up));
+        matched
+            .iter()
+            .filter(|id| under(id))
+            .map(|id| (*id).to_owned())
+            .collect()
+    };
+    // the cursor is applied here, not in the query: a session of a later page can be inside one of an earlier page
+    rows.retain(|(id, _, last, ..)| {
+        !inside.contains(id)
+            && before.as_ref().is_none_or(|(stamp, cursor)| {
+                last < stamp || (last == stamp && cursor.as_ref().is_some_and(|c| id < c))
+            })
+    });
     let more = rows.len() > PAST_PAGE;
     rows.truncate(PAST_PAGE);
     let next = if more {
@@ -424,6 +454,7 @@ pub fn past_sessions(conn: &Connection, filter: PastFilter, now_micros: i64) -> 
 }
 
 /// The one statement of [`past_sessions`] and its values, after the filters are checked (a test asks SQLite for its plan).
+/// It gives every session of the window; the page is cut from them.
 #[doc(hidden)]
 pub fn past_query(
     conn: &Connection,
@@ -451,7 +482,6 @@ pub fn past_query(
         Some(format_stored(base - DEFAULT_DAYS * DAY_MICROS))
     });
     let window_json = json!({"from": from, "to": to, "default": default_window});
-    let before = past_cursor(filter.before)?;
     let Clause {
         sql: scope_sql,
         params: scope_params,
@@ -484,18 +514,6 @@ pub fn past_query(
         having.push(&kind_having);
         params.push(text_param(k));
     }
-    if let Some((stamp, id)) = &before {
-        match id {
-            Some(id) => {
-                having.push("(MAX(ts_utc) < ? OR (MAX(ts_utc) = ? AND session_id < ?))");
-                params.extend([text_param(stamp), text_param(stamp), text_param(id)]);
-            }
-            None => {
-                having.push("MAX(ts_utc) < ?");
-                params.push(text_param(stamp));
-            }
-        }
-    }
     let having = if having.is_empty() {
         String::new()
     } else {
@@ -510,10 +528,8 @@ pub fn past_query(
                       MAX(git_branch) AS branch, {KIND_SQL} AS kind, MAX(model) AS model, \
                       MAX(agent_account_id) AS account \
                FROM events WHERE abstained = 0 AND session_id IS NOT NULL AND ts_utc IS NOT NULL \
-               AND {where_utc} AND {scope_sql} GROUP BY session_id{having} \
-               ORDER BY MAX(ts_utc) DESC, session_id DESC LIMIT {limit}) AS s \
-         ORDER BY s.t_last DESC, s.session_id DESC",
-        limit = PAST_PAGE + 1
+               AND {where_utc} AND {scope_sql} GROUP BY session_id{having}) AS s \
+         ORDER BY s.t_last DESC, s.session_id DESC"
     );
     // the label for a default account with no row comes first in the statement text, so it is bound first
     params.insert(0, Sql::Text(DEFAULT_LABEL.to_owned()));

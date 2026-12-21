@@ -19,6 +19,7 @@ mod diff_routes;
 #[cfg(any(feature = "window", test))]
 mod display;
 mod doctor_cmd;
+mod families;
 mod flows;
 mod herdr;
 mod hooks_cmd;

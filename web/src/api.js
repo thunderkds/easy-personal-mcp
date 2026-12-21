@@ -186,6 +186,8 @@ export async function getTranscript(sessionId, { after, before, agent } = {}) {
  * `getTranscript` to read one of them. Offsets are per file: never reuse one file's `next` or `start` for another. A refusal throws with `status` (404: no such route or session).
  */
 export const getAgents = (sessionId) => getJson(`/api/live/sessions/${encodeURIComponent(sessionId)}/agents`)
+/** The sub-processes below a session (FR-167): `{processes: [{id, parent, project, command, first, last, agents}], total}`, the newest 200. */
+export const getProcesses = (sessionId) => getJson(`/api/live/sessions/${encodeURIComponent(sessionId)}/processes`)
 
 /** Stop a terminal session (FR-124): SIGTERM after the server's checks; `force` sends SIGKILL (the caller has shown its own confirm). A refusal (409) throws with its one line. */
 export const stopSession = (sessionId, { force = false } = {}) => sendJson('POST', `/api/live/sessions/${encodeURIComponent(sessionId)}/stop`, force ? { confirmed: true, force: true } : { confirmed: true })

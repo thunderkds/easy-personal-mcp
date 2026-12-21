@@ -11,7 +11,7 @@ const SHORT = 8
 
 const isName = (v) => typeof v === 'string' && v !== ''
 const known = (list) => (Array.isArray(list) ? list.filter((a) => a && typeof a === 'object' && isName(a.id)) : [])
-const typeOf = (a) => (isName(a.type) ? a.type : 'sub-agent')
+export const typeOf = (a) => (isName(a.type) ? a.type : 'sub-agent')
 
 /**
  * What the list can say about one sub-agent. A stream whose meta could not be read comes back as type "sub-agent", no call and no depth, with `finished`
@@ -24,7 +24,7 @@ export function stateOf(a) {
 }
 
 /** The newest 200 sub-agents of the session, read now and every 5 s while this is on the page. `status`: loading | ready | absent (no such route or session) | error. */
-function useAgents(sessionId) {
+export function useAgents(sessionId) {
   const [state, setState] = useState({ status: 'loading', agents: [], total: 0 })
   useEffect(() => {
     let current = true
@@ -74,7 +74,7 @@ async function callsIn(sessionId, agent) {
  * another sub-agent), which the list does not say. A stream of depth 1 is the main thread's. For a deeper one the logs of the sub-agents one level up are read
  * (newest page, each again only when it changed) until one holds the call. Not found: no owner, the stream is shown at the top level. Returns Map(child id -> parent id).
  */
-function useOwners(sessionId, agents) {
+export function useOwners(sessionId, agents) {
   const [owners, setOwners] = useState(() => new Map())
   const found = useRef(new Map()) // child id -> owner id: a call never moves to another log
   const scanned = useRef(new Map()) // parent id -> {modified, calls}: the call ids in that log as last read; one entry per log, replaced when it changed
@@ -114,7 +114,7 @@ function useOwners(sessionId, agents) {
 }
 
 /** The list as a tree: a sub-agent sits under its owner when the owner is listed, else at the top level. */
-function treeOf(agents, owners) {
+export function treeOf(agents, owners) {
   const listed = new Set(agents.map((a) => a.id))
   const kids = new Map()
   const roots = []
@@ -158,10 +158,11 @@ function Node({ a, kids, onOpen }) {
  * `listIn` (T153, FR-153): the element of Details the sub-agents list is drawn in, null while Details is closed; left out, the list stands above the log.
  * `onListOpen` (T188): the owner opened a log from the list, which sits in its own tab: the panel shows the log's tab.
  * `working` (FR-152): the session works now. `live`: it is still there, so its sub-agents can run, also while it waits. A past session gives neither.
+ * `start` (T196): the sub-agent, `{id, type}`, whose log is shown first.
  * `brain` (T161, FR-157): the session is the live brain chat; only its main log folds Claude's answers to automatic messages.
  */
-export default function Conversation({ sessionId, working = false, live = false, brain = false, listIn, onListOpen, children }) {
-  const [path, setPath] = useState([])
+export default function Conversation({ sessionId, working = false, live = false, brain = false, start = null, listIn, onListOpen, children }) {
+  const [path, setPath] = useState(start ? [start] : [])
   const list = useAgents(sessionId)
   const owners = useOwners(sessionId, list.agents)
   const { roots, kids } = useMemo(() => treeOf(list.agents, owners), [list.agents, owners])

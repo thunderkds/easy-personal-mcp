@@ -106,7 +106,7 @@ pub(crate) fn stage_of(skill: &str) -> Option<&'static str> {
 
 /// `_safe(value)` on the WTF-8 bytes of a Python `str`: `^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$` (a `fullmatch`, so no
 /// trailing-newline quirk) and not secret-looking (`reports._SECRET`).
-fn safe_bytes(s: &[u8]) -> Option<String> {
+pub(crate) fn safe_bytes(s: &[u8]) -> Option<String> {
     let ok = matches!(s.first(), Some(b) if b.is_ascii_alphanumeric())
         && s.len() <= 64
         && s.iter()
@@ -409,7 +409,7 @@ pub struct Item {
 }
 
 /// `Path(path).name or path`.
-fn project_name(path: &str) -> String {
+pub(crate) fn project_name(path: &str) -> String {
     let name = match Path::new(path).components().next_back() {
         Some(Component::Normal(s)) => s.to_string_lossy().into_owned(),
         Some(Component::ParentDir) => "..".to_owned(),
@@ -545,7 +545,7 @@ enum Parsed {
 /// T195 (FR-166): `(session, the session that started it)` of a `derived-from` record. Claude Code also writes the record
 /// after a compact (`via: "compact"`, the session itself) and a `/clear` (`via: "clear"`, the one before): neither is a
 /// parent. Only a `subprocess` entry about this very session counts, the last one when it was resumed from another.
-fn parent_of(record: &Value) -> Option<(String, String)> {
+pub(crate) fn parent_of(record: &Value) -> Option<(String, String)> {
     if record.get("type").as_str() != Some(b"derived-from") {
         return None;
     }
@@ -1104,6 +1104,11 @@ impl Session {
             .as_deref()
             .is_some_and(|e| !e.starts_with("sdk"))
     }
+
+    /// T196: the newest record of its main thread ended the turn, so a headless run is done.
+    fn turn_ended(&self) -> bool {
+        self.streams.values().any(|s| s.turn_ended.is_some())
+    }
 }
 
 /// True when `ts` (the stored form, or a record's own) is within [`RESUME_QUIET_S`] of `now` (microseconds since the
@@ -1360,8 +1365,10 @@ impl LiveTail {
                     "attention": attention, "stage": s.stage, "stage_skill": s.stage_skill,
                     "agents": agent_rows(s, flow_of(&self.own, &self.assigned, s.project.as_deref())).iter().map(AgentRow::to_json).collect::<Vec<_>>(),
             });
-            if let Some(parent) = self.parents.get(id) {
-                row["parent_session"] = json!(parent); // absent without one: the rest is Python's snapshot
+            // absent without one: the rest is Python's snapshot; a session the owner typed in is nobody's child (T196)
+            if let Some(parent) = self.parents.get(id).filter(|_| !s.is_typed()) {
+                row["parent_session"] = json!(parent);
+                row["finished"] = json!(s.turn_ended());
             }
             sessions.push((&s.last_ts, row));
         }
@@ -1626,6 +1633,14 @@ impl LiveTail {
                 Parsed::Turn => {
                     // FR-105: any later main-thread record ends the turn, even one that builds no item.
                     if !sub_agent {
+                        let runs_again = |id: &str, s: &Session| {
+                            self.parents.contains_key(id)
+                                && s.streams.get(path).is_some_and(|x| x.turn_ended.is_some())
+                        };
+                        if !self.replaying && self.sessions.iter().any(|(id, s)| runs_again(id, s))
+                        {
+                            self.state_version += 1; // T196: a sub-process that was done works again
+                        }
                         for session in self.sessions.values_mut() {
                             if let Some(stream) = session.streams.get_mut(path) {
                                 stream.turn_ended = None;
@@ -1691,6 +1706,12 @@ impl LiveTail {
                 && !sub_agent
                 && !item.is_sidechain
             {
+                // T196: an event does not say that a sub-process is done, so the page is sent a snapshot
+                self.state_version += i64::from(
+                    !self.replaying
+                        && stream.turn_ended.is_some() != ended
+                        && self.parents.contains_key(&item.session_id),
+                );
                 stream.turn_ended = ended.then(|| item.ts.clone()); // FR-105: the main thread's newest record decides
             }
             let agent = agent_of(stream, path, &mut tried, now);
