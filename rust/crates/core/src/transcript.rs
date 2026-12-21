@@ -866,7 +866,7 @@ fn valid_call_id(id: &[u8]) -> bool {
 /// What the meta file of one stream gives: `agentType` (FR-081 pattern, else "sub-agent"), `toolUseId`, `spawnDepth`,
 /// `finished`. **No other field is taken** (`description` is never read, FR-082); a missing, oversized, hostile or
 /// invalid meta gives the defaults.
-fn agent_meta(stream: &Path) -> (String, Option<String>, Option<i64>, bool) {
+pub(crate) fn agent_meta(stream: &Path) -> (String, Option<String>, Option<i64>, bool) {
     let none = (live::SUB_AGENT.to_owned(), None, None, false);
     let (Some(stem), Some(dir)) = (stream.file_stem(), stream.parent()) else {
         return none;

@@ -1,4 +1,4 @@
-import { createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { createContext, Fragment, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { accountLabel, endedWords, getAppSessions, getJson, getTermSessions, isExited, readToken } from './api.js'
 import Cost from './Cost.jsx'
 import { ago, compact, fmt } from './format.js'
@@ -6,7 +6,8 @@ import FilterBar, { kindOf, loadFilters, passes, saveFilters } from './LiveFilte
 import Loading from './Loading.jsx'
 import PastSessions from './PastSessions.jsx'
 import NewSessionSheet from './NewSessionSheet.jsx'
-import { nest } from './parents.js'
+import Inside, { InsideFold, InsidePanel } from './Inside.jsx'
+import { fold, insideText } from './parents.js'
 import { useNotices } from './PendingAnswer.jsx'
 import { readPrompt } from './PromptCard.jsx'
 import SessionPanel, { STATES, folderName } from './SessionPanel.jsx'
@@ -30,7 +31,7 @@ const EMPTY = { sessions: {}, lastId: 0, windowS: DEFAULT_WINDOW_S }
 const priced = (cost) => cost !== null && cost !== undefined
 const hasTokens = (tokensIn, tokensOut) => (tokensIn ?? 0) + (tokensOut ?? 0) > 0
 
-const SAME_KEYS = ['account', 'project', 'last_ts', 'tool_calls', 'tokens_in', 'tokens_out', 'cost', 'unpriced', 'stage', 'stage_skill', 'replyMarked', 'replyBridge', 'name', 'branch', 'entrypoint', 'parent']
+const SAME_KEYS = ['account', 'project', 'last_ts', 'tool_calls', 'tokens_in', 'tokens_out', 'cost', 'unpriced', 'stage', 'stage_skill', 'replyMarked', 'replyBridge', 'name', 'branch', 'entrypoint', 'parent', 'finished']
 
 const text = (v) => (typeof v === 'string' && v !== '' ? v : null)
 /** The process file's part of a snapshot row (T116, FR-124): `{busy, name}` or null. The server's word, shown as it came. */
@@ -72,12 +73,14 @@ function fromSnapshot(s, old) {
     branch: text(s.branch),
     entrypoint: text(s.entrypoint), // Claude Code's entrypoint, when the snapshot carries it: `sdk…` is a headless run
     parent: text(s.parent_session), // the session that started this one (T195, FR-166): the server's word
+    finished: typeof s.finished === 'boolean' ? s.finished : null, // did the turn of a session that has a parent end (T196)
+    inside: s.inside ?? null, // how many sub-agents and sub-processes are in its tree (T196): the server's count
     agents: s.agents ?? [], // where the live service put each agent on each flow (T113): the server's, drawn by the Workflow tab
     feed: old?.feed ?? [],
     seen: old?.seen ?? new Map(), // the newest event time of each agent (`whoMade`), from every live event: the Workflow tab's freshness (T113)
   }
   // A session the snapshot did not change keeps its object, so its memoized row does not draw again.
-  const same = old && SAME_KEYS.every((k) => old[k] === next[k]) && JSON.stringify(old.attention) === JSON.stringify(next.attention) && JSON.stringify(old.pending) === JSON.stringify(next.pending) && JSON.stringify(old.reply) === JSON.stringify(next.reply) && JSON.stringify(old.proc) === JSON.stringify(next.proc) && JSON.stringify(old.queued) === JSON.stringify(next.queued) && JSON.stringify(old.agents) === JSON.stringify(next.agents)
+  const same = old && SAME_KEYS.every((k) => old[k] === next[k]) && JSON.stringify(old.attention) === JSON.stringify(next.attention) && JSON.stringify(old.pending) === JSON.stringify(next.pending) && JSON.stringify(old.reply) === JSON.stringify(next.reply) && JSON.stringify(old.proc) === JSON.stringify(next.proc) && JSON.stringify(old.queued) === JSON.stringify(next.queued) && JSON.stringify(old.agents) === JSON.stringify(next.agents) && JSON.stringify(old.inside) === JSON.stringify(next.inside)
   return same ? old : next
 }
 
@@ -89,9 +92,9 @@ export const statesOf = (s) => STATE_ORDER.flatMap((state) => s.attention.filter
 /** A session with no state that wrote nothing for the active window is idle; a session with a state is never idle. */
 export const isIdle = (s, now, windowS) => statesOf(s).length === 0 && now - Date.parse(s.last_ts) > windowS * 1000
 
-/** How many sessions run now, for Today and the top bar: one that a running session started is part of that one (T195). */
+/** How many sessions run now, for Today and the top bar: one that a running session started is part of that one (T195), and one that is done runs no more (T196). */
 export function runningCount(state, now) {
-  const busy = new Set(Object.values(state.sessions).filter((s) => !isIdle(s, now, state.windowS)).map((s) => s.session_id))
+  const busy = new Set(Object.values(state.sessions).filter((s) => !isIdle(s, now, state.windowS) && s.finished !== true).map((s) => s.session_id))
   return [...busy].filter((id) => !busy.has(state.sessions[id].parent)).length
 }
 
@@ -207,6 +210,20 @@ export function statusOf(e, now, windowS) {
   return isIdle(e.s, now, windowS) ? 'idle' : 'working'
 }
 
+/** A sub-process of the live list in the tree (T196). It is listed while it writes or has an open call, so it runs until its turn ended. */
+function processState(e) {
+  if (asksYou(e)) return { text: 'needs you', data: 'waiting' }
+  return e.s.finished === true ? { text: 'done', data: 'done' } : { text: 'running', data: 'running' }
+}
+
+/** What a closed main row says when something inside it waits for the owner or fails, else null. */
+function insideAsks(kids) {
+  const kid = kids.find(asksYou)
+  if (!kid) return null
+  const state = statesOf(kid.s)[0]
+  return `inside: ${state ? pillText(state) : 'answer needed'}`
+}
+
 /** The id a row keeps while its key changes from the Claude id to `app:<id>` (T121). */
 const rowId = (e) => e.s.session_id ?? e.key
 
@@ -219,19 +236,20 @@ function keyboardFocus(el) {
   }
 }
 
-/** account -> entries: the ones needing you first, then the newest. Accounts in name order. `held` (T121, F7): row id -> place while the pointer or
- * the focus is on the list; those rows keep their order, rows new to the list come after them. A session another one started stands under it (T195). */
-function group(entries, held = null) {
+/** account -> main sessions with what is inside each (`mains`, from `fold`): the families that need you first, then the newest. Accounts in name order. `held`
+ * (T121, F7): row id -> place while the pointer or the focus is on the list; those rows keep their order, rows new to the list come after them. */
+function group(mains, held = null) {
   const accounts = {}
-  for (const e of entries) (accounts[e.s.account] ??= []).push(e)
-  const fresh = (a, b) => asksYou(b) - asksYou(a) || before(b.s.last_ts, a.s.last_ts) || before(a.key, b.key)
-  const place = (e) => held?.get(rowId(e)) ?? Infinity
+  for (const [e, kids] of mains) {
+    const all = [e, ...kids]
+    const row = { e, kids, asks: all.some(asksYou), last: all.map((x) => x.s.last_ts).sort(before).at(-1) }
+    ;(accounts[e.s.account] ??= []).push(row)
+  }
+  const fresh = (a, b) => b.asks - a.asks || before(b.last, a.last) || before(a.e.key, b.e.key)
+  const place = (r) => held?.get(rowId(r.e)) ?? Infinity
   return Object.keys(accounts)
     .sort(before)
-    .map((account) => ({
-      account,
-      rows: nest(accounts[account].sort((a, b) => (held ? place(a) - place(b) || 0 : 0) || fresh(a, b)), (e) => e.s.session_id, (e) => e.s.parent, held !== null),
-    }))
+    .map((account) => ({ account, rows: accounts[account].sort((a, b) => (held ? place(a) - place(b) || 0 : 0) || fresh(a, b)) }))
 }
 
 function Totals({ total }) {
@@ -333,7 +351,7 @@ const nameOf = (s, brain) => s.name ?? (brain ? BRAIN_CHAT : (s.proc?.name ?? s.
 
 /** One session: a button (id, project, states, time) with its three bars. Selecting it opens its panel (FR-128); the row stays in the list.
  * Memoized: it draws again only when its own figures (or its open state) change. */
-const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, card, popped = false, brain = false, nested = false, startedBy = null, onToggle, tokensPct, costPct, callsPct }) {
+const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, card, popped = false, brain = false, inside = null, asks = null, startedBy = null, onToggle, tokensPct, costPct, callsPct }) {
   const states = statesOf(s)
   const idle = isIdle(s, now, windowS)
   const tokens = s.tokens_in + s.tokens_out
@@ -351,7 +369,6 @@ const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, 
       data-idle={idle || undefined}
       data-state={states[0]?.state}
       data-open={open || undefined}
-      data-nested={nested || undefined}
       onClick={(e) => {
         if (String(window.getSelection?.() ?? '') !== '') return // the owner selected text on the card: that is not a click to open
         if (!e.target.closest('button, a, input, textarea, select, summary')) onToggle(k) // T121 (F20): the whole card opens the row; the button keeps the keyboard
@@ -364,9 +381,15 @@ const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, 
         <span className="live-id" title={s.session_id ?? 'starting'}>
           {(s.session_id ?? 'starting').slice(0, ID_CHARS)}
         </span>
+        {inside !== null && (
+          <span className="live-arrow" aria-hidden="true">
+            {open ? '▾' : '▸'}
+          </span>
+        )}
         <span className="live-name" title={s.project}>
           {nameOf(s, brain)}
         </span>
+        {inside !== null && <span className="live-inside-count">{inside}</span>}
         {startedBy !== null && (
           <span className="live-from" title={s.parent}>
             {`started by ${startedBy}`}
@@ -383,6 +406,11 @@ const SessionRow = memo(function SessionRow({ s, k, now, windowS, open, reveal, 
         {cardWaiting && (
           <span className="live-pill" data-state="waiting" title="A question or permission waits for your answer in the panel">
             answer needed
+          </span>
+        )}
+        {asks !== null && (
+          <span className="live-pill" data-state="waiting" title={asks}>
+            {asks}
           </span>
         )}
         {popped && (
@@ -649,6 +677,9 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   const [openId, setOpenId] = useState(null) // the panel's key: a live session id, or `app:<id>` for an app session; not kept across a reload
   const openRef = useRef(null)
   openRef.current = openId
+  const [pick, setPick] = useState(null) // the sub-agent or sub-process of the open session that the panel shows instead (T196): `{session, agent, name, kind}`
+  const pickRef = useRef(null)
+  pickRef.current = pick
   const [opened, setOpened] = useState(0) // T121 (F10): the panel's key; it changes only when a session is opened, never when its row key changes
   const [focusPanel, setFocusPanel] = useState(false) // the panel was opened by the owner: the focus moves to its heading
   const [backTo, setBackTo] = useState(null) // the panel was closed: the focus goes back to this row
@@ -672,6 +703,11 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   const onRenamed = useCallback((id, name) => setRenamed((old) => ({ ...old, [id]: name })), [])
   const onToggle = useCallback(
     (key) => {
+      if (openRef.current === key && pickRef.current !== null) {
+        setPick(null) // the row of the open session leads back from what is inside it
+        return
+      }
+      setPick(null)
       if (openRef.current === key) {
         setOpenId(null)
         setBackTo(key)
@@ -705,6 +741,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
         ch.postMessage({ t: 'docked', id: m.id }) // the window closes only on this answer
         if (openRef.current === null) place.current = 0
         setView('live')
+        setPick(null)
         setOpenId(`term:${m.id}`)
         setOpened((n) => n + 1)
         setFocusPanel(true)
@@ -802,31 +839,6 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
     if (openId !== null && !selected && (apps !== null || !selectedApp)) setOpenId(null) // never listed while open: nothing to draw
     else if (selected && selected.key !== openId) setOpenId(selected.key) // a row opened before the app list answered: its key became `app:<id>`; the open id follows, so Back closes it and the list is read each second
   }, [openId, selected, apps, selectedApp])
-  useEffect(() => {
-    // The session the app asked for (the page's start address): select it once, as soon as it is in the list. The page gives up after 10 s.
-    const hit = wantedId && entries.find((e) => e.s.session_id === wantedId)
-    if (hit) {
-      if (openRef.current === null) place.current = 0
-      setView('live')
-      setOpenId(hit.key)
-      setOpened((n) => n + 1)
-      setRevealId(hit.key)
-      setFocusPanel(false)
-      onWantedUsed?.()
-    }
-  }, [wantedId, entries, onWantedUsed])
-  useEffect(() => {
-    // The app session just started from the New session sheet: its panel opens here, once it is in the list.
-    const wantedKey = wantedApp && (wantedApp.startsWith('term:') ? wantedApp : `app:${wantedApp}`) // a started terminal session comes as `term:<id>`
-    if (wantedKey && entries.some((e) => e.key === wantedKey)) {
-      if (openRef.current === null) place.current = 0
-      setView('live')
-      setOpenId(wantedKey)
-      setOpened((n) => n + 1)
-      setFocusPanel(true)
-      onWantedAppUsed?.()
-    }
-  }, [wantedApp, entries, onWantedAppUsed])
   // T121 (F7, F8): while the pointer or the focus is on the rows, the rows already shown keep their place and stay listed whatever the filters say.
   const [hold, setHold] = useState({ pointer: false, focus: false })
   const holding = hold.pointer || hold.focus
@@ -836,6 +848,41 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   if (!holding) placedId.current = chat
   const brain = (placedId.current !== null && entries.find((e) => e.s.session_id === placedId.current)) || null
   const others = useMemo(() => (brain ? entries.filter((e) => e !== brain) : entries), [entries, brain])
+  // T196 (FR-167): a session another one started by itself is inside that one's row. Not one the owner drives from the app, the brain chat, the open one, or
+  // one that is a row under the pointer now.
+  const openKey = selected?.key ?? null
+  const shownIds = useRef([])
+  const parentOf = useCallback((e) => (e.app || e.term || e === brain || e.key === openKey || (holding && shownIds.current.includes(rowId(e))) ? null : e.s.parent), [brain, openKey, holding])
+  const families = useMemo(() => fold(entries, (e) => e.s.session_id, parentOf), [entries, parentOf])
+  const mainOf = useMemo(() => new Map([...families].flatMap(([main, kids]) => kids.map((kid) => [kid, main]))), [families])
+  useEffect(() => {
+    // The session the app asked for (the page's start address): select it once, as soon as it is in the list. The page gives up after 10 s.
+    const hit = wantedId && entries.find((e) => e.s.session_id === wantedId)
+    if (hit) {
+      if (openRef.current === null) place.current = 0
+      setView('live')
+      const main = mainOf.get(hit) ?? hit // a sub-process is asked for: its main session opens, with it in the panel (T196)
+      setPick(main === hit ? null : { session: hit.s.session_id, agent: null, name: nameOf(hit.s, false), kind: 'sub-process' })
+      setOpenId(main.key)
+      setOpened((n) => n + 1)
+      setRevealId(main.key)
+      setFocusPanel(false)
+      onWantedUsed?.()
+    }
+  }, [wantedId, entries, mainOf, onWantedUsed])
+  useEffect(() => {
+    // The app session just started from the New session sheet: its panel opens here, once it is in the list.
+    const wantedKey = wantedApp && (wantedApp.startsWith('term:') ? wantedApp : `app:${wantedApp}`) // a started terminal session comes as `term:<id>`
+    if (wantedKey && entries.some((e) => e.key === wantedKey)) {
+      if (openRef.current === null) place.current = 0
+      setView('live')
+      setPick(null)
+      setOpenId(wantedKey)
+      setOpened((n) => n + 1)
+      setFocusPanel(true)
+      onWantedAppUsed?.()
+    }
+  }, [wantedApp, entries, onWantedAppUsed])
   const focused = useRef(null)
   focused.current = document.activeElement?.id ?? ''
   useLayoutEffect(() => {
@@ -845,13 +892,26 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
     document.getElementById(focused.current)?.focus({ preventScroll: true })
     quietFocus.current = false
   }, [brain?.s.session_id])
-  const facts = useMemo(() => others.map((e) => ({ state: statusOf(e, now, state.windowS), project: e.s.project ?? '', kind: kindOf(e.s, e.app) })), [others, now, state.windowS])
-  const openKey = selected?.key ?? null
-  const shownIds = useRef([])
+  // The state of a whole family counts for each of it: a main session with something inside that waits for the owner is one that needs them.
+  const stateOfAll = useMemo(() => {
+    const out = new Map()
+    for (const [main, kids] of families) {
+      const states = [statusOf(main, now, state.windowS), ...kids.map((k) => ({ waiting: 'needs', running: 'working' })[processState(k).data] ?? 'idle')]
+      const word = ['needs', 'working'].find((w) => states.includes(w)) ?? 'idle'
+      for (const e of [main, ...kids]) out.set(e, word)
+    }
+    return out
+  }, [families, now, state.windowS])
+  const factsOf = useCallback((e) => ({ state: stateOfAll.get(e), project: e.s.project ?? '', kind: kindOf(e.s, e.app) }), [stateOfAll])
+  const facts = useMemo(() => others.filter((e) => families.has(e)).map(factsOf), [others, families, factsOf]) // the filters count main sessions
   const groups = useMemo(() => {
     const held = holding ? new Map(shownIds.current.map((id, i) => [id, i])) : null
-    return group(others.filter((e, i) => e.key === openKey || held?.has(rowId(e)) || passes(facts[i], filters)), held) // the open session's row stays listed, whatever the filters say
-  }, [others, facts, filters, openKey, holding])
+    const kept = entries.filter((e) => e === brain || e.key === openKey || held?.has(rowId(e)) || passes(factsOf(e), filters)) // the open session's row stays listed, whatever the filters say
+    const mains = fold(kept, (e) => e.s.session_id, parentOf) // again: one whose main session the filters left out has its own row
+    mains.delete(brain)
+    for (const e of mains.keys()) if (families.has(e)) mains.set(e, families.get(e)) // all of it is inside, also what the filters would leave out
+    return group(mains, held)
+  }, [entries, brain, families, factsOf, parentOf, filters, openKey, holding])
   shownIds.current = groups.flatMap((g) => g.rows.map((r) => rowId(r.e)))
   const rowsBox = useRef(null)
   useEffect(() => {
@@ -860,20 +920,36 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
   }, [groups, hold.focus])
   const shown = groups.reduce((n, g) => n + g.rows.length, 0)
   const [notices, endPrompt] = useNotices(sessions)
-  const needing = entries.filter(asksYou).length // the rule of the *Needs me* filter: a state, a prompt in the panel, or a prompt card
+  const needing = [...families].filter(([e, kids]) => [e, ...kids].some(asksYou)).length // the rule of the *Needs me* filter: a state, a prompt in the panel, or a prompt card
   const all = entries.map((e) => e.s)
   const maxTokens = Math.max(0, ...all.map((s) => s.tokens_in + s.tokens_out))
   const maxCost = Math.max(0, ...all.map((s) => s.cost))
   const maxCalls = Math.max(0, ...all.map((s) => s.tool_calls))
   const byId = new Map(entries.map((e) => [e.s.session_id, e]))
+  // A sub-process in the live list opens in the panel of a live session, so a question of it can be answered; it stays there when it leaves the list (T121, F6).
+  const pickedNow = pick !== null && pick.agent === null ? byId.get(pick.session) : undefined
+  const lastPicked = useRef(null)
+  if (pickedNow) lastPicked.current = pickedNow
+  const picked = pickedNow ?? (pick !== null && pick.agent === null && lastPicked.current?.s.session_id === pick.session ? lastPicked.current : null)
+  const panel = picked ?? selected
   /** Who started it, in the words of that session's row; its short id when it is not listed. */
   const starter = (id) => {
     const up = byId.get(id)
     return up ? nameOf(up.s, up === brain) : id.slice(0, ID_CHARS)
   }
-  const rowOf = (e, nested = false) => (
+  const kidsOf = (e) => families.get(e) ?? []
+  const wordsOf = (e) => insideText(e.s.inside, kidsOf(e).length, kidsOf(e).filter((k) => processState(k).data !== 'done').length)
+  const treeOf = (e) => ({
+    sessionId: e.s.session_id,
+    name: nameOf(e.s, e === brain),
+    live: !gone,
+    stateOfProcess: (id) => (byId.has(id) ? processState(byId.get(id)) : null),
+    picked: pick,
+    onPick: setPick,
+  })
+  const rowOf = (e) => (
+    <Fragment key={rowId(e)}>
     <SessionRow
-      key={rowId(e)}
       s={e.s}
       k={e.key}
       now={now}
@@ -883,13 +959,20 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
       card={e.card}
       popped={e.term ? popped.has(e.term.id) : false}
       brain={e === brain}
-      nested={nested}
+      inside={wordsOf(e)}
+      asks={insideAsks(kidsOf(e))}
       startedBy={e.s.parent ? starter(e.s.parent) : null}
       onToggle={onToggle}
       tokensPct={share(e.s.tokens_in + e.s.tokens_out, maxTokens)}
       costPct={share(e.s.cost, maxCost)}
       callsPct={share(e.s.tool_calls, maxCalls)}
     />
+    {e.key === selected?.key && e.s.session_id && wordsOf(e) !== null && (
+      <li className="live-inside">
+        <Inside {...treeOf(e)} />
+      </li>
+    )}
+    </Fragment>
   )
   // T188: the open panel sits beside the list (below it on a phone), as in the prototype; the chat no longer takes the whole window.
   const [feedOpen, setFeedOpen] = useState(false) // the strip's *Show tool calls*: the calls of every listed session, newest first
@@ -976,7 +1059,7 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
         <p className="muted">{`No active sessions. A session appears here when it wrote a record in the last ${Math.round(state.windowS / 60)} minutes.`}</p>
       )}
       {(entries.length > 0 || selected) && (
-        <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term ? 'true' : undefined}>
+        <div className="live-split" data-open={selected ? 'true' : undefined} data-term={selected?.term && !pick ? 'true' : undefined}>
           <div className="live-sessions">
             {brain && (
               <section className="live-brain" aria-labelledby="live-brain-chat">
@@ -1010,16 +1093,19 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
               <section key={a.account} aria-labelledby={`live-acc-${i}`}>
                 <h2 id={`live-acc-${i}`}>{a.account}</h2>
                 <ul className="live-list">
-                  {a.rows.map((r) => rowOf(r.e, r.nested))}
+                  {a.rows.map((r) => rowOf(r.e))}
                 </ul>
               </section>
             ))}
             </div>
           </div>
           {selected && (
-            <div className="live-panel-col">
+            <div className="live-panel-col" data-inside={pick !== null || undefined}>
               {stale && selected.app && <p role="status" className="muted">Cannot reach the app right now. Showing the last answer.</p>}
-              {selected.term ? (
+              {selected.term && !pick && selected.s.session_id && wordsOf(selected) !== null && <InsideFold key={`in-${opened}`} words={wordsOf(selected)} {...treeOf(selected)} />}
+              {pick && !picked ? (
+                <InsidePanel key={`${pick.session}/${pick.agent}`} id="live-panel" pick={pick} mainName={nameOf(selected.s, selected === brain)} live={!gone && (byId.has(pick.session) || pick.session === selected.s.session_id)} onBack={() => setPick(null)} />
+              ) : selected.term && !pick ? (
                 <Suspense fallback={<Loading label="Loading the terminal" />}>
                   <TermPanel
                     key={opened}
@@ -1035,15 +1121,15 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
                 </Suspense>
               ) : (
               <SessionPanel
-                key={opened}
-                s={selected.s}
-                gone={gone}
-                brain={chat !== null && selected.s.session_id === chat}
-                app={selected.app}
+                key={picked ? `in-${pick.session}` : opened}
+                s={panel.s}
+                gone={picked ? !byId.has(pick.session) : gone}
+                brain={chat !== null && panel.s.session_id === chat}
+                app={panel.app}
                 now={now}
-                notice={notices[selected.s.session_id]}
-                lead={selected.s.pending === null ? <Questions states={statesOf(selected.s)} /> : null}
-                fallback={<Feed items={selected.s.feed} />}
+                notice={notices[panel.s.session_id]}
+                lead={panel.s.pending === null ? <Questions states={statesOf(panel.s)} /> : null}
+                fallback={<Feed items={panel.s.feed} />}
                 onChange={replace}
                 onClosed={onClosed}
                 onEnd={endPrompt}
@@ -1051,8 +1137,9 @@ function Live({ state, link, reconnect, wantedId = null, onWantedUsed, appSessio
                 onOpenChanges={appSessions && apps !== null ? onOpenChanges : undefined}
                 onOpenSettings={onOpenSettings}
                 onRenamed={onRenamed}
-                onBack={closePanel}
-                autoFocus={focusPanel}
+                backLabel={picked ? `Back to ${nameOf(selected.s, selected === brain)}` : undefined}
+                onBack={picked ? () => setPick(null) : closePanel}
+                autoFocus={picked ? true : focusPanel}
               />
               )}
             </div>

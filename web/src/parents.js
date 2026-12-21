@@ -1,5 +1,5 @@
-// A session that a `claude` process of another session wrote belongs to that session (T195, FR-166). The server says who started it (`parent_session`); the
-// Live and the Past list draw it under its parent with this.
+// Sessions as a tree (T195, T196, FR-167): a session that a `claude` process of another session wrote belongs inside that session. The server says who
+// started it (`parent_session`); the Live list folds it into the main session's row with this.
 
 /** The top one of the listed sessions above this one: itself when who started it is not listed, or when the data goes round in a loop. */
 function rootOf(e, byId, parentOf) {
@@ -13,22 +13,24 @@ function rootOf(e, byId, parentOf) {
   return at
 }
 
-/**
- * `list` as `[{ e, nested }]`: a family (a session and all it started, down to the last one) stands together, the oldest ancestor first, the others in their
- * order in `list`; a family stands where its first member stood. `keep`: the order stays as it is (rows held under the pointer). `nested`: drawn under the row above.
- */
-export function nest(list, idOf, parentOf, keep = false) {
+/** `list` as a Map of its main sessions, in their order, each with the listed sessions inside it, down to the last one. A session is in it once. */
+export function fold(list, idOf, parentOf) {
   const byId = new Map(list.map((e) => [idOf(e), e]).filter(([id]) => id))
-  const root = new Map(list.map((e) => [e, rootOf(e, byId, parentOf)]))
-  let rows = list
-  if (!keep) {
-    const families = new Map()
-    for (const e of list) {
-      const top = root.get(e)
-      if (!families.has(top)) families.set(top, [top])
-      if (e !== top) families.get(top).push(e)
-    }
-    rows = [...families.values()].flat()
+  const mains = new Map()
+  const kids = []
+  for (const e of list) {
+    const top = rootOf(e, byId, parentOf)
+    if (top === e) mains.set(e, [])
+    else kids.push([top, e])
   }
-  return rows.map((e, i) => ({ e, nested: i > 0 && root.get(e) !== e && root.get(rows[i - 1]) === root.get(e) }))
+  for (const [top, e] of kids) mains.get(top).push(e)
+  return mains
+}
+
+/** The words of a main row: `3 inside · 1 running`, or null when nothing is inside. `kids`: how many are listed now, for a server that counts none yet. */
+export function insideText(inside, kids = 0, kidsRunning = 0) {
+  const n = (v) => (Number.isInteger(v) && v > 0 ? v : 0)
+  const total = n(inside?.agents) + Math.max(n(inside?.processes), kids)
+  const running = n(inside?.agents_running) + kidsRunning
+  return total === 0 ? null : `${total} inside${running > 0 ? ` · ${running} running` : ''}`
 }

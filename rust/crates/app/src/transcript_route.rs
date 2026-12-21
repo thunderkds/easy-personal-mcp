@@ -24,10 +24,10 @@ use axum::extract::{Path, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use easy_personal_core::live::{account_roots, parent_in_head};
+use easy_personal_core::live::account_roots;
 use easy_personal_core::store::{self, session_transcript_path};
 use easy_personal_core::transcript::{self, Window};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::path::PathBuf;
 
 const UNKNOWN: &str = "no such session";
@@ -82,7 +82,7 @@ fn past(api: &Api, id: &str) -> Option<(String, bool)> {
 }
 
 /// The real `projects` folders of the confirmed Claude accounts.
-fn real_roots(conn: &rusqlite::Connection) -> Vec<PathBuf> {
+pub(crate) fn real_roots(conn: &rusqlite::Connection) -> Vec<PathBuf> {
     let projects = std::env::var_os("EASY_PERSONAL_CLAUDE_PROJECTS")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from);
@@ -101,38 +101,6 @@ fn is_inside(file: &std::path::Path, roots: &[PathBuf]) -> bool {
             .parent()
             .and_then(|dir| dir.canonicalize().ok())
             .is_some_and(|dir| roots.iter().any(|root| dir.starts_with(root)))
-}
-
-/// T195 (FR-166): sets `parent_session` (the session that started it, or null) on each session of a past page, from the head
-/// of its transcript. The store has no index on the session id, so the file comes from the event at the row's own `last`
-/// time; that one can be a sub-agent's, whose path names the main file.
-pub(crate) fn attach_parents(conn: &rusqlite::Connection, body: &mut Value) {
-    let roots = real_roots(conn);
-    for session in body["sessions"].as_array_mut().into_iter().flatten() {
-        let parent = session["id"].as_str().and_then(|id| {
-            let source: String = conn
-                .query_row(
-                    "SELECT source_path FROM events WHERE ts_utc = ?1 AND session_id = ?2 AND source = 'claude_code' LIMIT 1",
-                    [session["last"].as_str()?, id],
-                    |r| r.get(0),
-                )
-                .ok()?;
-            let file = main_of(std::path::Path::new(&source), id)?;
-            is_inside(&file, &roots)
-                .then(|| parent_in_head(&file, id))
-                .flatten()
-        });
-        session["parent_session"] = json!(parent);
-    }
-}
-
-/// `<folder>/<id>.jsonl` from that path, or from a path below `<folder>/<id>/`.
-fn main_of(source: &std::path::Path, id: &str) -> Option<PathBuf> {
-    let name = format!("{id}.jsonl");
-    source
-        .ancestors()
-        .find(|p| p.file_name().is_some_and(|n| n == id || n == name.as_str()))
-        .map(|p| p.with_file_name(&name))
 }
 
 /// The `agent` value of the query as written (never decoded: a `%`, `.` or `/` fails the pattern): `Ok(None)` without the key,
@@ -462,53 +430,6 @@ mod tests {
         )
         .unwrap();
         (path, id)
-    }
-
-    /// T195: the parent of a past session comes from the head of its own file, also when its newest event is a sub-agent's,
-    /// and never from a file outside the confirmed account's folder.
-    #[test]
-    fn a_past_page_names_the_session_that_started_each_one() {
-        let temp = Temp::new();
-        let kid = |dir: &std::path::Path, id: &str| {
-            let text = json!({"type": "derived-from", "v": 1, "sessionId": id, "sessions": [
-                {"type": "claude_code_session", "id": "mum", "via": "subprocess", "started": id}]});
-            let file = dir.join(format!("{id}.jsonl"));
-            std::fs::write(&file, format!("{text}\n")).unwrap();
-            file
-        };
-        let file = kid(&projects(&temp), "kid");
-        let sub = kid(&projects(&temp), "sub").with_file_name("sub/subagents/agent-a.jsonl");
-        let stray = kid(&temp.0, "stray");
-        let gone = projects(&temp).join("gone.jsonl");
-        let (store, _) = past_store(&temp, &file);
-        let conn = rusqlite::Connection::open(&store).unwrap();
-        let t = "2031-01-01T00:00:00.000000Z";
-        for (n, (id, path)) in [
-            ("kid", &file),
-            ("sub", &sub),
-            ("stray", &stray),
-            ("gone", &gone),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            conn.execute(
-                "INSERT INTO events (machine_id, source, source_path, inode, byte_offset, abstained, ts_utc, session_id) \
-                 VALUES ('m', 'claude_code', ?1, 1, ?2, 0, ?3, ?4)",
-                rusqlite::params![path.display().to_string(), n as i64, t, id],
-            )
-            .unwrap();
-        }
-        let row = |id: &str| json!({"id": id, "last": t});
-        let mut body = json!({"sessions": [row("kid"), row("sub"), row("stray"), row("gone"), row("unknown")]});
-        super::attach_parents(&conn, &mut body);
-        let got: Vec<&Value> = body["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| s.get("parent_session").expect("always there"))
-            .collect();
-        assert_eq!(json!(got), json!(["mum", "mum", null, null, null]));
     }
 
     #[tokio::test]

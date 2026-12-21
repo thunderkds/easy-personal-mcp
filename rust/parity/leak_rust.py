@@ -197,6 +197,7 @@ TRANSCRIPT_AGENT_ID = "a1addd7ec56e8f010"
 TRANSCRIPT_AGENT_CALL = "toolu_t124_parent"
 TRANSCRIPT_LIVE_ID = "00000000-0000-4000-8000-0000000000c1"
 TRANSCRIPT_PAST_ID = "00000000-0000-4000-8000-0000000000c2"
+TRANSCRIPT_CHILD_ID = "00000000-0000-4000-8000-0000000000d3"  # T196: a sub-process the live one started with a slash command
 TRANSCRIPT_ALERTS_ID = "00000000-0000-4000-8000-0000000000c3"
 # T106 (FR-114, FR-115, DDR-0006): strings of an answer-bridge conversation (a `hook ask` that waits for the owner). Each may be on
 # `GET /api/live` while its hook waits (the typed ones never are) and on `hook ask`'s stdout when the owner picked or typed it
@@ -305,6 +306,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/store/health": [""],  # T059: also over a store planted with canaries, in `store_check`
     "/api/live/sessions/{id}/transcript": ["", "?after=x", "?before=x", "?after=1&before=2", "?agent=x", "?agent=..%2Fx", "?agent="],  # T115, T124: asked literally (an id that is no id: the 404); the real ones are in `serve`
     "/api/live/sessions/{id}/agents": [""],  # T124 (FR-129): likewise; the real one is in `transcripts`
+    "/api/live/sessions/{id}/processes": [""],  # T196 (FR-167): likewise
     "/api/live": [],  # a stream that never ends: read bounded by `live_first` (the first message, then close), T056
     "/api/machine": [""],  # T072: the in-memory machine status history; no store, no path
     "/api/effectiveness": ["", "?since=2026-01-01", "?workspace=acme", "?account=1", "?account=nope", "?since=garbage"],  # T075
@@ -416,6 +418,11 @@ GUARD_CALLS = [
     ("agents wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/agents", {"Host": "localhost:1"}),
     ("agents foreign origin", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/agents", {"Origin": "http://evil.invalid"}),
     ("agents write method", "POST", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/agents", {}),
+    ("processes no token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/processes", {"x-dashboard-token": None}),  # T196
+    ("processes wrong token", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/processes", {"x-dashboard-token": "wrong"}),
+    ("processes wrong host", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/processes", {"Host": "localhost:1"}),
+    ("processes foreign origin", "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/processes", {"Origin": "http://evil.invalid"}),
+    ("processes write method", "POST", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/processes", {}),
     ("report id", "GET", "/api/reports/1", {}),
     ("report id too long", "GET", "/api/reports/1000000000000000000", {}),
     ("report write method", "DELETE", "/api/reports/1", {}),
@@ -1295,6 +1302,14 @@ def plant_transcripts(t: Canaries, projects: Path) -> None:
         transcript_lines(t, TRANSCRIPT_LIVE_ID, "/work/transcript", now - datetime.timedelta(minutes=2, seconds=30), True))
     (folder / f"{TRANSCRIPT_PAST_ID}.jsonl").write_text(
         transcript_lines(t, TRANSCRIPT_PAST_ID, "/work/transcript", now - datetime.timedelta(days=3), False))
+    # T196 (FR-167): its arguments and text are the owner's words; only the command's name may leave the head of the file
+    child = {"type": "derived-from", "v": 1, "sessionId": TRANSCRIPT_CHILD_ID, "sessions": [
+        {"type": "claude_code_session", "id": TRANSCRIPT_LIVE_ID, "via": "subprocess", "started": TRANSCRIPT_CHILD_ID}]}
+    when = (now - datetime.timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    prompt = f"<command-name>/verify</command-name>\n<command-args>{t.values['transcript_user']} {t.values['transcript_secret']}</command-args>"
+    first = {"type": "user", "sessionId": TRANSCRIPT_CHILD_ID, "entrypoint": "sdk-cli", "isSidechain": False, "cwd": "/work/transcript",
+             "timestamp": when, "message": {"role": "user", "content": prompt}}
+    (folder / f"{TRANSCRIPT_CHILD_ID}.jsonl").write_text(json.dumps(child) + "\n" + json.dumps(first) + "\n")
     plant_agent(t, folder / TRANSCRIPT_LIVE_ID / "subagents", now - datetime.timedelta(minutes=2))  # T124
 
 
@@ -1738,6 +1753,12 @@ def transcripts(run: Run, checks: list[str], port: int, token: str) -> None:
     row = (listed.get("agents") or [{}])[0]
     ok = status == 200 and listed.get("total") == 1 and all(row.get(k) == v for k, v in want.items()) and not t.find(blob)
     checks.append(f"check T124 agents list names the stream, no transcript text  {'ok' if ok else 'FAILED'} (status {status}, {row})")
+    # T196 (FR-167): the sub-process is listed by its command's name, without a word of its prompt
+    status, blob = request(port, "GET", f"/api/live/sessions/{TRANSCRIPT_LIVE_ID}/processes", base)
+    run.add(f"api processes list -> {status}", blob)
+    row = ((body(blob) if status == 200 else {}).get("processes") or [{}])[0]
+    ok = (row.get("id"), row.get("parent"), row.get("command")) == (TRANSCRIPT_CHILD_ID, TRANSCRIPT_LIVE_ID, "/verify") and not t.find(blob)
+    checks.append(f"check T196 processes list names the command, no prompt text  {'ok' if ok else 'FAILED'} (status {status}, {row})")
     status, blob = request(port, "GET", route(TRANSCRIPT_LIVE_ID, f"?agent={TRANSCRIPT_AGENT_ID}"), base)
     run.add(f"{TRANSCRIPT_OK}agent transcript -> {status}", blob)
     shown = {name for name, _ in t.find(blob)} if status == 200 else set()

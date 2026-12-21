@@ -387,7 +387,7 @@ export const folderName = (folder) => String(folder ?? '').split('/').filter(Boo
  * `gone` (T121, FR-072): the session left the live list; the panel stays with what it last had, says so, and drops its controls and composer.
  * `brain` (T157, FR-156): the session is the brain chat, named "Brain chat" unless the owner named it.
  */
-export default function SessionPanel({ s, app, now, notice, fallback, lead, onChange, onClosed, onEnd, onResume, onOpenChanges, onOpenSettings, onRenamed, onBack, autoFocus = false, gone = false, brain = false }) {
+export default function SessionPanel({ s, app, now, notice, fallback, lead, onChange, onClosed, onEnd, onResume, onOpenChanges, onOpenSettings, onRenamed, onBack, backLabel = 'Back to sessions', autoFocus = false, gone = false, brain = false }) {
   const heading = useRef(null)
   useEffect(() => {
     if (autoFocus) heading.current?.focus()
@@ -490,7 +490,7 @@ export default function SessionPanel({ s, app, now, notice, fallback, lead, onCh
       }}
     >
       <header className="sess-head">
-        <button type="button" className="session-back" aria-label="Back to sessions" onClick={onBack}>
+        <button type="button" className="session-back" aria-label={backLabel} onClick={onBack}>
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" focusable="false">
             <path d="M12 4l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
