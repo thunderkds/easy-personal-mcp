@@ -58,8 +58,9 @@ const STOP_WAIT: Duration = Duration::from_secs(10);
 /// Python's `THREAD_NAME`.
 const THREAD_NAME: &str = "easy-personal-live-tail";
 
-/// Python's `_SESSION_KEYS` (no cache counts), and `agents` (Rust only, T113: the step of each agent on each flow).
-const SESSION_KEYS: [&str; 12] = [
+/// Python's `_SESSION_KEYS` (no cache counts), `agents` (Rust only, T113: the step of each agent on each flow)
+/// and `parent_session` (Rust only, T195: the session that started this one, or null).
+const SESSION_KEYS: [&str; 13] = [
     "session_id",
     "account",
     "project",
@@ -72,6 +73,7 @@ const SESSION_KEYS: [&str; 12] = [
     "stage",
     "stage_skill",
     "agents",
+    "parent_session",
 ];
 /// Python's `_EVENT_KEYS` (no cache counts).
 const EVENT_KEYS: [&str; 14] = [
@@ -1149,10 +1151,12 @@ mod tests {
                 let got: Vec<Value> = messages(&bytes)
                     .into_iter()
                     .map(|(event, id, mut data)| {
-                        // T113 (Rust only): the oracle's snapshots have no `agents`
+                        // T113, T195 (Rust only): the oracle's snapshots have no `agents` and no `parent_session`
                         if event == "snapshot" {
                             for session in data["sessions"].as_array_mut().into_iter().flatten() {
-                                session.as_object_mut().unwrap().remove("agents");
+                                let session = session.as_object_mut().unwrap();
+                                session.remove("agents");
+                                assert_eq!(session.remove("parent_session"), Some(Value::Null));
                             }
                         }
                         json!([event, id, data])

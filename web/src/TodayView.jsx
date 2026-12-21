@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState } from 'react'
 import { getJson } from './api.js'
-import { isIdle, LiveContext, statesOf } from './LiveView.jsx'
+import { LiveContext, runningCount, statesOf } from './LiveView.jsx'
 import { PendingAnswer } from './PendingAnswer.jsx'
 import { useLoad } from './useLoad.js'
 
@@ -80,7 +80,7 @@ export default function TodayView({ steps, accounts, labs = true, go = () => {},
   const known = Boolean(live?.loaded)
   const sessions = known ? Object.values(live.state.sessions) : []
   const waiting = sessions.filter(waitsForYou).sort((a, b) => Date.parse(b.last_ts) - Date.parse(a.last_ts))
-  const running = sessions.filter((s) => !isIdle(s, now, live.state.windowS)).length
+  const running = known ? runningCount(live.state, now) : 0
   const brainAsks = brain?.open ?? 0
   const need = waiting.length + brainAsks
   const five = fiveHour(accounts)

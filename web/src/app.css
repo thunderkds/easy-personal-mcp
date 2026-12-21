@@ -752,6 +752,8 @@ main.live { max-width: none; }
 .live-list { display: flex; flex-direction: column; gap: var(--space-2); }
 .live-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-cell); font-weight: 500; color: var(--color-link); }
 .live-session { position: relative; container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-raised); }
+.live-session[data-nested] { margin-left: var(--space-4); } /* a session the one above started (T195) */
+.live-from { min-width: 0; max-width: 100%; overflow-wrap: anywhere; font-size: var(--fs-label); color: var(--color-muted); }
 .live-session:hover, .live-session[data-open] { background: var(--color-selected); }
 main button.live-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; text-align: left; cursor: pointer; }
 main button.live-row:hover { background: none; }

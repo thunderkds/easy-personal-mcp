@@ -530,7 +530,8 @@ async fn sessions(State(api): State<Api>, uri: Uri) -> Response {
 }
 
 /// `GET /api/sessions/past?project=&branch=&from=&to=&kind=&account=&before=` (T117, FR-126): one page of past sessions from
-/// the store's metadata (`sessions::past_sessions`), each with the owner's name from `session_names.json` (or `null`).
+/// the store's metadata (`sessions::past_sessions`), each with the owner's name from `session_names.json` (or `null`)
+/// and the session that started it (`parent_session`, T195).
 async fn sessions_past(State(api): State<Api>, uri: Uri) -> Response {
     let dir = session_names::dir_of(&api);
     serve(api, uri, move |conn, q, now| {
@@ -545,6 +546,7 @@ async fn sessions_past(State(api): State<Api>, uri: Uri) -> Response {
         };
         let mut body = past_sessions(conn, filter, now).map_err(metrics_failure)?;
         session_names::attach(&mut body, dir.as_deref());
+        crate::transcript_route::attach_parents(conn, &mut body);
         Ok(body)
     })
     .await

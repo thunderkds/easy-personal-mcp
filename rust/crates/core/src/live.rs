@@ -20,6 +20,8 @@
 //! page only draws it. A change of any step, of the first time at a step or a new agent moves `state_version` once.
 //! T139: and the step on the one own flow (FR-119) its repo is assigned to, from the flows the app hands
 //! [`LiveTail::set_own_flows`] (this module reads no file); the time at a step is counted on that flow.
+//! Rust only (T195, FR-166): a session a `claude` process of another session wrote carries `parent_session`, the id of the
+//! session that started it, from Claude Code's `derived-from` record ([`parent_of`]).
 //!
 //! Hostile files (wave-3 rules): every transcript and meta file is opened `O_NOFOLLOW | O_NONBLOCK`, judged on the open
 //! handle (a regular file with the scanned inode), and read through a bound. ⚠ decided for you, where Python differs:
@@ -40,6 +42,7 @@ use crate::ingest::secret::is_secret;
 use crate::jobs::command_name;
 use crate::metrics::{format_stored, parse_iso};
 use crate::prices::PriceTable;
+use crate::sessions::valid_session_id;
 use crate::store;
 use crate::workflow::OwnFlow;
 use crate::writer::Event;
@@ -84,6 +87,8 @@ pub const QUESTION_MAX_CHARS: usize = 300;
 /// `input.questions[i]`; `options` and anything deeper are not kept (FR-106).
 const LIVE_KEEP_DEPTH: usize = 7;
 const SECOND: i64 = 1_000_000;
+/// T195: how many lines of a transcript [`parent_in_head`] reads (Claude Code writes the record in the first 6).
+const PARENT_HEAD_LINES: usize = 16;
 /// FR-112: a session with a record newer than this many seconds is still open somewhere (T105).
 pub const RESUME_QUIET_S: i64 = 120;
 
@@ -519,7 +524,7 @@ impl Item {
 pub fn line_item(line: &[u8], project_of: &mut dyn FnMut(&str) -> String) -> Option<Item> {
     match parse_line(line, project_of)? {
         Parsed::Item(item) => Some(item),
-        Parsed::Turn => None,
+        Parsed::Turn | Parsed::Parent { .. } => None,
     }
 }
 
@@ -530,6 +535,60 @@ enum Parsed {
     /// FR-105: a main-thread `assistant` or `user` record the item step skips (it abstains, or has no `sessionId` or
     /// `timestamp`): it still ends the turn of its stream.
     Turn,
+    /// T195: a `derived-from` record that names the session's parent.
+    Parent {
+        session_id: String,
+        parent: String,
+    },
+}
+
+/// T195 (FR-166): `(session, the session that started it)` of a `derived-from` record. Claude Code also writes the record
+/// after a compact (`via: "compact"`, the session itself) and a `/clear` (`via: "clear"`, the one before): neither is a
+/// parent. Only a `subprocess` entry about this very session counts, the last one when it was resumed from another.
+fn parent_of(record: &Value) -> Option<(String, String)> {
+    if record.get("type").as_str() != Some(b"derived-from") {
+        return None;
+    }
+    let id = |v: &Value| label(v).filter(|id| valid_session_id(id));
+    let session_id = id(record.get("sessionId"))?;
+    let Value::Array(entries) = record.get("sessions") else {
+        return None;
+    };
+    let parent = entries
+        .iter()
+        .rev()
+        .filter(|e| {
+            e.is_dict()
+                && e.get("type").as_str() == Some(b"claude_code_session")
+                && e.get("via").as_str() == Some(b"subprocess")
+                && e.get("started").as_str() == Some(session_id.as_bytes())
+        })
+        .find_map(|e| id(e.get("id")).filter(|p| *p != session_id))?;
+    Some((session_id, parent))
+}
+
+/// T195: the parent of `session_id` from the first [`PARENT_HEAD_LINES`] lines of its transcript. `None` when they name
+/// none, or the file is missing, a symlink or not a regular file.
+pub fn parent_in_head(path: &Path, session_id: &str) -> Option<String> {
+    head_parent(path)
+        .filter(|(id, _)| id == session_id)
+        .map(|(_, parent)| parent)
+}
+
+fn head_parent(path: &Path) -> Option<(String, String)> {
+    let mut reader = BufReader::new(open_regular(path)?.0);
+    for _ in 0..PARENT_HEAD_LINES {
+        match next_line(&mut reader).ok()? {
+            Next::Line(line) => {
+                if let Some(found) = json::loads(&line).as_ref().and_then(parent_of) {
+                    return Some(found);
+                }
+            }
+            Next::Skipped(_) => {}
+            Next::End => return None,
+        }
+    }
+    None
 }
 
 /// [`line_item`], keeping a skipped main-thread `assistant`/`user` record as [`Parsed::Turn`]. A line is parsed with
@@ -539,6 +598,9 @@ fn parse_line(line: &[u8], project_of: &mut dyn FnMut(&str) -> String) -> Option
     let mut record = json::loads(line)?;
     if !record.is_dict() {
         return None;
+    }
+    if let Some((session_id, parent)) = parent_of(&record) {
+        return Some(Parsed::Parent { session_id, parent });
     }
     if is_meta_user(&record) {
         return None; // T111 (FR-121): `Stop hook feedback:` and other meta records are not the owner's prompts
@@ -1091,6 +1153,9 @@ pub struct LiveTail {
     last_id: i64,
     sessions: Ordered<Session>,
     projects: HashMap<String, String>,
+    /// T195: session id -> the session that started it. Kept apart from `sessions`: the record comes before the first one
+    /// that creates the session.
+    parents: HashMap<String, String>,
     offsets: HashMap<String, (u64, u64)>,
     primed: bool,
     replaying: bool,
@@ -1126,6 +1191,7 @@ impl LiveTail {
             last_id: 0,
             sessions: Ordered::default(),
             projects: HashMap::new(),
+            parents: HashMap::new(),
             offsets: HashMap::new(),
             primed: false,
             replaying: false,
@@ -1286,17 +1352,18 @@ impl LiveTail {
                 json!(figures.iter().fold(0.0, |a, f| a + f.1.unwrap_or(0.0)))
             };
             let attention: Vec<Json> = s.attention.iter().map(attention_json).collect();
-            sessions.push((
-                &s.last_ts,
-                json!({
+            let mut row = json!({
                     "session_id": id, "account": s.account,
                     "project": s.project.as_deref().unwrap_or("(unknown)"), "last_ts": s.last_ts,
                     "tool_calls": s.tool_calls, "tokens_in": sum(0), "tokens_out": sum(1),
                     "cache_creation": sum(2), "cache_read": sum(3), "cost_usd": cost,
                     "attention": attention, "stage": s.stage, "stage_skill": s.stage_skill,
                     "agents": agent_rows(s, flow_of(&self.own, &self.assigned, s.project.as_deref())).iter().map(AgentRow::to_json).collect::<Vec<_>>(),
-                }),
-            ));
+            });
+            if let Some(parent) = self.parents.get(id) {
+                row["parent_session"] = json!(parent); // absent without one: the rest is Python's snapshot
+            }
+            sessions.push((&s.last_ts, row));
         }
         sessions.sort_by(|a, b| b.0.cmp(a.0)); // stable: Python's `sort(reverse=True)` keeps ties in order
         json!({
@@ -1436,6 +1503,9 @@ impl LiveTail {
             let mut reader = BufReader::new(file);
             let mut start = size.saturating_sub(WARM_MAX_BYTES);
             if start > 0 {
+                if let Some((id, parent)) = head_parent(Path::new(path)) {
+                    self.parents.insert(id, parent); // T195: the replay below does not reach the head
+                }
                 reader.seek(SeekFrom::Start(start - 1))?;
                 start += match next_line(&mut reader)? {
                     Next::Line(l) => l.len() as u64,
@@ -1530,6 +1600,17 @@ impl LiveTail {
 
     // -- state updates ------------------------------------------------------------------------------------------------
 
+    /// T195: keep who started a session; a change of a session the page may show moves `state_version`.
+    fn set_parent(&mut self, session_id: String, parent: String) {
+        if self.parents.get(&session_id) == Some(&parent) {
+            return;
+        }
+        if !self.replaying && self.sessions.get(&session_id).is_some() {
+            self.state_version += 1;
+        }
+        self.parents.insert(session_id, parent);
+    }
+
     fn publish(&mut self, account: Option<&str>, path: &str, items: Vec<Parsed>, now: i64) {
         let mut tried = false; // the stream's meta file was looked for in this step (one path per call)
         let sub_agent = Path::new(path)
@@ -1538,6 +1619,10 @@ impl LiveTail {
         for parsed in items {
             let item = match parsed {
                 Parsed::Item(item) => item,
+                Parsed::Parent { session_id, parent } => {
+                    self.set_parent(session_id, parent);
+                    continue;
+                }
                 Parsed::Turn => {
                     // FR-105: any later main-thread record ends the turn, even one that builds no item.
                     if !sub_agent {
@@ -1552,6 +1637,13 @@ impl LiveTail {
             };
             let mut appended: Vec<Pending> = Vec::new();
             let account_id = self.scan_account;
+            // T195: an event has no parent, so the page is sent a snapshot when a session with one appears.
+            if !self.replaying
+                && self.parents.contains_key(&item.session_id)
+                && self.sessions.get(&item.session_id).is_none()
+            {
+                self.state_version += 1;
+            }
             let session = self.sessions.entry(&item.session_id, || Session {
                 entrypoint: None,
                 account: account.map(str::to_owned),

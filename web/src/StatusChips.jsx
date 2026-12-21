@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react'
-import { isIdle, LiveContext, statesOf } from './LiveView.jsx'
+import { LiveContext, runningCount, statesOf } from './LiveView.jsx'
 import { hasPct } from './Rail.jsx'
 import { limitTone, until } from './format.js'
 
@@ -52,7 +52,7 @@ export default function StatusChips({ steps, health, accounts, onOpenLive, onOpe
   }, [])
 
   const sessions = live?.loaded ? Object.values(live.state.sessions) : null // before the first snapshot the counts are unknown, not 0
-  const active = sessions?.filter((s) => !isIdle(s, now, live.state.windowS)).length
+  const active = sessions && runningCount(live.state, now)
   const waiting = sessions?.filter((s) => statesOf(s).length > 0).length
 
   const ingest = newestIngest(health)
