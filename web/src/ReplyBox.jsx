@@ -12,6 +12,9 @@ const FAILED_SEND = 'Could not send the reply. Try again.'
 const FAILED_RELEASE = 'Could not hand the session back. Try again.'
 const FAILED_MARK = 'Could not change the mark. Try again.'
 export const TERM_HINT = 'Enter sends, Shift+Enter adds a line.'
+export const NO_COMMANDS = 'Commands and skills do not run from here: Claude gets this text as a message.'
+/** T198: the text of a box outside herdr goes through a Stop hook, so a command in it is only words to Claude. */
+export const NoCommands = ({ text }) => (text.trimStart().startsWith('/') ? <p role="status" className="muted box-line">{NO_COMMANDS}</p> : null)
 
 const chars = (text) => Array.from(text).length
 /** The server's one line for a failed request, else the fallback; a 409 is the session that is gone. */
@@ -171,6 +174,7 @@ export default function ReplyBox({ sessionId, reply, showLast = true, tools, tex
         }
       >
         <p className="muted box-line">{`Claude waits for you: ${left(reply.until, now)} more`}</p>
+        <NoCommands text={text} />
         <Count count={count} />
         {error && (
           <p role="alert" className="field-error">

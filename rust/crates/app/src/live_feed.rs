@@ -1884,6 +1884,7 @@ mod tests {
                 name: Some("PLANTED-T116-NAME".into()),
                 kind: Some("interactive".into()),
                 entrypoint: Some("cli".into()),
+                herdr: false,
             },
         )]));
         let sent = messages(&stream.step(Some(&tail), NOW));

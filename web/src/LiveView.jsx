@@ -36,7 +36,7 @@ const SAME_KEYS = ['account', 'project', 'last_ts', 'tool_calls', 'tokens_in', '
 const text = (v) => (typeof v === 'string' && v !== '' ? v : null)
 /** The process file's part of a snapshot row (T116, FR-124): `{busy, name}` or null. The server's word, shown as it came. */
 function readProc(p) {
-  return p && typeof p === 'object' ? { busy: p.busy === true, name: text(p.name) } : null
+  return p && typeof p === 'object' ? { busy: p.busy === true, name: text(p.name), ...(p.herdr === true ? { herdr: true } : {}) } : null
 }
 /** The text queued for a busy terminal session (T116, FR-125): `{text}` or null. */
 function readQueued(q) {
@@ -67,7 +67,7 @@ function fromSnapshot(s, old) {
     reply: readReply(s.pending_reply), // the hold a terminal session at your turn waits in for the owner's text (T112, FR-122)
     replyMarked: s.reply_marked === true, // the owner marked it *Reply from the app*: the server's word
     replyBridge: s.reply_bridge === true, // all three hook entries of its account are on (T112): the server's word, never worked out here
-    proc: readProc(s.proc), // the session's process file: busy or idle, and Claude Code's own name (T116)
+    proc: readProc(s.proc), // the session's process file: busy or idle, and Claude Code's own name (T116); `herdr`: its prompt takes text through its herdr pane (T198)
     queued: readQueued(s.queued), // the text waiting for this session's turn end (T116)
     name: text(s.name), // the owner's own name for the session (T117, FR-127); the page only shows it
     branch: text(s.branch),

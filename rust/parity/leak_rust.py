@@ -339,6 +339,7 @@ API_CALLS: dict[str, list[str]] = {
     "/api/sessions/{id}/name": [""],  # T117: asked literally with GET (the 405); the PUT is in WRITE_CALLS / GUARD_CALLS
     "/api/reply/queue": [""],  # T116: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS
     "/api/live/sessions/{id}/stop": [""],  # T116: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS
+    "/api/live/sessions/{id}/send": [""],  # T198: likewise
     "/api/term-sessions": [""],  # T133: the list (empty here: no terminal session is started in this run's data folder)
     "/api/term-sessions/{id}/stop": [""],  # T133: asked literally with GET (the 405); the POST is in WRITE_CALLS / GUARD_CALLS
     "/api/term/{id}": [""],  # T133: the WebSocket asked as a plain GET (no upgrade: refused); a real socket is in `term_sessions()`
@@ -372,6 +373,10 @@ GUARD_CALLS = [
     ("live session stop no token", "POST", "/api/live/sessions/x/stop", {"x-dashboard-token": None}),
     ("live session stop wrong host", "POST", "/api/live/sessions/x/stop", {"Host": "localhost:1"}),
     ("live session stop write method", "DELETE", "/api/live/sessions/x/stop", {}),
+    ("live session send no token", "POST", "/api/live/sessions/x/send", {"x-dashboard-token": None}),  # T198
+    ("live session send wrong host", "POST", "/api/live/sessions/x/send", {"Host": "localhost:1"}),
+    ("live session send foreign origin", "POST", "/api/live/sessions/x/send", {"Origin": "http://evil.invalid"}),
+    ("live session send write method", "DELETE", "/api/live/sessions/x/send", {}),
     ("hooks write no token", "PUT", "/api/hooks", {"x-dashboard-token": None}),
     ("live no token", "GET", "/api/live", {"x-dashboard-token": None}),
     ("live write method", "POST", "/api/live", {}),
@@ -512,6 +517,10 @@ WRITE_CALLS = [
     ("live session stop key as field", "POST", "/api/live/sessions/x/stop", '{"confirmed":true,"{key}":1}'),
     ("live session stop force key as type", "POST", "/api/live/sessions/x/stop", '{"confirmed":true,"force":"{key}"}'),
     ("live session stop force key as id", "POST", "/api/live/sessions/{key}/stop", '{"confirmed":true,"force":true}'),
+    ("live session send key as id", "POST", "/api/live/sessions/{key}/send", '{"text":"x","confirmed":true}'),  # T198
+    ("live session send key as text", "POST", "/api/live/sessions/x/send", '{"text":"{key}","confirmed":true}'),
+    ("live session send key as field", "POST", "/api/live/sessions/x/send", '{"text":"x","confirmed":true,"{key}":1}'),
+    ("live session send key as text type", "POST", "/api/live/sessions/x/send", '{"text":["{key}"],"confirmed":true}'),
     ("hooks key as account", "PUT", "/api/hooks", '{"account":"{key}","on":true,"confirmed":true}'),
     ("hooks key as field", "PUT", "/api/hooks", '{"account":"1","on":true,"confirmed":true,"{key}":1}'),
     ("workspace delete plan", "DELETE", "/api/workspaces/2", ""),
