@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -654,6 +654,8 @@ pub(crate) struct Bridge {
     /// and the terminal would freeze for nothing (the hook is handed back at once).
     subscribers: AtomicUsize,
     listing: Mutex<Listing>,
+    /// Held while the process files are read ([`Bridge::scan_procs`]).
+    scanning: Mutex<()>,
     /// How long a `Stop` hook is held (a test sets a shorter one).
     rule: HoldRule,
 }
@@ -664,6 +666,7 @@ impl Default for Bridge {
             state: Mutex::default(),
             wait: WAIT,
             subscribers: AtomicUsize::new(0),
+            scanning: Mutex::default(),
             listing: Mutex::default(),
             rule: HoldRule::DEFAULT,
         }
@@ -1057,6 +1060,16 @@ impl Bridge {
         }
         state.procs_checked = Some(Instant::now());
         Some(state.account_dirs.clone())
+    }
+
+    /// Reads the process files, unless a scan still runs: herdr may be slow (T198), and an older result must not come last.
+    pub(crate) fn scan_procs(&self, dirs: &[PathBuf]) {
+        let _scan = match self.scanning.try_lock() {
+            Err(TryLockError::WouldBlock) => return,
+            Err(TryLockError::Poisoned(held)) => held.into_inner(),
+            Ok(held) => held,
+        };
+        self.set_procs(crate::session_procs::read_all(dirs));
     }
 
     /// FR-124: the process files as just read. A change moves the counter, so the streams send a new snapshot.

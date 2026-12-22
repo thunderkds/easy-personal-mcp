@@ -30,6 +30,7 @@ Gate: (1) hard to reverse: no; (2) surprising without context: yes (the app type
 
 ## Consequences
 
+- A text is what the owner could type there, so `!command` runs a shell command in that session without a permission prompt. It is no new access: the holder of the page's token can already open a terminal session.
 - No answer bridge is needed to write to a herdr session.
 - The text is in the app's memory for the request only, never stored or logged (NFR-002).
 - `EASY_PERSONAL_HERDR=off` turns this off too.

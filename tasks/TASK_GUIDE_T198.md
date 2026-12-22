@@ -79,7 +79,20 @@ cd web && npx vitest run && npm run build
 
 ## Demonstration
 
-> See `tasks/TASK_REVIEW_T198.md`.
+Live check, 2026-12-22, on a herdr 0.9.5 server started for the test and Claude Code 2.1.354 in its panes (never the owner's herdr). `/eptest` is a command of the test project that answers `PONG-<argument>`.
+
+- **BEFORE** (main): a text for a terminal session waits for its `Stop` hook and is read as feedback; `/eptest` is never run, and an idle session gets nothing.
+- **AFTER**:
+  | Sent to `POST /api/live/sessions/<id>/send` | Answer | Terminal |
+  |---|---|---|
+  | `/eptest FIXED`, idle | `{"ok":true}` 200 | `❯ /eptest FIXED`, `● PONG-FIXED` |
+  | `say QUEUED` while Claude works | 200 | answered `QUEUED` after the turn |
+  | any text while `/config` is open | 409, a menu is open | unchanged |
+  | any text over a draft | 409, unsent text | unchanged |
+  | `MUST-NOT` over a draft whose first line is empty (review P2-1) | 409, unsent text | unchanged, the draft still there |
+  | empty, a control character, not confirmed | 400 | unchanged |
+  | an unknown id | 404 | - |
+- **Not shown live**: `agent_blocked` through the app; herdr itself gave it at the trust dialog.
 
 ---
 

@@ -25,6 +25,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 /// How long herdr may take to say what runs in a pane.
@@ -146,18 +147,28 @@ enum Prompt {
     Hidden,
 }
 
-/// Claude Code's prompt on a screen with its ANSI styles: the line that starts with `❯`, right under a line of `─`. The
-/// marker of a menu is indented, and that of a sent message has no such line above it.
+/// Claude Code's prompt on a screen with its ANSI styles: from the line that starts with `❯` right under a line of `─` to
+/// the next line of `─`; a draft can have more lines, the first one empty. The marker of a menu is indented, and that of a
+/// sent message has no such line above it.
 fn prompt(screen: &str) -> Prompt {
     let mut above_is_rule = false;
     let mut found = Prompt::Hidden;
+    let mut typed: Option<bool> = None; // inside the box: does it hold a text?
     for line in screen.lines() {
         let (all, strong) = plain(line);
-        if above_is_rule && let Some(rest) = all.strip_prefix('❯') {
-            let typed = !rest.trim().is_empty() && !strong.replacen('❯', "", 1).trim().is_empty();
-            found = if typed { Prompt::Draft } else { Prompt::Open };
+        let rule = all.starts_with("──────────");
+        if above_is_rule && all.starts_with('❯') {
+            typed = Some(!strong.replacen('❯', "", 1).trim().is_empty());
+        } else if rule {
+            match typed.take() {
+                Some(true) => found = Prompt::Draft,
+                Some(false) => found = Prompt::Open,
+                None => {}
+            }
+        } else if let Some(typed) = &mut typed {
+            *typed |= !strong.trim().is_empty();
         }
-        above_is_rule = all.starts_with("──────────");
+        above_is_rule = rule;
     }
     found
 }
@@ -229,8 +240,15 @@ pub(crate) fn in_herdr(pid: i32) -> bool {
     find(pid).is_some()
 }
 
-/// Types `text` and Enter into the session's own prompt.
-fn send(info: &ProcInfo, text: &str) -> Result<(), (StatusCode, &'static str)> {
+/// Types `text` and Enter into the session's own prompt. `ready` runs when the prompt can take it, right before. One text at
+/// a time: two pages must not both find the prompt empty.
+fn send(
+    info: &ProcInfo,
+    text: &str,
+    ready: impl FnOnce(),
+) -> Result<(), (StatusCode, &'static str)> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let _held = checked(info).map_err(|why| (StatusCode::CONFLICT, why))?;
     let (socket, pane) = find(info.pid).ok_or((StatusCode::CONFLICT, NOT_HERE))?;
     let look = json!({"pane_id": pane, "source": "visible", "format": "ansi", "strip_ansi": false});
@@ -241,6 +259,7 @@ fn send(info: &ProcInfo, text: &str) -> Result<(), (StatusCode, &'static str)> {
         Prompt::Draft => return Err((StatusCode::CONFLICT, DRAFT)),
         Prompt::Hidden => return Err((StatusCode::CONFLICT, MENU)),
     }
+    ready();
     let params = json!({"target": pane, "text": text});
     match call(&socket, "agent.prompt", &params, TYPE) {
         Ok(_) => Ok(()),
@@ -295,8 +314,7 @@ pub(crate) async fn send_route(
             StatusCode::NOT_FOUND,
             "no running terminal session has that id",
         ))?;
-        api.answers.release_session(&id);
-        send(&info, &text)
+        send(&info, &text, || api.answers.release_session(&id))
     })
     .await
     .unwrap_or(Err((StatusCode::INTERNAL_SERVER_ERROR, api::INTERNAL)));
@@ -311,7 +329,7 @@ mod tests {
     use super::*;
     use std::os::unix::net::UnixListener;
     use std::process::{Child, Command, Stdio};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     /// A folder, a fake herdr on a socket in it, and the requests it got.
     struct Fake {
@@ -405,7 +423,20 @@ mod tests {
                     Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
                         std::thread::sleep(Duration::from_millis(10));
                     }
-                    child => return child.unwrap(),
+                    child => {
+                        let mut child = child.unwrap();
+                        // right after the start the environment of the new program may not be there yet
+                        for _ in 0..500 {
+                            let raw = fs::read(format!("/proc/{}/environ", child.id()));
+                            if raw.is_ok_and(|raw| place(&raw).is_some()) {
+                                return child;
+                            }
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("no environment");
+                    }
                 }
             }
             panic!("claude stayed busy");
@@ -456,10 +487,14 @@ mod tests {
         ] {
             assert_eq!(at(draft), Prompt::Draft, "{draft:?}");
         }
+        assert_eq!(at("❯\u{a0}\n  the second line of a draft"), Prompt::Draft);
+        assert_eq!(at("❯\u{a0}\n\n  the third"), Prompt::Draft);
+        assert_eq!(at("❯\u{a0}\n"), Prompt::Open);
         for hidden in [
             "▔▔▔▔▔▔▔▔▔▔▔▔\n  Select model\n  ❯ 5.  Haiku 5.5 ✔\n",
             "──────────────\n Trust this folder?\n ❯ No, exit\n",
             "❯ a sent message\n● Claude\n",
+            "──────────────\n❯ \n no end of the box\n",
             "",
         ] {
             assert_eq!(prompt(hidden), Prompt::Hidden, "{hidden:?}");
@@ -478,7 +513,7 @@ mod tests {
         ] {
             *fake.screen.lock().unwrap() = screen;
             assert_eq!(
-                send(&info_of(&child), "hi"),
+                send(&info_of(&child), "hi", || panic!("the hold must stay")),
                 Err((StatusCode::CONFLICT, why))
             );
         }
@@ -494,7 +529,9 @@ mod tests {
         fake.put("w1:p1", child.id());
         let info = info_of(&child);
         assert!(in_herdr(info.pid));
-        assert_eq!(send(&info, "/wake now\n\"x\""), Ok(()));
+        let mut ready = false;
+        assert_eq!(send(&info, "/wake now\n\"x\"", || ready = true), Ok(()));
+        assert!(ready, "a hold is handed back when the text goes");
         assert_eq!(
             fake.prompts(),
             [json!({"target": "w1:p1", "text": "/wake now\n\"x\""})]
@@ -510,7 +547,10 @@ mod tests {
         fake.put("w1:p1", 1);
         let info = info_of(&child);
         assert!(!in_herdr(info.pid));
-        assert_eq!(send(&info, "hi"), Err((StatusCode::CONFLICT, NOT_HERE)));
+        assert_eq!(
+            send(&info, "hi", || panic!("the hold must stay")),
+            Err((StatusCode::CONFLICT, NOT_HERE))
+        );
         assert!(fake.prompts().is_empty());
         end(child);
     }
@@ -522,7 +562,7 @@ mod tests {
         let child = fake.claude("w1:p1");
         fake.put("w3:p8", 1);
         fake.put("w2:p9", child.id());
-        assert_eq!(send(&info_of(&child), "hi"), Ok(()));
+        assert_eq!(send(&info_of(&child), "hi", || ()), Ok(()));
         assert_eq!(fake.prompts()[0]["target"], "w2:p9");
         end(child);
     }
@@ -546,7 +586,7 @@ mod tests {
             (None, (StatusCode::BAD_GATEWAY, UNKNOWN)),
         ] {
             *fake.prompt.lock().unwrap() = answer;
-            assert_eq!(send(&info, "hi"), Err(want));
+            assert_eq!(send(&info, "hi", || ()), Err(want));
         }
         assert_eq!(fake.prompts().len(), 3);
         end(child);
@@ -560,10 +600,10 @@ mod tests {
         fake.put("w1:p1", child.id());
         let mut info = info_of(&child);
         info.proc_start = "1".into();
-        assert!(send(&info, "hi").is_err());
+        assert!(send(&info, "hi", || ()).is_err());
         let gone = info_of(&child);
         end(child);
-        assert!(send(&gone, "hi").is_err());
+        assert!(send(&gone, "hi", || ()).is_err());
         assert!(fake.prompts().is_empty());
     }
 

@@ -57,7 +57,10 @@ impl Home {
             .env("HOME", &self.0)
             .env("EASY_PERSONAL_HOME", &self.0)
             .env("EASY_PERSONAL_AGENT_ROOT", &self.0)
-            .env_remove("CLAUDE_CONFIG_DIR");
+            .env_remove("CLAUDE_CONFIG_DIR")
+            // the tests may run in a pane of the owner's herdr
+            .env_remove("HERDR_PANE_ID")
+            .env_remove("HERDR_SOCKET_PATH");
         command
     }
 
@@ -1629,6 +1632,11 @@ struct Dummy(Child);
 
 impl Dummy {
     fn new(home: &Home, name: &str) -> Dummy {
+        Dummy::with(home, name, &[])
+    }
+
+    /// The same with these variables in its environment (and none of the owner's herdr).
+    fn with(home: &Home, name: &str, env: &[(&str, &str)]) -> Dummy {
         let dir = home.0.join(format!(
             "bin-{name}-{}",
             std::fs::read_dir(&home.0).unwrap().count()
@@ -1642,6 +1650,9 @@ impl Dummy {
         for _ in 0..100 {
             match Command::new(&bin)
                 .args(["-c", "read line"])
+                .env_remove("HERDR_PANE_ID")
+                .env_remove("HERDR_SOCKET_PATH")
+                .envs(env.iter().copied())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -1836,4 +1847,109 @@ fn stop_of_a_terminal_session_signals_only_a_checked_claude_process_and_leaks_no
     for log in [&out, &err] {
         assert!(!log.contains("PLANTED"), "{log}");
     }
+}
+
+/// T198 AC 5, 6, 7: `POST /api/live/sessions/{id}/send` over a fake herdr: what it refuses types nothing, a text arrives as
+/// sent and reaches no log.
+#[test]
+fn a_text_for_a_herdr_pane_is_checked_and_typed_once_and_leaks_nowhere() {
+    let home = Home::new("t198");
+    for (sid, entry) in [("pane", "cli"), ("plain", "cli"), ("app", "sdk-cli")] {
+        ended_turn(&home, sid, entry);
+    }
+    let socket = home.0.join("h.sock");
+    let env = |pane| {
+        [
+            ("HERDR_PANE_ID", pane),
+            ("HERDR_SOCKET_PATH", socket.to_str().unwrap()),
+        ]
+    };
+    let pane = Dummy::with(&home, "claude", &env("w1:p1"));
+    pane.file(&home, "pane", None, "x");
+    let plain = Dummy::new(&home, "claude");
+    plain.file(&home, "plain", None, "x");
+    let app = Dummy::with(&home, "claude", &env("w1:p2"));
+    app.file(&home, "app", None, "x");
+    let file = home.0.join(format!(".claude/sessions/{}.json", app.0.id()));
+    let mut kind = json_of(&file);
+    kind["entrypoint"] = json!("sdk-cli");
+    std::fs::write(&file, kind.to_string()).unwrap();
+
+    let pids = [("w1:p1", pane.0.id()), ("w1:p2", app.0.id())];
+    let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let seen = std::sync::Arc::clone(&got);
+    let listener = UnixListener::bind(&socket).unwrap();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(&stream).read_line(&mut line);
+            let Ok(asked) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            let rule = "─".repeat(20);
+            let result = match asked["method"].as_str().unwrap_or("") {
+                "pane.process_info" => {
+                    let pid = pids.iter().find(|p| asked["params"]["pane_id"] == p.0);
+                    json!({"process_info": {"foreground_processes": [{"pid": pid.map(|p| p.1)}]}})
+                }
+                "pane.read" => json!({"read": {"text": format!("{rule}\n❯ \n{rule}\n")}}),
+                "agent.list" => json!({"agents": []}),
+                _ => json!({"type": "agent_prompted"}),
+            };
+            seen.lock().unwrap().push(asked);
+            let _ = stream.write_all(format!("{}\n", json!({ "result": result })).as_bytes());
+        }
+    });
+    let typed = || {
+        let all = got.lock().unwrap();
+        let typed = all.iter().filter(|r| r["method"] == "agent.prompt");
+        typed.map(|r| r["params"].clone()).collect::<Vec<_>>()
+    };
+
+    let mut serve = Serve::start(&home);
+    let mut live = serve.watch();
+    let shown = live.next_snapshot(|d| ["pane", "plain"].iter().all(|s| proc_of(d, s).is_some()));
+    assert_eq!(proc_of(&shown, "pane").unwrap()["herdr"], true);
+    assert!(proc_of(&shown, "plain").unwrap().get("herdr").is_none());
+    let asked_app = got
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r["params"]["pane_id"] == "w1:p2");
+    assert!(!asked_app, "herdr is not asked about an app session");
+
+    let send = |sid: &str, body: &Value| {
+        let path = format!("/api/live/sessions/{sid}/send");
+        serve.request("POST", &path, Some(body), true).0
+    };
+    let ok = |text: &str| json!({"text": text, "confirmed": true});
+    for (why, body) in [
+        ("not confirmed", json!({"text": "hi"})),
+        (
+            "another field",
+            json!({"text": "hi", "confirmed": true, "x": 1}),
+        ),
+        ("no text", json!({"confirmed": true})),
+        ("empty", ok("  ")),
+        ("too long", ok(&"x".repeat(8_001))),
+        ("an escape", ok("a\u{1b}[201~b")),
+        ("a return", ok("a\rb")),
+        ("an interrupt", ok("\u{3}")),
+    ] {
+        assert_eq!(send("pane", &body), 400, "{why}");
+    }
+    assert_eq!(send("nobody", &ok("hi")), 404);
+    assert_eq!(send("app", &ok("hi")), 409, "an app session");
+    assert_eq!(send("plain", &ok("hi")), 409, "no herdr");
+    let path = "/api/live/sessions/pane/send";
+    assert_eq!(serve.request("POST", path, Some(&ok("hi")), false).0, 403);
+    assert!(typed().is_empty());
+
+    assert_eq!(send("pane", &ok("/wake PLANTED-SEND\n\tb")), 200);
+    assert_eq!(
+        typed(),
+        [json!({"target": "w1:p1", "text": "/wake PLANTED-SEND\n\tb"})]
+    );
+    let (_, out, err) = serve.sigint();
+    assert!(!out.contains("PLANTED-SEND") && !err.contains("PLANTED-SEND"));
 }

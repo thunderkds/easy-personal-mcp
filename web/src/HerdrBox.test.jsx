@@ -101,6 +101,27 @@ describe('the box of a session in a herdr pane', () => {
     expect(fn.sent).toHaveLength(1)
   })
 
+  it('a lost answer says it is not known, and keeps the text', async () => {
+    const fn = server(() => Promise.reject(new TypeError('gone')))
+    await open(fn, HERDR())
+    type('go on')
+    enter()
+    expect(await within(composer()).findByRole('alert')).toHaveTextContent('It is not known whether the text arrived')
+    expect(field()).toHaveValue('go on')
+  })
+
+  it('a text of more than 8,000 characters is not sent', async () => {
+    const fn = server()
+    await open(fn, HERDR())
+    type('x'.repeat(8001))
+    enter()
+    expect(within(composer()).getByRole('alert')).toHaveTextContent('Too long to send')
+    expect(fn.sent).toEqual([])
+    type('x'.repeat(8000))
+    enter()
+    await waitFor(() => expect(fn.sent).toHaveLength(1))
+  })
+
   it('a text queued before is still shown, so it can be cancelled', async () => {
     await open(server(), HERDR({ reply_bridge: true, queued: { text: 'later' } }))
     expect(within(composer()).getByRole('button', { name: 'Cancel queued text' })).toBeInTheDocument()
@@ -112,6 +133,11 @@ describe('outside herdr', () => {
     await open(server(), { reply_bridge: true, proc: { busy: false } })
     type('hello')
     expect(composer()).not.toHaveTextContent(NO_COMMANDS)
+    type('/wake')
+    expect(composer()).toHaveTextContent(NO_COMMANDS)
+  })
+  it('the reply box of a session held for the app says the same', async () => {
+    await open(server(), { reply_bridge: true, proc: { busy: false }, pending_reply: { id: 'r1', until: Date.now() / 1000 + 300, marked: true, last: '' } })
     type('/wake')
     expect(composer()).toHaveTextContent(NO_COMMANDS)
   })
