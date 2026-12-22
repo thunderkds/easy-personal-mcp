@@ -45,6 +45,8 @@ pub(crate) struct ProcInfo {
     pub(crate) name: Option<String>,
     pub(crate) kind: Option<String>,
     pub(crate) entrypoint: Option<String>,
+    /// T198 (FR-168): it is in the foreground of a herdr pane, so its own prompt takes text ([`crate::herdr_send`]).
+    pub(crate) herdr: bool,
 }
 
 impl ProcInfo {
@@ -60,7 +62,8 @@ impl ProcInfo {
 pub(crate) fn read_all(config_dirs: &[PathBuf]) -> HashMap<String, ProcInfo> {
     let mut all: HashMap<String, ProcInfo> = HashMap::new();
     for dir in config_dirs {
-        for (session, info) in read_dir(&dir.join("sessions")) {
+        for (session, mut info) in read_dir(&dir.join("sessions")) {
+            info.herdr = !info.is_sdk() && crate::herdr_send::in_herdr(info.pid);
             if all.get(&session).is_none_or(|old| old.pid < info.pid) {
                 all.insert(session, info);
             }
@@ -145,6 +148,7 @@ fn parse_file(raw: &[u8], file_pid: i32) -> Option<(String, ProcInfo)> {
             name: word("name", NAME_MAX),
             kind: word("kind", WORD_MAX),
             entrypoint: word("entrypoint", WORD_MAX),
+            herdr: false,
         },
     ))
 }
@@ -205,11 +209,10 @@ fn identity_ok(
         && is_claude(exe, argv)
 }
 
-/// A signal to the process of `info`, after the checks of the module docs: SIGTERM, or with `force` SIGKILL (through the same
-/// pidfd and the same checks). `Err`: the one-line reason it was not sent.
+/// The process of `info` after the checks of the module docs, held by a pidfd. `Err`: the one-line reason.
 #[cfg(target_os = "linux")]
-pub(crate) fn stop(info: &ProcInfo, force: bool) -> Result<(), &'static str> {
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+pub(crate) fn checked(info: &ProcInfo) -> Result<std::os::fd::OwnedFd, &'static str> {
+    use std::os::fd::{FromRawFd, OwnedFd};
     const GONE: &str = "that session's process is gone or is not the Claude Code process it was";
     if info.pid <= 1 {
         return Err(GONE);
@@ -255,6 +258,15 @@ pub(crate) fn stop(info: &ProcInfo, force: bool) -> Result<(), &'static str> {
     ) {
         return Err(GONE);
     }
+    Ok(pidfd)
+}
+
+/// A signal to the process of `info`, after the checks of [`checked`]: SIGTERM, or with `force` SIGKILL (through the same
+/// pidfd and the same checks). `Err`: the one-line reason it was not sent.
+#[cfg(target_os = "linux")]
+pub(crate) fn stop(info: &ProcInfo, force: bool) -> Result<(), &'static str> {
+    use std::os::fd::AsRawFd;
+    let pidfd = checked(info)?;
     let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
     // SAFETY: `pidfd` is a valid pidfd; a null `siginfo` and flags 0 are what the call takes for a plain signal.
     let sent = unsafe {
@@ -271,6 +283,11 @@ pub(crate) fn stop(info: &ProcInfo, force: bool) -> Result<(), &'static str> {
     } else {
         Err("the signal could not be sent to that session")
     }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn checked(_info: &ProcInfo) -> Result<(), &'static str> {
+    Err("this works on Linux only")
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -337,7 +354,7 @@ pub(crate) async fn stop_session(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::json;
     use std::os::unix::fs::symlink;
@@ -493,7 +510,7 @@ mod tests {
     }
 
     /// A copy of the shell (`sleep` is a multicall binary on some systems) named `name` in `dir`, waiting on its open stdin.
-    fn dummy(dir: &Path, name: &str) -> Child {
+    pub(crate) fn dummy(dir: &Path, name: &str) -> Child {
         let bin = dir.join(name);
         fs::copy("/bin/sh", &bin).unwrap();
         // T159: a child that another test thread forked while the copy was open for writing holds that write end until its
@@ -534,7 +551,7 @@ mod tests {
         });
     }
 
-    fn info_of(child: &Child) -> ProcInfo {
+    pub(crate) fn info_of(child: &Child) -> ProcInfo {
         let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).unwrap();
         ProcInfo {
             pid: i32::try_from(child.id()).unwrap(),
@@ -543,6 +560,7 @@ mod tests {
             name: None,
             kind: None,
             entrypoint: None,
+            herdr: false,
         }
     }
 
@@ -615,6 +633,7 @@ mod tests {
             name: None,
             kind: None,
             entrypoint: None,
+            herdr: false,
         }
     }
 

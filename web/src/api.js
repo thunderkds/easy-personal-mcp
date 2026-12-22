@@ -192,6 +192,8 @@ export const getProcesses = (sessionId) => getJson(`/api/live/sessions/${encodeU
 /** Stop a terminal session (FR-124): SIGTERM after the server's checks; `force` sends SIGKILL (the caller has shown its own confirm). A refusal (409) throws with its one line. */
 export const stopSession = (sessionId, { force = false } = {}) => sendJson('POST', `/api/live/sessions/${encodeURIComponent(sessionId)}/stop`, force ? { confirmed: true, force: true } : { confirmed: true })
 /** Queue a text for a busy terminal session's next turn end (FR-125); a second call replaces it, `null` cancels. */
+/** T198 (FR-168): the text and Enter go into the prompt of a session that runs in a herdr pane. */
+export const sendToPane = (sessionId, text) => sendJson('POST', `/api/live/sessions/${encodeURIComponent(sessionId)}/send`, { text, confirmed: true })
 export const queueReply = (sessionId, text) => sendJson('POST', '/api/reply/queue', { session_id: sessionId, text, confirmed: true })
 
 /**

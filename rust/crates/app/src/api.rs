@@ -432,6 +432,10 @@ pub fn routes() -> Router<Api> {
             "/api/live/sessions/{id}/stop",
             post(session_procs::stop_session),
         )
+        .route(
+            "/api/live/sessions/{id}/send",
+            post(crate::herdr_send::send_route),
+        )
 }
 
 /// `GET /api/alerts` (T074, FR-097): `{alerts, paused}`, the last 50 alerts newest first. It reads no store and writes nothing.

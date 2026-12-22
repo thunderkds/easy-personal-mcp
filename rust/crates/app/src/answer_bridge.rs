@@ -69,7 +69,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -654,6 +654,8 @@ pub(crate) struct Bridge {
     /// and the terminal would freeze for nothing (the hook is handed back at once).
     subscribers: AtomicUsize,
     listing: Mutex<Listing>,
+    /// Held while the process files are read ([`Bridge::scan_procs`]).
+    scanning: Mutex<()>,
     /// How long a `Stop` hook is held (a test sets a shorter one).
     rule: HoldRule,
 }
@@ -664,6 +666,7 @@ impl Default for Bridge {
             state: Mutex::default(),
             wait: WAIT,
             subscribers: AtomicUsize::new(0),
+            scanning: Mutex::default(),
             listing: Mutex::default(),
             rule: HoldRule::DEFAULT,
         }
@@ -797,9 +800,13 @@ impl Bridge {
         }
     }
 
-    /// Is `session_id` marked, or attended now? Only then is its `Stop` held.
+    /// Is `session_id` marked, or attended now? Only then is its `Stop` held. One in a herdr pane never is: its own prompt
+    /// takes text at any time (T198, FR-168), and a hold would only keep that text waiting.
     fn wanted(&self, session_id: &str) -> bool {
         let state = self.lock();
+        if state.procs.get(session_id).is_some_and(|p| p.herdr) {
+            return false;
+        }
         state.marked.contains(session_id)
             || state
                 .watched
@@ -921,6 +928,16 @@ impl Bridge {
         state.holds.remove(at); // its sender drops: the hook exits 0 with no output
         state.version += 1;
         true
+    }
+
+    /// T198: hands back a hold of `session_id` that began before its process file was read.
+    pub(crate) fn release_session(&self, session_id: &str) {
+        let mut state = self.lock();
+        let before = state.holds.len();
+        state.holds.retain(|h| h.session_id != session_id);
+        if state.holds.len() != before {
+            state.version += 1;
+        }
     }
 
     /// FR-114: the change counter and, per session id, the `pending_answer` of its oldest waiting hook (the stream reads
@@ -1045,6 +1062,16 @@ impl Bridge {
         Some(state.account_dirs.clone())
     }
 
+    /// Reads the process files, unless a scan still runs: herdr may be slow (T198), and an older result must not come last.
+    pub(crate) fn scan_procs(&self, dirs: &[PathBuf]) {
+        let _scan = match self.scanning.try_lock() {
+            Err(TryLockError::WouldBlock) => return,
+            Err(TryLockError::Poisoned(held)) => held.into_inner(),
+            Ok(held) => held,
+        };
+        self.set_procs(crate::session_procs::read_all(dirs));
+    }
+
     /// FR-124: the process files as just read. A change moves the counter, so the streams send a new snapshot.
     pub(crate) fn set_procs(&self, procs: HashMap<String, ProcInfo>) {
         let mut state = self.lock();
@@ -1075,7 +1102,13 @@ impl Bridge {
         let procs = state
             .procs
             .iter()
-            .map(|(id, p)| (id.clone(), json!({"busy": p.busy, "name": p.name})))
+            .map(|(id, p)| {
+                let mut view = json!({"busy": p.busy, "name": p.name});
+                if p.herdr {
+                    view["herdr"] = json!(true); // T198 (FR-168): the page may type into its pane
+                }
+                (id.clone(), view)
+            })
             .collect();
         (procs, state.queued.clone())
     }
@@ -1216,7 +1249,7 @@ pub(crate) fn own_uid() -> u32 {
 /// The uid of the process at the other end (Linux `SO_PEERCRED`). Elsewhere `None`: the bridge is not offered (T106 is
 /// Ubuntu first; macOS adds `getpeereid`).
 #[cfg(target_os = "linux")]
-fn peer_uid(stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_uid(stream: &UnixStream) -> Option<u32> {
     use std::os::fd::AsRawFd;
     let mut cred = libc::ucred {
         pid: 0,
@@ -1238,7 +1271,7 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn peer_uid(_stream: &UnixStream) -> Option<u32> {
+pub(crate) fn peer_uid(_stream: &UnixStream) -> Option<u32> {
     None
 }
 
@@ -1634,7 +1667,10 @@ async fn id_body(req: Request) -> Result<(String, Map<String, Value>), Response>
 }
 
 /// [`id_body`] with another string key (`session_id` of the watch and mark routes).
-async fn key_body(req: Request, key: &str) -> Result<(String, Map<String, Value>), Response> {
+pub(crate) async fn key_body(
+    req: Request,
+    key: &str,
+) -> Result<(String, Map<String, Value>), Response> {
     let (_, raw) = raw_body(req).await?;
     let Some(Value::Object(body)) = parse(&raw) else {
         return Err(fail(StatusCode::BAD_REQUEST, "body must be a JSON object"));
@@ -1702,7 +1738,7 @@ const NO_HOLD: &str = "no reply is waiting any more; the terminal has its prompt
 const NOT_LISTED: &str = "that session is not in the live list";
 
 /// 1 to 8,000 characters, not only white space. The text itself is sent as typed.
-fn check_reply_text(text: &str) -> Result<(), &'static str> {
+pub(crate) fn check_reply_text(text: &str) -> Result<(), &'static str> {
     if text.trim().is_empty() {
         return Err("text must not be empty");
     }
@@ -1713,7 +1749,7 @@ fn check_reply_text(text: &str) -> Result<(), &'static str> {
 }
 
 /// The keys of `body` are exactly `allowed` (the guard key `confirmed` is one of them).
-fn only(body: &Map<String, Value>, allowed: &[&str]) -> Result<(), Response> {
+pub(crate) fn only(body: &Map<String, Value>, allowed: &[&str]) -> Result<(), Response> {
     if body.keys().all(|k| allowed.contains(&k.as_str())) {
         Ok(())
     } else {
@@ -2912,6 +2948,37 @@ mod tests {
         stream_grace: Duration::from_millis(400),
     };
 
+    /// T198 AC 7: a marked session in a herdr pane is not held (its prompt takes text at any time); the same one outside is,
+    /// and [`Bridge::release_session`] hands a hold back.
+    #[test]
+    fn a_session_in_herdr_is_not_held_and_a_hold_from_before_is_released() {
+        let bridge = Bridge::default();
+        bridge.subscribers.fetch_add(1, Ordering::SeqCst); // a page is open
+        bridge.mark("s1", true);
+        let info = |herdr: bool| ProcInfo {
+            pid: 7,
+            proc_start: "5".into(),
+            busy: false,
+            name: None,
+            kind: None,
+            entrypoint: None,
+            herdr,
+        };
+        bridge.set_procs(HashMap::from([("s1".to_string(), info(true))]));
+        assert_eq!(bridge.view_session_extras().0["s1"]["herdr"], true);
+        assert!(bridge.add_hold("s1", String::new()).is_none());
+        bridge.set_procs(HashMap::from([("s1".to_string(), info(false))]));
+        assert!(bridge.view_session_extras().0["s1"].get("herdr").is_none());
+        let (_, hold) = bridge.add_hold("s1", String::new()).unwrap();
+        bridge.release_session("other");
+        assert!(matches!(hold.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        bridge.release_session("s1");
+        assert!(matches!(
+            hold.try_recv(),
+            Err(mpsc::TryRecvError::Disconnected)
+        ));
+    }
+
     /// FR-121: the hold rule in one place (PRD question 49): nothing without a watch or a mark; a watch call keeps it until
     /// 60 s after the call; a marked session up to 10 min; never more than 10 min; 2 s without a stream.
     #[test]
@@ -3708,6 +3775,7 @@ mod tests {
             name: Some("fix bug".into()),
             kind: Some("interactive".into()),
             entrypoint: Some("cli".into()),
+            herdr: false,
         };
         bridge.set_procs(HashMap::from([("s1".to_string(), info(true))]));
         assert!(bridge.version() > before);

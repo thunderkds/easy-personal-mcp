@@ -22,6 +22,7 @@ mod doctor_cmd;
 mod families;
 mod flows;
 mod herdr;
+mod herdr_send;
 mod hooks_cmd;
 mod ingest_cmd;
 use easy_personal_keychain as keychain;

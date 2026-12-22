@@ -20,7 +20,6 @@ use crate::answer_bridge::{Bridge, Subscription};
 use crate::api::Clock;
 use crate::families;
 use crate::session_names;
-use crate::session_procs;
 use axum::body::Bytes;
 use easy_personal_core::clock::now_micros;
 use easy_personal_core::live::{ACTIVE_WINDOW_S, LiveTail, OPEN_CALL_MINUTES};
@@ -552,7 +551,7 @@ impl SseBody {
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             let b = Arc::clone(b);
-            drop(runtime.spawn_blocking(move || b.set_procs(session_procs::read_all(&dirs))));
+            drop(runtime.spawn_blocking(move || b.scan_procs(&dirs)));
         }
         if let (Some(scan), Some(cache)) = (&self.scan, &self.stream.families)
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
@@ -1884,6 +1883,7 @@ mod tests {
                 name: Some("PLANTED-T116-NAME".into()),
                 kind: Some("interactive".into()),
                 entrypoint: Some("cli".into()),
+                herdr: false,
             },
         )]));
         let sent = messages(&stream.step(Some(&tail), NOW));

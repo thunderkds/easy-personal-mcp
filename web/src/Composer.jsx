@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { queueReply, sendAppMessage } from './api.js'
+import { queueReply, sendAppMessage, sendToPane } from './api.js'
 import { MAX_BYTES, SIZE_HINT, byteLength } from './NewSession.jsx'
-import ReplyBox, { BoxField, Count, MAX_CHARS, ReplyMark, TERM_HINT, useAttending } from './ReplyBox.jsx'
+import ReplyBox, { BoxField, Count, MAX_CHARS, NoCommands, ReplyMark, TERM_HINT, useAttending } from './ReplyBox.jsx'
 
 // The one composer of the session panel (T118, FR-128): its action follows the session. An app session sends (FR-110); a terminal session that
 // holds a reply replies (FR-122, ReplyBox); one that works or is idle, with the bridge on, queues (FR-125); with the bridge off it says how to
-// turn it on. T157 (FR-156): every box is the same field and round Send button (BoxField). Text is React text, held in state only: never HTML, never `localStorage`.
+// turn it on. A session in a herdr pane takes the text in its own prompt at any time, with the bridge on or off (T198, FR-168). T157 (FR-156): every box is the same field and round Send button (BoxField). Text is React text, held in state only: never HTML, never `localStorage`.
 const FAILED = 'That did not go through. Try again.'
 // T157 (FR-156): when the text of a terminal session goes in, and what stands in the box's place with the bridge off.
 export const WORKS_LINE = 'Sent when Claude finishes this turn'
@@ -14,6 +14,7 @@ export const QUEUED_NOTE = 'Kept in memory only: lost when the app exits or the 
 export const OFF_LINE = 'To write to this session from here, turn on answering for its account.'
 export const RESTART_LINE = 'A session that runs already must be started again after that.'
 export const BRAIN_RESTART = 'Stop chat and Start chat on the Brain page.'
+const LOST = 'It is not known whether the text arrived: look at the conversation before you send it again.'
 const SEND_HINT = 'Enter sends, Shift+Enter adds a line. Text that starts with / is sent as typed, so slash commands work.'
 
 /** The server's own words for a refused request (400, 404, 409), else the fallback. */
@@ -161,6 +162,7 @@ export function QueueBox({ sessionId, queued, line, tools, text: held, onText })
           }
         >
           <p className="muted box-line">{editing ? `${line}. It replaces the queued text.` : line}</p>
+          <NoCommands text={text} />
           <Count count={chars(text)} />
         </BoxField>
       )}
@@ -173,8 +175,62 @@ export function QueueBox({ sessionId, queued, line, tools, text: held, onText })
   )
 }
 
+export const PANE_IDLE = 'Goes into its herdr pane, as if you typed it there'
+export const PANE_BUSY = 'Claude works: it reads your text when it can'
+export const PANE_ASKS = 'Claude asks something: answer that first'
+
+/** The box of a session that runs in a herdr pane (T198, FR-168): Send types the text and Enter into Claude's own prompt, so commands and skills run. */
+export function PaneBox({ sessionId, line, text: held, onText }) {
+  const [own, setOwn] = useState('')
+  const text = held ?? own
+  const setText = onText ?? setOwn
+  const [error, setError] = useState('')
+  const [sent, setSent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const out = useRef(false)
+  const tooLong = chars(text) > MAX_CHARS
+  const send = async () => {
+    if (out.current || tooLong || text.trim() === '') return
+    const typed = text
+    out.current = true
+    setBusy(true)
+    setError('')
+    setSent(false)
+    try {
+      await sendToPane(sessionId, typed)
+      setSent(true)
+      setText((now) => (now === typed ? '' : now.startsWith(typed) ? now.slice(typed.length) : now)) // text typed while the request was out stays
+    } catch (e) {
+      setError(e.status && e.status !== 500 && e.message ? e.message : LOST)
+    } finally {
+      out.current = false
+      setBusy(false)
+    }
+  }
+  const type = (value) => {
+    setSent(false)
+    setText(value)
+  }
+  return (
+    <div className="message-box">
+      <BoxField id={`pane-${sessionId}`} hintId={`pane-hint-${sessionId}`} hint={SEND_HINT} text={text} onText={type} onSend={send} sendOff={busy || tooLong}>
+        <p role="status" className="muted box-line">{sent ? 'Sent' : line}</p>
+        <Count count={chars(text)} />
+        {error && (
+          <p role="alert" className="field-error">
+            {error}
+          </p>
+        )}
+      </BoxField>
+    </div>
+  )
+}
+
 /** A bridge-enabled terminal session with no waiting prompt: it can be attended and marked *Reply from the app* (FR-122). */
-const holdable = (s) => Boolean(s.replyBridge && !s.pending)
+const holdable = (s) => Boolean(s.replyBridge && !s.pending && !s.proc?.herdr) // T198: one in herdr is never held
+
+/** Its prompt takes text through herdr (T198). A text queued before is shown first, so the owner can cancel it. */
+const inPane = (s) => Boolean(s.proc?.herdr && !s.queued)
 
 /**
  * One composer for either kind. `s` is the live session, `app` the app session's view (or null), `onChange` takes the app session's answer, `tools` is what
@@ -191,7 +247,8 @@ export default function Composer({ s, app, tools, onChange, onOpenSettings, show
   const hadFocus = useRef(false)
   const yourTurn = s.attention.some((a) => a.state === 'your_turn')
   const busy = s.proc ? s.proc.busy === true : !yourTurn
-  const now = app ? 'app' : s.appOnly ? 'none' : s.reply ? 'reply' : !s.replyBridge ? 'off' : busy ? 'queue' : 'idle'
+  const asks = Boolean(s.pending) || s.attention.some((a) => a.state === 'waiting')
+  const now = app ? 'app' : s.appOnly ? 'none' : inPane(s) ? 'pane' : s.reply ? 'reply' : !s.replyBridge ? 'off' : busy ? 'queue' : 'idle'
   if (now !== mode.current) {
     hadFocus.current = Boolean(wrap.current && wrap.current.contains(document.activeElement)) // read before the old box leaves the page
     mode.current = now
@@ -209,6 +266,7 @@ export default function Composer({ s, app, tools, onChange, onOpenSettings, show
   let body = null
   if (app) body = <MessageBox session={app} tools={tools} onChange={onChange} {...box} />
   else if (s.appOnly) return null
+  else if (inPane(s)) body = <PaneBox sessionId={s.session_id} line={asks ? PANE_ASKS : busy ? PANE_BUSY : PANE_IDLE} {...box} />
   else {
     const mark = holdable(s) ? <ReplyMark sessionId={s.session_id} marked={s.replyMarked} hold={s.reply !== null} /> : null
     if (s.reply) body = <ReplyBox key={s.reply.id} sessionId={s.session_id} reply={s.reply} showLast={showLast} tools={mark} {...box} />
