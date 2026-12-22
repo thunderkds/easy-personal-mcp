@@ -3,7 +3,7 @@
 //!
 //! - **The pane**: from the session's process, never from a folder name. Its environment names the pane and the socket of
 //!   the herdr it was started in; `pane.process_info` must then list the pid in the foreground. A pane that was moved has a
-//!   new id: the panes herdr calls agents are asked the same.
+//!   new id: the answer names it, and when herdr does not know the old id the panes it calls agents are asked the same.
 //! - **The call**: herdr's local socket, one JSON line each way. Not the CLI: the text would be in an argument list. The
 //!   socket is the owner's own and so is the process behind it. `agent.prompt` types the text and Enter, and refuses while
 //!   the agent asks something, so no dialog is answered by accident.
@@ -128,13 +128,14 @@ fn place_of(pid: i32) -> Option<(String, PathBuf)> {
     Some(found)
 }
 
-/// Is `pid` in the foreground of `pane`?
-fn holds(socket: &Path, pane: &str, pid: i32) -> bool {
-    call(socket, "pane.process_info", &json!({"pane_id": pane}), ASK).is_ok_and(|r| {
-        r["process_info"]["foreground_processes"]
-            .as_array()
-            .is_some_and(|all| all.iter().any(|p| p["pid"] == pid))
-    })
+/// The id `pane` has now, when `pid` is in its foreground. herdr also answers for the id from before a move, but types only
+/// into the one it has now.
+fn holds(socket: &Path, pane: &str, pid: i32) -> Option<String> {
+    let answer = call(socket, "pane.process_info", &json!({"pane_id": pane}), ASK).ok()?;
+    let info = &answer["process_info"];
+    let mut front = info["foreground_processes"].as_array()?.iter();
+    front.any(|p| p["pid"] == pid).then_some(())?;
+    Some(info["pane_id"].as_str()?.to_string())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -221,8 +222,8 @@ fn plain(line: &str) -> (String, String) {
 /// The socket and the pane the process is in front of now.
 fn find(pid: i32) -> Option<(PathBuf, String)> {
     let (pane, socket) = place_of(pid)?;
-    if holds(&socket, &pane, pid) {
-        return Some((socket, pane));
+    if let Some(now) = holds(&socket, &pane, pid) {
+        return Some((socket, now));
     }
     let agents = call(&socket, "agent.list", &json!({}), ASK).ok()?;
     let moved = agents["agents"]
@@ -231,8 +232,8 @@ fn find(pid: i32) -> Option<(PathBuf, String)> {
         .filter_map(|a| a["pane_id"].as_str())
         .filter(|id| *id != pane)
         .take(PANES_MAX)
-        .find(|id| holds(&socket, id, pid))?;
-    Some((socket.clone(), moved.to_string()))
+        .find_map(|id| holds(&socket, id, pid))?;
+    Some((socket, moved))
 }
 
 /// Does this process take text through herdr now?
@@ -337,6 +338,9 @@ mod tests {
         got: Arc<Mutex<Vec<Value>>>,
         /// pane id -> foreground pid
         panes: Arc<Mutex<Vec<(String, u32)>>>,
+        /// The id from before a move -> the id now. As herdr 0.9.5: a question about the old id is answered with the new
+        /// one, a text for the old id is refused.
+        moved: Arc<Mutex<Vec<(String, String)>>>,
         screen: Arc<Mutex<String>>,
         /// The answer to `agent.prompt`; `None` closes without one.
         prompt: Arc<Mutex<Option<Value>>>,
@@ -351,15 +355,17 @@ mod tests {
                 dir,
                 got: Arc::default(),
                 panes: Arc::default(),
+                moved: Arc::default(),
                 screen: Arc::new(Mutex::new(EMPTY.to_string())),
                 prompt: Arc::new(Mutex::new(Some(
                     json!({"result": {"type": "agent_prompted"}}),
                 ))),
             };
             let listener = UnixListener::bind(fake.socket()).unwrap();
-            let (got, panes, screen, prompt) = (
+            let (got, panes, moved, screen, prompt) = (
                 Arc::clone(&fake.got),
                 Arc::clone(&fake.panes),
+                Arc::clone(&fake.moved),
                 Arc::clone(&fake.screen),
                 Arc::clone(&fake.prompt),
             );
@@ -373,13 +379,19 @@ mod tests {
                     let Ok(asked) = serde_json::from_str::<Value>(&line) else {
                         continue;
                     };
+                    let old = |id: &Value| {
+                        let all = moved.lock().unwrap();
+                        all.iter().find(|m| *id == m.0).map(|m| m.1.clone())
+                    };
                     let answer = match asked["method"].as_str().unwrap() {
                         "pane.process_info" => {
                             let all = panes.lock().unwrap();
-                            let found = all.iter().find(|p| asked["params"]["pane_id"] == p.0);
+                            let id = &asked["params"]["pane_id"];
+                            let id = old(id).map_or_else(|| id.clone(), Value::from);
+                            let found = all.iter().find(|p| id == p.0);
                             Some(match found {
-                                Some((_, pid)) => json!({"result": {"process_info": {
-                                    "foreground_processes": [{"pid": pid, "name": "claude"}]}}}),
+                                Some((now, pid)) => json!({"result": {"process_info": {
+                                    "pane_id": now, "foreground_processes": [{"pid": pid, "name": "claude"}]}}}),
                                 None => json!({"error": {"code": "pane_not_found"}}),
                             })
                         }
@@ -391,6 +403,9 @@ mod tests {
                         }
                         "pane.read" => {
                             Some(json!({"result": {"read": {"text": *screen.lock().unwrap()}}}))
+                        }
+                        _ if old(&asked["params"]["target"]).is_some() => {
+                            Some(json!({"error": {"code": "agent_not_found"}}))
                         }
                         _ => prompt.lock().unwrap().clone(),
                     };
@@ -564,6 +579,19 @@ mod tests {
         fake.put("w2:p9", child.id());
         assert_eq!(send(&info_of(&child), "hi", || ()), Ok(()));
         assert_eq!(fake.prompts()[0]["target"], "w2:p9");
+        end(child);
+    }
+
+    /// herdr still answers for the id a pane had before a move, but types only into the id it has now.
+    #[test]
+    fn a_moved_pane_whose_old_id_still_answers_gets_the_text_by_its_new_id() {
+        let fake = Fake::new("moved-alias");
+        let child = fake.claude("w1:p1");
+        fake.put("w2:p2", child.id());
+        let ids = ("w1:p1".to_string(), "w2:p2".to_string());
+        fake.moved.lock().unwrap().push(ids);
+        assert_eq!(send(&info_of(&child), "hi", || ()), Ok(()));
+        assert_eq!(fake.prompts()[0]["target"], "w2:p2");
         end(child);
     }
 

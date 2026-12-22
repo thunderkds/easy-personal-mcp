@@ -1890,7 +1890,7 @@ fn a_text_for_a_herdr_pane_is_checked_and_typed_once_and_leaks_nowhere() {
             let result = match asked["method"].as_str().unwrap_or("") {
                 "pane.process_info" => {
                     let pid = pids.iter().find(|p| asked["params"]["pane_id"] == p.0);
-                    json!({"process_info": {"foreground_processes": [{"pid": pid.map(|p| p.1)}]}})
+                    json!({"process_info": {"pane_id": asked["params"]["pane_id"], "foreground_processes": [{"pid": pid.map(|p| p.1)}]}})
                 }
                 "pane.read" => json!({"read": {"text": format!("{rule}\n❯ \n{rule}\n")}}),
                 "agent.list" => json!({"agents": []}),
