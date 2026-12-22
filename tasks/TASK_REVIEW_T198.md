@@ -2,7 +2,9 @@
 
 > Sibling of `tasks/TASK_GUIDE_T198.md`. Reviewer: fresh context, commit `1553d63ecb82822ea475b01354ed90c2c23fb4c4`, diff `main...1553d63e`, worktree `wt-T198`.
 
-## Verdict: PASS (review 2, commit `2ac91855`; review 1 failed `1553d63e`)
+## Verdict: PASS (review 3, commit `42ca0f7a`; review 2 passed `2ac91855`, the auto verify run then failed it on a moved pane; review 1 failed `1553d63e`)
+
+Review 3 closes the moved-pane failure and found nothing new: see [Review 3](#review-3).
 
 No P0, P1 or P2 is open. Four P3 notes are in [Review 2](#review-2). The text below up to "Review 2" is the record of review 1.
 
@@ -212,3 +214,52 @@ In `/tmp/claude-1000/s/462449822096/scratchpad/review2-T198`: `verify.sh`, `mut.
 - P3-3: `/context`, a built-in command, sent through the route with the answer bridge off (`/api/hooks`: status `off`): 200, and the terminal showed `❯ /context` and its *Context usage* table.
 - P3-1, P3-2, P3-4: left; missing tests of code the review saw working.
 - Leak gate on `2ac91855`: 0 hits over 42 canaries, 1660 surfaces.
+
+## Review 3
+
+> Fresh context, commit `42ca0f7a`, range `4851cefe..42ca0f7a` (`herdr_send.rs`, `tests/answer_bridge.rs`), worktree `wt-T198`.
+
+**Verdict: PASS.** The failure of the auto verify run (moved pane: 409, "herdr did not take the text") is closed. No new P0 to P3 finding. The `verify` row is not changed by this review: it still shows the fail on `2ac91855`.
+
+### Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| Verification command (Rust half) | pass | `cargo test ... -p easy-personal-core -p easy-personal-rs --no-fail-fast` through `agent_ws.py run`, `HERDR_*` unset: **1753 passed, 0 failed, 30 ignored**, rc 0. `cargo fmt --all -- --check` rc 0; `cargo clippy ... --all-targets` rc 0. The web half was not run again: the range has no web file. |
+| Real herdr 0.9.5, private server | pass | own socket, throwaway `HOME`, real `easy-personal-rs` binary, a stand-in `claude` (python drawing the prompt box and logging the bytes it reads). Table below. |
+| The cause, seen again | pass | after `pane move`: `process_info w1:p1` -> `w2:p1`; `agent.prompt w1:p1` -> `agent_not_found` |
+| Fakes match herdr | pass | the unit fake now does both of those; `herdr api schema --json`: `PaneProcessInfo.required = ["pane_id"]`. The fake in `answer_bridge.rs` echoes the asked id, which is right for a pane that did not move. |
+
+| Sent through the route | Answer | Pane of the session | Pane of a second `claude` |
+|---|---|---|---|
+| not moved | 200 | `ONE\r` | nothing |
+| moved to a new workspace (the old one closed) | 200 | `TWO\r` | nothing |
+| then a second `claude` in a new pane, and more moves | 200 | `THREE\r`, `FOUR\r` | nothing |
+| moved while the old workspace stays, then 3 splits there (herdr gave no old id again) | 200 | `TWO\r` | nothing |
+| moved back into the first workspace (third id; both older ids resolve to it) | 200 | `THREE\r` | nothing |
+| the process is gone | 409, gone | nothing | nothing |
+
+`agent rename` refuses a pane id as an agent name (`invalid_agent_name`), so `target` cannot resolve to another agent by name.
+
+**Wrong pane:** the id typed into and the foreground pid come from one `process_info` answer, and the pid has to be in that answer. A pane moved between that answer and `agent.prompt` makes the id old, which herdr refuses (nothing typed). The window between the check and the typing is the one that was there before this change.
+
+### Mutations of the changed code (all restored; `git status --short` showed only `?? .cargo/` before this section)
+
+| # | Change | Result |
+|---|--------|--------|
+| M1 | `holds` gives the asked id | caught (the new alias test) |
+| M2 | any foreground process matches | caught |
+| M3 | `find` keeps the environment's id on the first hit | caught (the new alias test) |
+| M4 | a missing `pane_id` falls back to the asked id | survived: herdr's schema requires the field |
+| M5 | no moved-pane search | caught |
+| M6 | the search returns the listed id, not the answered one | survived: `agent.list` already gives present ids |
+| M7 | the environment's id is not filtered from the search | survived: only saves one call |
+
+### Could not check
+
+- A real Claude Code (a stand-in drew the prompt). The auto verify run used a real one, on `2ac91855`.
+- A pane moved after a herdr server restart or live handoff, and a herdr older than 0.9.5 (without `pane_id` in the answer every send would be refused, nothing typed).
+- Web tests, the leak gate, the screens.
+- The app's port: `serve` has no port option, so it took a free loopback port, not one of 18700-18709.
+
+Scripts and logs: `/tmp/claude-1000/s/214293570392/scratchpad/review-T198` (`verify.sh`, `live.py`, `live2.py`, `live3.py`, `fakeui.py`, `mut.py`). Every process they started has ended.
