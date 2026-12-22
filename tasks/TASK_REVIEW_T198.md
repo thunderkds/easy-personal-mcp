@@ -2,7 +2,11 @@
 
 > Sibling of `tasks/TASK_GUIDE_T198.md`. Reviewer: fresh context, commit `1553d63ecb82822ea475b01354ed90c2c23fb4c4`, diff `main...1553d63e`, worktree `wt-T198`.
 
-## Verdict: FAIL (one P1, four P2; all have small fixes)
+## Verdict: PASS (review 2, commit `2ac91855`; review 1 failed `1553d63e`)
+
+No P0, P1 or P2 is open. Four P3 notes are in [Review 2](#review-2). The text below up to "Review 2" is the record of review 1.
+
+### Review 1 verdict (superseded): FAIL, one P1 and four P2
 
 The route works against a fake herdr: the text goes to the right pane, bad bodies are refused and the text is found in no file, log or stream of the app. Four things stop a pass:
 
@@ -20,7 +24,7 @@ Web: 73 files, 2587 tests passed; build, `cargo fmt` and `clippy` are green. I r
 | **New test(s) cover Acceptance Criteria (file paths pasted)** | fail | `rust/crates/app/src/herdr_send.rs` (9 tests: AC1, 3, 4, 6), `rust/crates/app/src/answer_bridge.rs` `a_session_in_herdr_is_not_held_and_a_hold_from_before_is_released` (AC7), `web/src/HerdrBox.test.jsx` (7 tests: AC2, 4, 8). AC5 has no test (P2-3). |
 | Verification command run | fail | `cargo test ... -p easy-personal-core -p easy-personal-rs --no-fail-fast`: 1750 passed, **1 failed**, 30 ignored (`herdr_send::tests::a_text_goes_to_the_pane_of_the_process_as_typed`, `herdr_send.rs:496`). `npx vitest run --maxWorkers=6`: `Test Files 73 passed (73)`, `Tests 2587 passed (2587)`. `npm run build`: rc 0. |
 | Negative cases hold | fail | Rig results under AC 4, 5 and 7; P2-1 and P2-2 are negative cases that do not hold. |
-| verify | ☐ | not run by this review |
+| verify | ☑ fail | auto-run by hook, session a4ce028e-6028-4973-af6f-12094c87b580, commit 2ac918555c0ba70908672f7417866fcc3c50e316, log .claude/verify-runs/T198-2ac918555c0b.log — fail |
 | Review scope bounded to the change's blast radius (affected set, not whole repo) | pass | Read the whole diff (16 files). Traced `read_all`, `checked`/`stop`, `wanted`/`add_hold`/`release_session`, `procs_due`/`set_procs`, `key_body`, `LivePass`, `term_session::session_id` (second caller of `read_all`), `Composer`, `ReplyBox`, `api.js`. Skipped: tray, alerts, usage, store. |
 | Full smoke suite still green (no regression) | fail | See P1-1. No other failure. `cargo fmt --all -- --check` rc 0; `cargo clippy ... --all-targets` rc 0, 0 warnings. |
 | **Companion score (easy-verifier)** | N/A | not run |
@@ -150,3 +154,61 @@ All from the worktree, with every `HERDR_*` variable unset (the review shell its
 | P3-6 | live results are in the guide's Demonstration |
 | P3-2, P3-5 | left: P3-2 costs local socket calls only for a session no pane holds; P3-5 was not seen on a real screen |
 | `!` note | in DDR-0015 |
+
+## Review 2
+
+> Fresh context, commit `2ac918555c0ba70908672f7417866fcc3c50e316`, range `1553d63e..2ac91855`, worktree `wt-T198`.
+
+**Verdict: PASS.** The P1 and all four P2 are closed. No new defect found in the range.
+
+### Evidence
+
+| Check | Result | Notes / output snippet |
+|-------|--------|------------------------|
+| Verification command run | pass | `cargo test ... -p easy-personal-core -p easy-personal-rs --no-fail-fast` (through `agent_ws.py run`, `HERDR_*` unset): **1752 passed, 0 failed, 30 ignored**, rc 0. `npx vitest run --maxWorkers=6`: `Test Files 73 passed (73)`, `Tests 2590 passed (2590)`. `npm run build`: rc 0. |
+| Lint | pass | `cargo fmt --all -- --check` rc 0; `cargo clippy ... --all-targets` rc 0, 0 warnings. |
+| Full smoke suite still green (no regression) | pass | rows above |
+| New test(s) cover Acceptance Criteria | pass | new: `rust/crates/app/tests/answer_bridge.rs` `a_text_for_a_herdr_pane_is_checked_and_typed_once_and_leaks_nowhere` (AC 5, 6), more asserts in `herdr_send.rs`, 3 tests in `web/src/HerdrBox.test.jsx` |
+| Negative cases hold | pass | real-binary rig below |
+| verify | ☐ | not run by this review (no real herdr or Claude allowed) |
+
+### Review 1 findings
+
+| Finding | State | How it was checked |
+|---|---|---|
+| P1-1 flaky tests | closed | unit binary `herdr_send::`, 300 runs: **0 failed** |
+| P2-1 draft with an empty first line | closed | rig: empty first line, two empty lines, box never closed -> 409 `typed=0`; empty box with blank lines and the dim hint -> 200. Mutations "only the marker line is read" and "open before the box ends" caught |
+| P2-2 refused send drops the hold | closed | rig, real binary and hooks: held session outside herdr, send -> 409, `hook held True pending_reply True`. See P3-A for the test |
+| P2-3 route untested | closed | R7, R8, R9, R11, R16 are all caught by the new route test. R10 still survives (P3-A) |
+| P2-4 tests reach the owner's herdr | closed | `answer_bridge` test binary with `HERDR_PANE_ID` and `HERDR_SOCKET_PATH` set to a fake socket: 20 passed, **0 calls** |
+| P3-1 web survivors | closed | W7, W10, W11: 1 test fails for each |
+| P3-3 overlapping scans | closed | rig, herdr accepts and never answers, 14 s: 25 calls, smallest gap 0.50 s (one scan at a time). See P3-B |
+| P3-4 two parallel sends | closed | rig, 4 parallel sends: `pane.read, agent.prompt` four times in turn. See P3-B |
+| P3-6 live results | partly | in the guide's Demonstration. See P3-C |
+| P3-2, P3-5 | open, accepted by the Supervisor | unchanged |
+
+Mutations: Rust 13, caught 9, survived 4 (below); web 3, all caught. Every one restored with `git checkout`; `git status --short` showed only `?? .cargo/` before this section.
+
+### Findings (all P3, none blocks)
+
+- **P3-A. No test sees the route's hand-back of a hold.** `rust/crates/app/src/herdr_send.rs:317`. Two mutations survive: `|| ()` in place of the release (R10), and a `release_session` before `send` (the P2-2 defect again). The unit tests only check that `send` calls `ready` at the right time. The code is correct today (rig above). The hand-back matters only in a narrow race, so the risk is low.
+- **P3-B. Two fixes have no test.** Removing the one-send lock (`herdr_send.rs:250-251`) or the scan guard (`answer_bridge.rs:1066-1071`) fails nothing. Both were shown to work on the real binary.
+- **P3-C. The live record does not show all of AC 1.** AC 1 asks that "a built-in and a project command run". The Demonstration table of `tasks/TASK_GUIDE_T198.md` shows a project command (`/eptest`) sent through the route; `/config` appears only as an open menu. It also does not say that the answer bridge was off (AC 2; at socket level review 1 sent with no hooks installed). Add one built-in command to the table, or have the owner try one in the final check.
+- **P3-D. The new route test checks only stdout and stderr** for the planted text, not files, although its name says "leaks nowhere" (`rust/crates/app/tests/answer_bridge.rs`, end of the test). Review 1 searched the files and found nothing, and the range adds no write.
+
+### Could not check
+
+- A real herdr or Claude: the Supervisor's live table, a built-in command, how a real multi-line draft is drawn.
+- `rust/parity/leak_rust.py` (no `rust/parity/.venv` in this worktree).
+- Screens at 375 and 1280 px (no CSS changed).
+- A socket or peer owned by another user.
+
+### Commands and scripts
+
+In `/tmp/claude-1000/s/462449822096/scratchpad/review2-T198`: `verify.sh`, `mut.py`, `run.py` (with a copy of review 1's `rig.py`: temp `HOME`, `PATH=/usr/bin:/bin`, fake herdr socket, dummy `claude` shells), `fakeherdr.py` and their logs. Every process they started has ended.
+
+## After review 2 (Supervisor, 2026-12-22)
+
+- P3-3: `/context`, a built-in command, sent through the route with the answer bridge off (`/api/hooks`: status `off`): 200, and the terminal showed `❯ /context` and its *Context usage* table.
+- P3-1, P3-2, P3-4: left; missing tests of code the review saw working.
+- Leak gate on `2ac91855`: 0 hits over 42 canaries, 1660 surfaces.
